@@ -1,0 +1,16 @@
+{
+  "login": 12345678,
+  "password": "YOUR_PASSWORD",
+  "server": "Exness-MT5Trial",
+  "path": "C:/Program Files/MetaTrader 5/terminal64.exe",
+  "symbol": "EURUSDm",
+  "timeframe": "M5",
+  "bars": 300,
+  "lot": 0.01,
+  "sl_points": 300,
+  "tp_points": 600,
+  "deviation": 20,
+  "magic": 260325,
+  "dry_run": true
+}
+

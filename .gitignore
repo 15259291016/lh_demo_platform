@@ -15,6 +15,7 @@ pip-wheel-metadata/
 
 # ===== 敏感配置（API Key 等，仅本地使用） =====
 setting.json
+exlh/config.json
 
 # ===== 前端依赖 =====
 frontend/node_modules/
