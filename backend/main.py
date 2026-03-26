@@ -85,6 +85,19 @@ def trade(
         _raise(e, 502, "下单失败")
 
 
+@app.get("/api/klines")
+def klines(
+    symbol: str = Query(default="BTCUSDT"),
+    interval: str = Query(default="1h"),
+    limit: int = Query(default=200, ge=10, le=1000),
+    mode: str = Query(default="testnet"),
+) -> list[dict]:
+    try:
+        return service.get_klines(symbol=symbol, interval=interval, limit=limit, mode=mode)
+    except Exception as e:
+        _raise(e, 502, "K线接口请求失败")
+
+
 @app.get("/api/trades")
 def trades(
     symbol: str = Query(default="BTCUSDT"),

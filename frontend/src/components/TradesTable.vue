@@ -1,7 +1,7 @@
 <template>
   <section class="card">
     <h2>最近成交</h2>
-    <p v-if="error" class="error-tip">{{ error }}</p>
+    <p v-if="trade.tradesError" class="error-tip">{{ trade.tradesError }}</p>
     <table>
       <thead>
         <tr>
@@ -14,7 +14,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="t in trades" :key="t.id">
+        <tr v-for="t in trade.trades" :key="t.id">
           <td>{{ formatTime(t.time) }}</td>
           <td :class="t.is_buyer ? 'up' : 'down'">{{ t.is_buyer ? 'BUY' : 'SELL' }}</td>
           <td>{{ t.price }}</td>
@@ -22,7 +22,7 @@
           <td>{{ t.quote_qty }}</td>
           <td>{{ t.commission }} {{ t.commission_asset }}</td>
         </tr>
-        <tr v-if="!trades.length && !error">
+        <tr v-if="!trade.trades.length && !trade.tradesError">
           <td colspan="6" style="text-align:center;color:#94a3b8">暂无成交记录</td>
         </tr>
       </tbody>
@@ -31,14 +31,12 @@
 </template>
 
 <script setup>
-defineProps({
-  trades: { type: Array, default: () => [] },
-  error: String,
-})
+import { useTradeStore } from '../stores/trade'
+
+const trade = useTradeStore()
 
 const formatTime = (ms) => {
   if (!ms) return '-'
   return new Date(ms).toLocaleString()
 }
 </script>
-

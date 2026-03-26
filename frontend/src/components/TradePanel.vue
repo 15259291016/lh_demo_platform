@@ -3,63 +3,51 @@
     <h2>买入 / 卖出</h2>
 
     <div class="live-price-row">
-      <span>实时价格（{{ symbol }}）</span>
-      <b>{{ livePrice !== null ? livePrice : '-' }}</b>
-      <small>更新时间：{{ livePriceTime || '-' }}</small>
-      <span v-if="priceError" class="error-tip" style="margin:0">{{ priceError }}</span>
+      <span>实时价格（{{ market.symbol }}）</span>
+      <b>{{ market.livePrice !== null ? market.livePrice : '-' }}</b>
+      <small>更新时间：{{ market.livePriceTime || '-' }}</small>
+      <span v-if="market.priceError" class="error-tip" style="margin:0">{{ market.priceError }}</span>
     </div>
 
     <div class="trade-form">
       <label>
         交易对
-        <input :value="symbol" @input="$emit('update:symbol', $event.target.value)" type="text" />
+        <input v-model="market.symbol" type="text" />
       </label>
       <label>
         方向
-        <select :value="side" @change="$emit('update:side', $event.target.value)">
+        <select v-model="trade.side">
           <option value="BUY">BUY</option>
           <option value="SELL">SELL</option>
         </select>
       </label>
       <label>
         数量
-        <input
-          :value="quantity"
-          @input="$emit('update:quantity', parseFloat($event.target.value))"
-          type="number"
-          step="0.000001"
-          min="0"
-        />
+        <input v-model.number="trade.quantity" type="number" step="0.000001" min="0" />
       </label>
       <label class="checkbox-line">
-        <input
-          :checked="paper"
-          @change="$emit('update:paper', $event.target.checked)"
-          type="checkbox"
-        />
+        <input v-model="trade.paper" type="checkbox" />
         仅模拟下单（Paper）
       </label>
-      <button @click="$emit('submit')" :disabled="submitting">
-        {{ submitting ? '提交中...' : '提交订单' }}
+      <button @click="handleSubmit" :disabled="trade.submitting">
+        {{ trade.submitting ? '提交中...' : '提交订单' }}
       </button>
     </div>
 
-    <p v-if="tradeResult" class="result">{{ tradeResult }}</p>
+    <p v-if="trade.tradeResult" class="result">{{ trade.tradeResult }}</p>
   </section>
 </template>
 
 <script setup>
-defineProps({
-  symbol: String,
-  side: String,
-  quantity: Number,
-  paper: Boolean,
-  livePrice: [Number, null],
-  livePriceTime: String,
-  priceError: String,
-  submitting: Boolean,
-  tradeResult: String,
-})
-defineEmits(['update:symbol', 'update:side', 'update:quantity', 'update:paper', 'submit'])
-</script>
+import { useMarketStore } from '../stores/market'
+import { useTradeStore } from '../stores/trade'
 
+const market = useMarketStore()
+const trade = useTradeStore()
+
+async function handleSubmit() {
+  await trade.submitOrder()
+  // 下单后刷新盈亏和成交记录
+  await Promise.all([trade.loadProfit(), trade.loadTrades()])
+}
+</script>

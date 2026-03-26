@@ -205,3 +205,20 @@ class BinanceService:
             "symbol": symbol,
             "price": float(ticker["price"]),
             "updated_at": datetime.now(timezone.utc).isoformat()}
+
+    def get_klines(self, symbol: str, interval: str, limit: int, mode: str) -> list[dict]:
+        """获取 K 线数据，返回 lightweight-charts 兼容格式。"""
+        client, _ = self._get_client(mode)
+        raw = client.get_klines(symbol=symbol, interval=interval, limit=limit)
+        result = []
+        for k in raw:
+            # k[0]=开盘时间ms, k[1]=open, k[2]=high, k[3]=low, k[4]=close, k[5]=volume
+            result.append({
+                "time": int(k[0]) // 1000,   # 转为秒级 Unix 时间戳
+                "open": float(k[1]),
+                "high": float(k[2]),
+                "low": float(k[3]),
+                "close": float(k[4]),
+                "volume": float(k[5]),
+            })
+        return result
