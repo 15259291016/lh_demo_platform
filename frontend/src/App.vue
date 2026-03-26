@@ -15,141 +15,44 @@
     </header>
 
     <section class="grid">
-      <article class="card">
-        <h2>账户信息（{{ modeLabel }}）</h2>
-
-        <p class="ws-tip" :class="accountWsConnected ? 'up' : 'down'">
-          实时通道：{{ accountWsConnected ? '已连接' : '未连接（使用手动刷新）' }}
-        </p>
-
-        <p v-if="accountError" class="error-tip">{{ accountError }}</p>
-
-        <div v-if="account" class="account-summary">
-          <div class="summary-item">
-            <span>总币种数</span>
-            <b>{{ account.total_asset_count ?? 0 }}</b>
-          </div>
-          <div class="summary-item">
-            <span>非零币种</span>
-            <b>{{ account.non_zero_asset_count ?? 0 }}</b>
-          </div>
-          <div class="summary-item">
-            <span>可交易</span>
-            <b>{{ account.can_trade ? '是' : '否' }}</b>
-          </div>
-        </div>
-
-        <div v-if="account" class="kv">
-          <p><span>账户类型</span><b>{{ account.account_type || '-' }}</b></p>
-          <p><span>Maker 费率</span><b>{{ account.maker_commission }}</b></p>
-          <p><span>Taker 费率</span><b>{{ account.taker_commission }}</b></p>
-          <p><span>更新时间</span><b>{{ formatTime(account.update_time) }}</b></p>
-        </div>
-
-        <div v-if="account?.balances_non_zero?.length" class="asset-table-wrap">
-          <table class="asset-table">
-            <thead>
-              <tr>
-                <th>资产</th>
-                <th>可用</th>
-                <th>冻结</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="b in account.balances_non_zero" :key="b.asset">
-                <td>{{ b.asset }}</td>
-                <td>{{ b.free }}</td>
-                <td>{{ b.locked }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p v-else-if="account && !accountError" class="empty-tip">当前没有非零资产</p>
-      </article>
-
-      <article class="card">
-        <h2>盈利情况（{{ symbol }}）</h2>
-        <div v-if="profit" class="kv">
-          <p><span>交易次数</span><b>{{ profit.trade_count }}</b></p>
-          <p><span>累计买入量</span><b>{{ profit.buy_qty }}</b></p>
-          <p><span>累计卖出量</span><b>{{ profit.sell_qty }}</b></p>
-          <p><span>净仓位</span><b>{{ profit.net_position }}</b></p>
-          <p><span>已实现盈亏(USDT)</span><b :class="profit.realized_pnl >= 0 ? 'up' : 'down'">{{ profit.realized_pnl }}</b></p>
-          <p><span>未实现盈亏估算(USDT)</span><b :class="profit.unrealized_pnl_est >= 0 ? 'up' : 'down'">{{ profit.unrealized_pnl_est }}</b></p>
-          <p><span>最新价格</span><b>{{ profit.last_price }}</b></p>
-        </div>
-      </article>
+      <AccountCard
+        :account="account"
+        :error="accountError"
+        :ws-connected="accountWsConnected"
+        :mode-label="modeLabel"
+      />
+      <ProfitCard :profit="profit" :symbol="symbol" :error="profitError" />
     </section>
 
-    <section class="card trade-panel">
-      <h2>买入 / 卖出</h2>
-      <div class="live-price-row">
-        <span>实时价格（{{ symbol }}）</span>
-        <b>{{ livePrice !== null ? livePrice : '-' }}</b>
-        <small>更新时间：{{ livePriceTime || '-' }}</small>
-      </div>
-      <div class="trade-form">
-        <label>
-          交易对
-          <input v-model="symbol" type="text" />
-        </label>
-        <label>
-          方向
-          <select v-model="side">
-            <option value="BUY">BUY</option>
-            <option value="SELL">SELL</option>
-          </select>
-        </label>
-        <label>
-          数量
-          <input v-model.number="quantity" type="number" step="0.000001" min="0" />
-        </label>
-        <label class="checkbox-line">
-          <input v-model="paper" type="checkbox" />
-          仅模拟下单（Paper）
-        </label>
-        <button @click="submitOrder" :disabled="submitting">{{ submitting ? '提交中...' : '提交订单' }}</button>
-      </div>
-      <p v-if="tradeResult" class="result">{{ tradeResult }}</p>
-    </section>
+    <TradePanel
+      v-model:symbol="symbol"
+      v-model:side="side"
+      v-model:quantity="quantity"
+      v-model:paper="paper"
+      :live-price="livePrice"
+      :live-price-time="livePriceTime"
+      :price-error="priceError"
+      :submitting="submitting"
+      :trade-result="tradeResult"
+      @submit="submitOrder"
+    />
 
-    <section class="card">
-      <h2>最近成交</h2>
-      <table>
-        <thead>
-          <tr>
-            <th>时间</th>
-            <th>方向</th>
-            <th>价格</th>
-            <th>数量</th>
-            <th>成交额</th>
-            <th>手续费</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="t in trades" :key="t.id">
-            <td>{{ formatTime(t.time) }}</td>
-            <td :class="t.is_buyer ? 'up' : 'down'">{{ t.is_buyer ? 'BUY' : 'SELL' }}</td>
-            <td>{{ t.price }}</td>
-            <td>{{ t.qty }}</td>
-            <td>{{ t.quote_qty }}</td>
-            <td>{{ t.commission }} {{ t.commission_asset }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    <TradesTable :trades="trades" :error="tradesError" />
   </div>
 </template>
 
 <script setup>
 import axios from 'axios'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AccountCard from './components/AccountCard.vue'
+import ProfitCard from './components/ProfitCard.vue'
+import TradePanel from './components/TradePanel.vue'
+import TradesTable from './components/TradesTable.vue'
 
-const api = axios.create({
-  baseURL: 'http://127.0.0.1:8000/api'
-})
+// Vite 代理：开发时 /api → http://127.0.0.1:8000/api
+const api = axios.create({ baseURL: '/api' })
 
+// ── 状态 ────────────────────────────────────────────────────────────
 const mode = ref('testnet')
 const modeLabel = computed(() => (mode.value === 'mainnet' ? '主网' : '测试网'))
 
@@ -161,29 +64,48 @@ const paper = ref(true)
 const account = ref(null)
 const accountError = ref('')
 const accountWsConnected = ref(false)
+
 const profit = ref(null)
+const profitError = ref('')
+
 const trades = ref([])
+const tradesError = ref('')
+
 const livePrice = ref(null)
 const livePriceTime = ref('')
-let liveTimer = null
-let accountWs = null
+const priceError = ref('')
+
 const submitting = ref(false)
 const tradeResult = ref('')
 
+let liveTimer = null
+let accountWs = null
+let wsReconnectTimer = null
+let wsReconnectDelay = 2000  // 初始重连间隔 2s
+const WS_MAX_DELAY = 30000   // 最大重连间隔 30s
+
+// ── 工具 ────────────────────────────────────────────────────────────
 const modeParams = () => ({ mode: mode.value })
 
+// ── WebSocket（含指数退避重连） ──────────────────────────────────────
 const connectAccountWs = () => {
   if (accountWs) {
+    accountWs.onclose = null  // 关闭前摘除 onclose，避免触发重连
     accountWs.close()
     accountWs = null
   }
-
+  clearTimeout(wsReconnectTimer)
   accountWsConnected.value = false
-  const ws = new WebSocket(`ws://127.0.0.1:8000/ws/account?mode=${mode.value}`)
+
+  // 开发时走 Vite WS 代理；生产时直连后端
+  const wsBase = import.meta.env.DEV ? location.host : '127.0.0.1:8000'
+  const wsProtocol = location.protocol === 'https:' ? 'wss' : 'ws'
+  const ws = new WebSocket(`${wsProtocol}://${wsBase}/ws/account?mode=${mode.value}`)
 
   ws.onopen = () => {
     accountWsConnected.value = true
     accountError.value = ''
+    wsReconnectDelay = 2000  // 连接成功后重置退避间隔
   }
 
   ws.onmessage = (event) => {
@@ -202,24 +124,31 @@ const connectAccountWs = () => {
 
   ws.onerror = () => {
     accountWsConnected.value = false
-    accountError.value = '账户实时通道连接失败，已回退到手动刷新'
   }
 
   ws.onclose = () => {
     accountWsConnected.value = false
+    accountError.value = `实时通道断开，${wsReconnectDelay / 1000}s 后自动重连…`
+    wsReconnectTimer = setTimeout(() => {
+      wsReconnectDelay = Math.min(wsReconnectDelay * 2, WS_MAX_DELAY)
+      connectAccountWs()
+    }, wsReconnectDelay)
   }
 
   accountWs = ws
 }
 
 const disconnectAccountWs = () => {
+  clearTimeout(wsReconnectTimer)
   if (accountWs) {
+    accountWs.onclose = null
     accountWs.close()
     accountWs = null
   }
   accountWsConnected.value = false
 }
 
+// ── 数据加载 ─────────────────────────────────────────────────────────
 const loadAccount = async () => {
   accountError.value = ''
   try {
@@ -227,65 +156,69 @@ const loadAccount = async () => {
     account.value = data
   } catch (e) {
     account.value = null
-    if (e?.response?.data?.detail) {
-      accountError.value = `账户信息加载失败: ${e.response.data.detail}`
-    } else if (e?.request) {
-      accountError.value = '账户信息加载失败: 后端接口不可达（请确认后端服务在 8000 端口运行）'
-    } else {
-      accountError.value = `账户信息加载失败: ${e.message}`
-    }
+    accountError.value =
+      e?.response?.data?.detail ??
+      (e?.request ? '后端接口不可达（请确认后端服务在 8000 端口运行）' : e.message)
   }
 }
 
 const loadProfit = async () => {
-  const { data } = await api.get('/profit', { params: { symbol: symbol.value, ...modeParams() } })
-  profit.value = data
+  profitError.value = ''
+  try {
+    const { data } = await api.get('/profit', { params: { symbol: symbol.value, ...modeParams() } })
+    profit.value = data
+  } catch (e) {
+    profit.value = null
+    profitError.value = e?.response?.data?.detail ?? e.message
+  }
 }
 
 const loadTrades = async () => {
-  const { data } = await api.get('/trades', { params: { symbol: symbol.value, limit: 20, ...modeParams() } })
-  trades.value = data
+  tradesError.value = ''
+  try {
+    const { data } = await api.get('/trades', { params: { symbol: symbol.value, limit: 20, ...modeParams() } })
+    trades.value = data
+  } catch (e) {
+    trades.value = []
+    tradesError.value = e?.response?.data?.detail ?? e.message
+  }
 }
 
 const loadLivePrice = async () => {
-  const { data } = await api.get('/price', { params: { symbol: symbol.value, ...modeParams() } })
-  livePrice.value = data.price
-  livePriceTime.value = new Date().toLocaleTimeString()
+  priceError.value = ''
+  try {
+    const { data } = await api.get('/price', { params: { symbol: symbol.value, ...modeParams() } })
+    livePrice.value = data.price
+    livePriceTime.value = new Date().toLocaleTimeString()
+  } catch (e) {
+    priceError.value = e?.response?.data?.detail ?? e.message
+  }
 }
 
 const refreshAll = async () => {
   await Promise.all([loadAccount(), loadProfit(), loadTrades(), loadLivePrice()])
 }
 
+// ── 下单 ─────────────────────────────────────────────────────────────
 const submitOrder = async () => {
   submitting.value = true
   tradeResult.value = ''
   try {
     const { data } = await api.post(
       '/trade',
-      {
-        symbol: symbol.value,
-        side: side.value,
-        quantity: quantity.value
-      },
-      {
-        params: { paper: paper.value, ...modeParams() }
-      }
+      { symbol: symbol.value, side: side.value, quantity: quantity.value },
+      { params: { paper: paper.value, ...modeParams() } },
     )
-    tradeResult.value = `提交成功: status=${data.status}, mode=${data.mode}, orderId=${data.order_id ?? '-'} `
+    tradeResult.value = `提交成功: status=${data.status}, mode=${data.mode}, orderId=${data.order_id ?? '-'}`
     await refreshAll()
   } catch (e) {
-    tradeResult.value = `提交失败: ${e?.response?.data?.detail || e.message}`
+    tradeResult.value = `提交失败: ${e?.response?.data?.detail ?? e.message}`
   } finally {
     submitting.value = false
   }
 }
 
-const formatTime = (ms) => {
-  if (!ms) return '-'
-  return new Date(ms).toLocaleString()
-}
-
+// ── 生命周期 ─────────────────────────────────────────────────────────
 onMounted(async () => {
   await refreshAll()
   connectAccountWs()
@@ -294,6 +227,7 @@ onMounted(async () => {
 
 watch(mode, async () => {
   disconnectAccountWs()
+  wsReconnectDelay = 2000
   await refreshAll()
   connectAccountWs()
 })
