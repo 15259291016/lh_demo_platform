@@ -1,0 +1,34 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+pip-wheel-metadata/
+
+# ===== 敏感配置（API Key 等，仅本地使用） =====
+setting.json
+
+# ===== 前端依赖 =====
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# ===== 系统文件 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== IDE =====
+.idea/
+.vscode/
+*.suo
+*.user
+
