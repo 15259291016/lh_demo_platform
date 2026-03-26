@@ -130,6 +130,34 @@ if "%PY_DEPS_OK%"=="0" (
   echo [跳过] 后端依赖已安装（fastapi / MetaTrader5 / pandas）
 )
 
+rem 5.1 校验 NumPy 版本（MetaTrader5 5.0.45 需 numpy<2）
+set "NUMPY_MAJOR="
+for /f "tokens=*" %%v in ('conda run -n %CONDA_ENV% python -c "import numpy as n; print(n.__version__.split(\".\")[0])" 2^>nul') do set "NUMPY_MAJOR=%%v"
+
+if not defined NUMPY_MAJOR (
+  echo [安装] 未检测到 numpy，正在安装兼容版本 numpy^<2 ...
+  call conda run -n %CONDA_ENV% pip install "numpy<2"
+  if errorlevel 1 (
+    echo [错误] numpy 安装失败
+    pause
+    exit /b 1
+  )
+  echo [OK] numpy 已安装为兼容版本
+) else (
+  if %NUMPY_MAJOR% GEQ 2 (
+    echo [修复] 检测到 numpy 主版本为 %NUMPY_MAJOR%，与 MetaTrader5 不兼容，正在降级...
+    call conda run -n %CONDA_ENV% pip install "numpy<2"
+    if errorlevel 1 (
+      echo [错误] numpy 降级失败
+      pause
+      exit /b 1
+    )
+    echo [OK] numpy 已降级到 2 以下
+  ) else (
+    echo [跳过] numpy 版本兼容（主版本: %NUMPY_MAJOR%）
+  )
+)
+
 rem ══════════════════════════════════════════════
 rem  6. 安装前端依赖
 rem ══════════════════════════════════════════════
