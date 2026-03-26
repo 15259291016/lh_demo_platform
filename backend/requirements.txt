@@ -5,3 +5,4 @@ pydantic==2.11.7
 # Exness MT5 支持（仅 Windows）
 MetaTrader5==5.0.45
 pandas==2.2.3
+numpy<2  # MetaTrader5 5.0.45 与 NumPy 2.x 不兼容
