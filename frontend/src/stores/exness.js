@@ -33,6 +33,12 @@ export const useExnessStore = defineStore('exness', () => {
   const tradeResult = ref('')
   const tradeSubmitting = ref(false)
 
+  // 网格策略状态
+  const gridStatus = ref(null)
+  const gridError = ref('')
+  const gridLoading = ref(false)
+  let gridPollTimer = null
+
   // ── 数据加载 ──────────────────────────────────────────────────────
   async function loadAccount() {
     accountError.value = ''
@@ -87,6 +93,29 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  async function loadGridStatus() {
+    gridError.value = ''
+    gridLoading.value = true
+    try {
+      const { data } = await api.get('/grid/status')
+      gridStatus.value = data
+    } catch (e) {
+      gridError.value = e?.response?.data?.detail ?? e.message
+    } finally {
+      gridLoading.value = false
+    }
+  }
+
+  function startGridPoll(intervalMs = 10000) {
+    stopGridPoll()
+    loadGridStatus()
+    gridPollTimer = setInterval(loadGridStatus, intervalMs)
+  }
+
+  function stopGridPoll() {
+    if (gridPollTimer) { clearInterval(gridPollTimer); gridPollTimer = null }
+  }
+
   async function submitOrder() {
     tradeResult.value = ''
     tradeSubmitting.value = true
@@ -107,7 +136,7 @@ export const useExnessStore = defineStore('exness', () => {
   }
 
   async function refreshAll() {
-    await Promise.all([loadAccount(), loadKlines(), loadSignal(), loadPositions()])
+    await Promise.all([loadAccount(), loadKlines(), loadSignal(), loadPositions(), loadGridStatus()])
   }
 
   return {
@@ -116,7 +145,10 @@ export const useExnessStore = defineStore('exness', () => {
     signal, signalError,
     positions, positionsError,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
-    loadAccount, loadKlines, loadSignal, loadPositions, submitOrder, refreshAll,
+    gridStatus, gridError, gridLoading,
+    loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
+    startGridPoll, stopGridPoll,
+    submitOrder, refreshAll,
   }
 })
 

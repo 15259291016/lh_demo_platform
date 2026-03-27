@@ -1,6 +1,98 @@
 <template>
   <div class="exness-panel">
 
+    <!-- ══ 网格策略监控面板 ══ -->
+    <section class="card grid-monitor">
+      <div class="card-header">
+        <h2>⚡ 顺势网格策略监控</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span v-if="exness.gridStatus" class="updated-at">更新: {{ fmtTime(exness.gridStatus.updated_at) }}</span>
+          <button class="refresh-btn" @click="exness.loadGridStatus">刷新</button>
+        </div>
+      </div>
+      <p v-if="exness.gridError" class="error-tip">{{ exness.gridError }}</p>
+
+      <div v-if="exness.gridStatus" class="grid-dashboard">
+        <!-- 顶部核心指标 -->
+        <div class="metrics-row">
+          <div class="metric-card" :class="pnlClass(exness.gridStatus.total_pnl)">
+            <div class="metric-label">综合盈亏</div>
+            <div class="metric-value">{{ fmtPnl(exness.gridStatus.total_pnl) }}</div>
+            <div class="metric-sub">今日实现 {{ fmtPnl(exness.gridStatus.today_realized) }}</div>
+          </div>
+          <div class="metric-card" :class="pnlClass(exness.gridStatus.floating_pnl)">
+            <div class="metric-label">浮动盈亏</div>
+            <div class="metric-value">{{ fmtPnl(exness.gridStatus.floating_pnl) }}</div>
+            <div class="metric-sub">{{ exness.gridStatus.position_count }} 个持仓</div>
+          </div>
+          <div class="metric-card trend-card" :class="exness.gridStatus.trend">
+            <div class="metric-label">主趋势</div>
+            <div class="metric-value trend-val">
+              {{ trendIcon(exness.gridStatus.trend) }}
+            </div>
+            <div class="metric-sub">EMA50={{ exness.gridStatus.ema50 }}</div>
+          </div>
+          <div class="metric-card neutral-card">
+            <div class="metric-label">ATR步长</div>
+            <div class="metric-value">{{ exness.gridStatus.atr_step_points }}<span class="unit">pts</span></div>
+            <div class="metric-sub">挂单 {{ exness.gridStatus.order_count }} 个</div>
+          </div>
+          <div class="metric-card neutral-card">
+            <div class="metric-label">当前价格</div>
+            <div class="metric-value price-val">{{ exness.gridStatus.current_price }}</div>
+            <div class="metric-sub">{{ exness.gridStatus.symbol }}</div>
+          </div>
+          <div class="metric-card neutral-card">
+            <div class="metric-label">账户净值</div>
+            <div class="metric-value">{{ exness.gridStatus.equity }}</div>
+            <div class="metric-sub">余额 {{ exness.gridStatus.balance }}</div>
+          </div>
+        </div>
+
+        <!-- 网格持仓列表 -->
+        <div v-if="exness.gridStatus.positions.length" class="grid-section">
+          <div class="section-title">网格持仓 ({{ exness.gridStatus.positions.length }})</div>
+          <table class="grid-table">
+            <thead><tr><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>TP</th><th>SL</th><th>浮盈</th></tr></thead>
+            <tbody>
+              <tr v-for="p in exness.gridStatus.positions" :key="p.ticket">
+                <td><span class="badge" :class="p.type === 'BUY' ? 'badge-buy' : 'badge-sell'">{{ p.type }}</span></td>
+                <td>{{ p.volume }}</td>
+                <td>{{ p.price_open }}</td>
+                <td>{{ p.price_current }}</td>
+                <td class="tp">{{ p.tp }}</td>
+                <td class="sl">{{ p.sl }}</td>
+                <td :class="p.profit >= 0 ? 'up' : 'down'">{{ fmtPnl(p.profit) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 挂单列表 -->
+        <div v-if="exness.gridStatus.pending_orders.length" class="grid-section">
+          <div class="section-title">网格挂单 ({{ exness.gridStatus.pending_orders.length }})</div>
+          <table class="grid-table">
+            <thead><tr><th>类型</th><th>手数</th><th>挂单价</th><th>TP</th><th>SL</th></tr></thead>
+            <tbody>
+              <tr v-for="o in exness.gridStatus.pending_orders" :key="o.ticket">
+                <td><span class="badge" :class="o.type === 'BUY_LIMIT' ? 'badge-buy' : 'badge-sell'">{{ o.type }}</span></td>
+                <td>{{ o.volume }}</td>
+                <td>{{ o.price }}</td>
+                <td class="tp">{{ o.tp }}</td>
+                <td class="sl">{{ o.sl }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div v-if="!exness.gridStatus.positions.length && !exness.gridStatus.pending_orders.length" class="empty-hint">
+          策略未运行或暂无持仓/挂单
+        </div>
+      </div>
+
+      <div v-else-if="!exness.gridError" class="kline-loading">加载网格状态中…</div>
+    </section>
+
     <!-- 账户信息 -->
     <section class="card">
       <div class="card-header">
@@ -128,6 +220,25 @@ const exness = useExnessStore()
 const chartEl = ref(null)
 const timeframes = ['M1', 'M5', 'M15', 'H1', 'H4', 'D1']
 
+// ── 辅助函数 ────────────────────────────────────────────────────────
+function fmtPnl(v) {
+  if (v == null) return '--'
+  const s = v >= 0 ? '+' : ''
+  return `${s}${Number(v).toFixed(2)} USD`
+}
+function pnlClass(v) {
+  if (v == null) return 'neutral-card'
+  return v > 0 ? 'profit-card' : v < 0 ? 'loss-card' : 'neutral-card'
+}
+function trendIcon(t) {
+  return t === 'up' ? '↑ 上涨' : t === 'down' ? '↓ 下跌' : '— 震荡'
+}
+function fmtTime(iso) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+// ── 图表 ────────────────────────────────────────────────────────────
 let chart = null
 let candleSeries = null
 let volumeSeries = null
@@ -178,10 +289,12 @@ watch(() => exness.klines, applyData)
 onMounted(async () => {
   await exness.refreshAll()
   initChart()
+  exness.startGridPoll(10000)  // 每 10 秒自动刷新网格状态
 })
 
 onBeforeUnmount(() => {
   if (chart) { chart.remove(); chart = null }
+  exness.stopGridPoll()
 })
 </script>
 
@@ -216,5 +329,66 @@ onBeforeUnmount(() => {
 .kline-container { width: 100%; border-radius: 8px; overflow: hidden; }
 .kline-loading { text-align: center; padding: 40px 0; color: #94a3b8; }
 .exness-panel { display: flex; flex-direction: column; gap: 0; }
+.updated-at { font-size: 12px; color: #64748b; }
+
+/* ── 网格监控 ── */
+.grid-monitor { border: 1px solid rgba(14,165,233,0.25); }
+.grid-dashboard { display: flex; flex-direction: column; gap: 16px; }
+
+.metrics-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+.metric-card {
+  border-radius: 10px;
+  padding: 14px 16px;
+  border: 1px solid #1e293b;
+  background: rgba(15,23,42,0.6);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.metric-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
+.metric-value { font-size: 20px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
+.metric-value .unit { font-size: 12px; color: #64748b; margin-left: 2px; }
+.metric-sub { font-size: 11px; color: #64748b; }
+
+.profit-card { border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.07); }
+.profit-card .metric-value { color: #22c55e; }
+.loss-card   { border-color: rgba(244,63,94,0.35); background: rgba(244,63,94,0.07); }
+.loss-card   .metric-value { color: #f43f5e; }
+.neutral-card { border-color: #1e293b; }
+
+.trend-card.up   { border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.07); }
+.trend-card.down { border-color: rgba(244,63,94,0.35); background: rgba(244,63,94,0.07); }
+.trend-val { font-size: 16px; letter-spacing: 1px; }
+.up   .trend-val { color: #22c55e; }
+.down .trend-val { color: #f43f5e; }
+.neutral .trend-val { color: #94a3b8; }
+.price-val { font-size: 17px; color: #38bdf8; }
+
+.grid-section { display: flex; flex-direction: column; gap: 8px; }
+.section-title {
+  font-size: 12px; font-weight: 600; color: #94a3b8;
+  text-transform: uppercase; letter-spacing: .5px;
+  padding-bottom: 4px; border-bottom: 1px solid #1e293b;
+}
+.grid-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.grid-table th {
+  text-align: left; padding: 6px 8px;
+  color: #64748b; font-weight: 500; font-size: 11px;
+  border-bottom: 1px solid #1e293b;
+}
+.grid-table td { padding: 6px 8px; border-bottom: 1px solid rgba(30,41,59,0.5); }
+.grid-table tr:last-child td { border-bottom: none; }
+
+.badge {
+  display: inline-block; padding: 2px 8px;
+  border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .5px;
+}
+.badge-buy  { background: rgba(34,197,94,0.15);  color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
+.badge-sell { background: rgba(244,63,94,0.15); color: #f43f5e; border: 1px solid rgba(244,63,94,0.3); }
+.tp { color: #22c55e; }
+.sl { color: #f43f5e; }
+.empty-hint { text-align: center; padding: 24px 0; color: #475569; font-size: 13px; }
 </style>
 

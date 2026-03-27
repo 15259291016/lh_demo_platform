@@ -1,0 +1,7 @@
+# 项目协作规则
+
+## Git 提交安全规则（强制）
+- 助手禁止自动执行任何 `git add`、`git commit`、`git push`、`git reset`、`git rebase`、`git checkout` 等 Git 写操作。
+- 只有在用户明确逐条确认后，才允许执行对应 Git 命令。
+- 默认由用户本人手动提交代码。
+

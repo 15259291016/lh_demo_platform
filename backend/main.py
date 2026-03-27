@@ -185,6 +185,14 @@ def exness_trade(req: ExnessTradeRequest) -> ExnessTradeResponse:
         _raise(e, 502, "Exness 下单失败")
 
 
+@app.get("/api/exness/grid/status")
+def exness_grid_status() -> dict:
+    try:
+        return exn.get_grid_status()
+    except Exception as e:
+        _raise(e, 502, "网格状态接口请求失败")
+
+
 @app.on_event("shutdown")
 def on_shutdown() -> None:
     exn.shutdown()

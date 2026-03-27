@@ -1,0 +1,94 @@
+{
+  "DEFAULT_MODE": "testnet",
+
+  "TESTNET": {
+    "API_Key": "YOUR_TESTNET_API_KEY",
+    "Secret_Key": "YOUR_TESTNET_SECRET_KEY"
+  },
+
+  "MAINNET": {
+    "API_Key": "YOUR_MAINNET_API_KEY",
+    "Secret_Key": "YOUR_MAINNET_SECRET_KEY"
+  },
+
+  "EXNESS": {
+    "login": 123456789,
+    "password": "your_mt5_password",
+    "server": "Exness-MT5Trial5",
+    "path": "C:/Program Files/MetaTrader 5/terminal64.exe",
+    "symbol": "EURUSDm",
+    "timeframe": "M5",
+    "bars": 300,
+    "lot": 0.01,
+    "sl_points": 300,
+    "tp_points": 600,
+    "deviation": 20,
+    "magic": 260325,
+    "dry_run": true
+  },
+
+  "EXNESS_CAUSAL": {
+    "symbol": "XAUUSDm",
+    "timeframe": "M15",
+    "htf_timeframe": "H1",
+    "htf_ema_period": 50,
+    "htf_bars": 100,
+    "bars": 300,
+    "swing_lookback": 5,
+    "lot": 0.01,
+    "atr_period": 14,
+    "atr_sl_mult": 1.2,
+    "atr_tp_mult": 3.0,
+    "min_rr": 1.8,
+    "ob_min_score": 5.0,
+    "max_ob_dist_atr": 5.0,
+    "retest_depth_min": 0.1,
+    "deviation": 20,
+    "magic": 20260327,
+    "loop_seconds": 30,
+    "max_orders": 2,
+    "max_daily_loss": 20.0,
+    "max_daily_profit": 40.0,
+    "dry_run": true,
+    "position_sizing": "risk_pct",
+    "risk_pct": 2.0,
+    "kelly_win_rate": 0.55,
+    "kelly_rr": 2.0,
+    "kelly_fraction": 0.25,
+    "min_lot": 0.01,
+    "max_lot": 1.0,
+    "max_risk_per_trade": 20.0,
+    "breakeven_atr_mult": 1.0,
+    "pending_expire_bars": 8
+  },
+
+  "EXNESS_GRID": {
+    "symbol": "XAUUSDm",
+    "lot": 0.01,
+    "levels_each_side": 3,
+    "grid_step_points": 500,
+    "tp_ratio": 1.5,
+    "sl_ratio": 2.0,
+    "deviation": 20,
+    "magic": 20260326,
+    "loop_seconds": 20,
+    "dry_run": true,
+    "trend_ema_period": 50,
+    "trend_timeframe": "H1",
+    "trend_filter_enabled": true,
+    "atr_period": 14,
+    "atr_timeframe": "H1",
+    "atr_multiplier": 0.5,
+    "atr_enabled": true,
+    "min_step_points": 300,
+    "max_step_points": 1500,
+    "shift_trigger_levels": 3,
+    "min_shift_interval_seconds": 300,
+    "min_remaining_orders": 2,
+    "max_positions": 4,
+    "max_loss_usd": 30.0,
+    "daily_profit_target_usd": 20.0,
+    "daily_loss_limit_usd": 15.0
+  }
+}
+

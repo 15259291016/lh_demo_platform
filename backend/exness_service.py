@@ -175,7 +175,152 @@ class ExnessService:
             for p in positions
         ]
 
-    def place_order(self, symbol: str | None, side: str, lot: float | None = None, dry_run: bool | None = None) -> dict:
+    def get_grid_status(self) -> dict:
+        """
+        读取网格策略实时状态：
+        - 账户盈亏（余额/净值）
+        - 当前所有网格持仓（按 magic 过滤）
+        - 挂单列表
+        - ATR / 趋势方向（通过 EMA50 H1 计算）
+        - 今日已实现盈亏（从历史成交记录估算）
+        """
+        self._ensure_connected()
+        import json as _json
+        import os as _os
+        import numpy as _np
+
+        # 读取网格配置
+        cfg_path = _os.path.join(self.root_dir, "setting.json")
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            all_cfg = _json.load(f)
+        g = all_cfg.get("EXNESS_GRID", {})
+        symbol  = g.get("symbol", "XAUUSDm")
+        magic   = g.get("magic", 20260326)
+        atr_period     = g.get("atr_period", 14)
+        ema_period     = g.get("trend_ema_period", 50)
+        atr_multiplier = g.get("atr_multiplier", 0.5)
+        min_step       = g.get("min_step_points", 300)
+        max_step       = g.get("max_step_points", 1500)
+
+        # 品种信息
+        sym_info = mt5.symbol_info(symbol)
+        if sym_info is None:
+            mt5.symbol_select(symbol, True)
+            sym_info = mt5.symbol_info(symbol)
+        point  = sym_info.point if sym_info else 0.01
+        digits = sym_info.digits if sym_info else 2
+
+        tick = mt5.symbol_info_tick(symbol)
+        current_price = round((tick.bid + tick.ask) / 2.0, digits) if tick else 0.0
+
+        # 账户净值
+        acc = mt5.account_info()
+        balance = round(acc.balance, 2) if acc else 0.0
+        equity  = round(acc.equity,  2) if acc else 0.0
+
+        # 网格持仓
+        all_pos = mt5.positions_get(symbol=symbol) or []
+        grid_positions = [p for p in all_pos if p.magic == magic]
+        positions_data = []
+        total_floating = 0.0
+        for p in grid_positions:
+            profit = round(p.profit, 2)
+            total_floating += profit
+            positions_data.append({
+                "ticket":       p.ticket,
+                "type":         "BUY" if p.type == mt5.ORDER_TYPE_BUY else "SELL",
+                "volume":       p.volume,
+                "price_open":   round(p.price_open, digits),
+                "price_current":round(p.price_current, digits),
+                "sl":           round(p.sl, digits),
+                "tp":           round(p.tp, digits),
+                "profit":       profit,
+                "comment":      p.comment,
+            })
+
+        # 网格挂单
+        all_orders = mt5.orders_get(symbol=symbol) or []
+        pending_types = {mt5.ORDER_TYPE_BUY_LIMIT, mt5.ORDER_TYPE_SELL_LIMIT}
+        grid_orders = [o for o in all_orders if o.magic == magic and o.type in pending_types]
+        orders_data = []
+        for o in grid_orders:
+            orders_data.append({
+                "ticket":     o.ticket,
+                "type":       "BUY_LIMIT" if o.type == mt5.ORDER_TYPE_BUY_LIMIT else "SELL_LIMIT",
+                "price":      round(o.price_open, digits),
+                "sl":         round(o.sl, digits),
+                "tp":         round(o.tp, digits),
+                "volume":     o.volume,
+                "comment":    o.comment,
+            })
+
+        # 今日已实现盈亏（历史成交）
+        from datetime import datetime, timezone, timedelta
+        today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        ts_from = int(today_start.timestamp())
+        ts_to   = int(time.time())
+        deals = mt5.history_deals_get(ts_from, ts_to) or []
+        today_realized = 0.0
+        today_trades   = 0
+        for d in deals:
+            if d.magic == magic and d.symbol == symbol and d.entry == mt5.DEAL_ENTRY_OUT:
+                today_realized += d.profit
+                today_trades   += 1
+        today_realized = round(today_realized, 2)
+
+        # ATR 计算（H1）
+        tf_h1  = mt5.TIMEFRAME_H1
+        rates  = mt5.copy_rates_from_pos(symbol, tf_h1, 0, atr_period + 2)
+        atr_pts = g.get("grid_step_points", 500)  # fallback
+        if rates is not None and len(rates) >= atr_period + 1:
+            highs  = _np.array([r["high"]  for r in rates], dtype=float)
+            lows   = _np.array([r["low"]   for r in rates], dtype=float)
+            closes = _np.array([r["close"] for r in rates], dtype=float)
+            tr_list = [
+                max(highs[i]-lows[i], abs(highs[i]-closes[i-1]), abs(lows[i]-closes[i-1]))
+                for i in range(1, len(closes))
+            ]
+            atr_val  = float(_np.mean(tr_list[-atr_period:]))
+            atr_pts  = int(atr_val * atr_multiplier / point)
+            atr_pts  = max(min_step, min(max_step, atr_pts))
+
+        # 趋势判断（EMA50 H1）
+        rates_ema = mt5.copy_rates_from_pos(symbol, tf_h1, 0, ema_period + 5)
+        trend = "neutral"
+        ema_val = 0.0
+        if rates_ema is not None and len(rates_ema) >= ema_period:
+            cls = _np.array([r["close"] for r in rates_ema], dtype=float)
+            alpha = 2.0 / (ema_period + 1)
+            ema   = float(cls[0])
+            for c in cls[1:]:
+                ema = alpha * c + (1 - alpha) * ema
+            ema_val = round(ema, digits)
+            buf = ema * 0.001
+            if current_price > ema + buf:
+                trend = "up"
+            elif current_price < ema - buf:
+                trend = "down"
+
+        return {
+            "symbol":           symbol,
+            "current_price":    current_price,
+            "balance":          balance,
+            "equity":           equity,
+            "floating_pnl":     round(total_floating, 2),
+            "today_realized":   today_realized,
+            "today_trades":     today_trades,
+            "total_pnl":        round(today_realized + total_floating, 2),
+            "trend":            trend,
+            "ema50":            ema_val,
+            "atr_step_points":  atr_pts,
+            "positions":        positions_data,
+            "pending_orders":   orders_data,
+            "position_count":   len(positions_data),
+            "order_count":      len(orders_data),
+            "updated_at":       datetime.now(timezone.utc).isoformat(),
+        }
+
+
         self._ensure_connected()
         symbol = symbol or self.cfg.get("symbol", "EURUSDm")
         lot = lot if lot is not None else self.cfg.get("lot", 0.01)

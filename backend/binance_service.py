@@ -26,7 +26,7 @@ class BinanceService:
             return json.load(f)
 
     def normalize_mode(self, mode: str | None) -> str:
-        """将任意输入规范化为 'testnet' 或 'mainnet'。""""
+        """将任意输入规范化为 'testnet' 或 'mainnet'。"""
         if mode in {"testnet", "mainnet"}:
             return mode
         default_mode = self.settings.get("DEFAULT_MODE", "testnet")

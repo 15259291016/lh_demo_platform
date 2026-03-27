@@ -1,35 +1,42 @@
-# ===== Python =====
+# ── 敏感配置（含账号/密码/API密钥，禁止提交）──
+setting.json
+
+# ── Python ──
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
 .Python
+*.egg
 *.egg-info/
 dist/
 build/
 .eggs/
-.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 venv/
+.venv/
 env/
-pip-wheel-metadata/
+.env
 
-# ===== 敏感配置（API Key 等，仅本地使用） =====
-setting.json
-exlh/config.json
+# ── Node / Frontend ──
+node_modules/
+dist/
+.cache/
+*.local
 
-# ===== 前端依赖 =====
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
+# ── IDE ──
+.vscode/
+.idea/
+*.suo
+*.user
 
-# ===== 系统文件 =====
+# ── OS ──
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# ===== IDE =====
-.idea/
-.vscode/
-*.suo
-*.user
-
+# ── 日志 ──
+*.log
+logs/
