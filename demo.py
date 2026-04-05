@@ -649,7 +649,7 @@ def run_loop(cfg: GridConfig) -> None:
                 STATE.shift_count     += 1
                 STATE.last_shift_time  = time.time()
                 print(f"  中心={current_price}  趋势={STATE.current_trend}  步长={STATE.current_step_points}pts  (第{STATE.shift_count}次)")
-                place_grid_orders(cfg)
+            place_grid_orders(cfg)
             else:
                 if reason:
                     print(f"  [等待] {reason}")
@@ -689,7 +689,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\n手动停止")
         cleanup(grid_cfg)
-    except Exception as e:
+        except Exception as e:
         print(f"\n[致命错误] {e}")
         cleanup(grid_cfg)
     finally:

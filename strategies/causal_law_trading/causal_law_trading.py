@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 Causal Law Trading Strategy - 老手改进版
@@ -456,10 +456,10 @@ def calc_ema(closes: np.ndarray, period: int) -> np.ndarray:
 def get_htf_bias(symbol: str, htf_tf: str, ema_period: int, htf_bars: int) -> str:
     """
     获取高时间框架趋势偏向。
-    规则：
-      - 最新收盘价 > HTF EMA → 多头偏向（bullish）
-      - 最新收盘价 < HTF EMA → 空头偏向（bearish）
-      - 差异 < ATR * 0.2  → 中性（neutral），不交易
+    规则（双重确认，缺一不可）：
+      1. 价格 vs EMA 距离：收盘价与 EMA 差距 > ATR * 0.2
+      2. EMA 斜率：最近 3 根 EMA 方向一致（连续上升=bullish，连续下降=bearish）
+    两个条件均满足才给出方向，否则返回 neutral。
     返回: 'bullish' | 'bearish' | 'neutral'
     """
     tf = TIMEFRAME_MAP.get(htf_tf)
@@ -478,10 +478,20 @@ def get_htf_bias(symbol: str, htf_tf: str, ema_period: int, htf_bars: int) -> st
     diff   = last_c - last_e
     if atr <= 0:
         return "neutral"
-    if diff > atr * 0.2:
+
+    # 条件1：价格距离
+    price_bullish = diff > atr * 0.2
+    price_bearish = diff < -atr * 0.2
+
+    # 条件2：EMA 斜率（最近3根EMA方向）
+    slope_bullish = ema[-2] > ema[-3] > ema[-4]   # EMA 连续上升
+    slope_bearish = ema[-2] < ema[-3] < ema[-4]   # EMA 连续下降
+
+    if price_bullish and slope_bullish:
         return "bullish"
-    elif diff < -atr * 0.2:
+    elif price_bearish and slope_bearish:
         return "bearish"
+    # 价格方向与斜率不一致，或距离不够 → 中性
     return "neutral"
 
 

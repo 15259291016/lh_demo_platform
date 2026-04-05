@@ -200,12 +200,16 @@ start "Quant Backend" /D "%ROOT_DIR%backend" cmd /k "call "%CONDA_ACTIVATE%" %CO
 echo 启动前端 (port: %FRONTEND_PORT%)...
 start "Quant Frontend" /D "%ROOT_DIR%frontend" cmd /k "npm run dev"
 
+echo 启动黄金快攻策略 (trade_fun.py, DRY_RUN模式)...
+start "Gold TradeFun" /D "%ROOT_DIR%" cmd /k "call "%CONDA_ACTIVATE%" %CONDA_ENV% ^& python trade_fun.py --setting setting.json"
+
 echo.
 echo ╔══════════════════════════════════════════════╗
 echo ║  服务已启动！                                ║
 echo ║  后端 API :  http://127.0.0.1:%BACKEND_PORT%           ║
 echo ║  API 文档 :  http://127.0.0.1:%BACKEND_PORT%/docs      ║
 echo ║  前端看板 :  http://127.0.0.1:%FRONTEND_PORT%           ║
+echo ║  黄金策略 :  Gold TradeFun 窗口（DRY模式）  ║
 echo ╚══════════════════════════════════════════════╝
 echo.
 echo 按任意键关闭本窗口（服务仍在新窗口运行）...
