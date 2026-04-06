@@ -64,6 +64,8 @@ class FunConfig:
     timeframe: str = "M5"
     mid_timeframe: str = "M15"
     htf_timeframe: str = "H1"
+    # 多周期K线价差诊断（格式：M1,M3,M5...）
+    tf_spread_timeframes: str = "M1,M3,M5"
     bars: int = 200
     ema_fast: int = 8
     ema_slow: int = 21
@@ -104,12 +106,26 @@ class FunConfig:
 
 TIMEFRAME_MAP = {
     "M1":  mt5.TIMEFRAME_M1,
+    "M2":  mt5.TIMEFRAME_M2,
+    "M3":  mt5.TIMEFRAME_M3,
+    "M4":  mt5.TIMEFRAME_M4,
     "M5":  mt5.TIMEFRAME_M5,
+    "M6":  mt5.TIMEFRAME_M6,
+    "M10": mt5.TIMEFRAME_M10,
+    "M12": mt5.TIMEFRAME_M12,
     "M15": mt5.TIMEFRAME_M15,
+    "M20": mt5.TIMEFRAME_M20,
     "M30": mt5.TIMEFRAME_M30,
     "H1":  mt5.TIMEFRAME_H1,
+    "H2":  mt5.TIMEFRAME_H2,
+    "H3":  mt5.TIMEFRAME_H3,
     "H4":  mt5.TIMEFRAME_H4,
+    "H6":  mt5.TIMEFRAME_H6,
+    "H8":  mt5.TIMEFRAME_H8,
+    "H12": mt5.TIMEFRAME_H12,
     "D1":  mt5.TIMEFRAME_D1,
+    "W1":  mt5.TIMEFRAME_W1,
+    "MN1": mt5.TIMEFRAME_MN1,
 }
 
 
@@ -204,6 +220,7 @@ def load_config(setting_path: Path) -> tuple:
         timeframe           = str(raw.get("timeframe", "M5")),
         mid_timeframe       = str(raw.get("mid_timeframe", "M15")),
         htf_timeframe       = str(raw.get("htf_timeframe", "H1")),
+        tf_spread_timeframes= str(raw.get("tf_spread_timeframes", "M1,M3,M5")),
         bars                = int(raw.get("bars", 200)),
         ema_fast            = int(raw.get("ema_fast", 8)),
         ema_slow            = int(raw.get("ema_slow", 21)),
@@ -284,6 +301,39 @@ def get_rates(symbol: str, tf_str: str, bars: int) -> Optional[np.ndarray]:
     if rates is None or len(rates) < 50:
         return None
     return rates
+
+
+def _parse_tf_list(tf_csv: str) -> list:
+    """把 'M1,M3,M5' 解析为 ['M1','M3','M5']，并过滤不支持周期。"""
+    if not tf_csv:
+        return []
+    out = []
+    for raw in str(tf_csv).split(","):
+        tf = raw.strip().upper()
+        if not tf:
+            continue
+        if tf in TIMEFRAME_MAP:
+            out.append(tf)
+    return out
+
+
+def get_multi_tf_spreads(symbol: str, tf_csv: str) -> list:
+    """
+    计算多周期K线价差（使用最近一根已完成K线）
+    返回: [(tf, oc_spread, hl_spread), ...]
+      oc_spread = close - open
+      hl_spread = high - low
+    """
+    result = []
+    for tf in _parse_tf_list(tf_csv):
+        rates = get_rates(symbol, tf, 60)
+        if rates is None or len(rates) < 2:
+            continue
+        bar = rates[-2]  # 已完成K线
+        oc_spread = float(bar["close"] - bar["open"])
+        hl_spread = float(bar["high"] - bar["low"])
+        result.append((tf, oc_spread, hl_spread))
+    return result
 
 
 def get_tick(symbol: str):
@@ -1156,6 +1206,17 @@ def run_loop(cfg: FunConfig) -> None:
             # 每5轮打印一次方向状态，方便实时追踪
             if STAT.cycle_count % 5 == 1:
                 print(f"[{ts}] H1={_htf_bias}  M15={_mid_trend}  扫描M5信号...")
+
+                # 多周期K线价差诊断（开收差、最高最低差）
+                tf_spreads = get_multi_tf_spreads(cfg.symbol, cfg.tf_spread_timeframes)
+                if tf_spreads:
+                    spread_txt = "  ".join(
+                        [f"{tf}(收-开={oc:+.2f}, 高-低={hl:.2f})" for tf, oc, hl in tf_spreads]
+                    )
+                    print(f"  [多周期价差] {spread_txt}")
+                else:
+                    print("  [多周期价差] 无可用数据")
+
             signal = get_m5_signal(cfg)
             if signal is None:
                 _throttle_print(
