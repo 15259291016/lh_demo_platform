@@ -99,6 +99,41 @@ h2 {
   gap: 12px;
 }
 
+.popular-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.popular-title {
+  font-size: 13px;
+  color: #94a3b8;
+  margin-right: 4px;
+}
+
+.symbol-chip {
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #cbd5e1;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.symbol-chip:hover {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.15);
+}
+
+.symbol-chip.active {
+  border-color: #0ea5e9;
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.25);
+}
+
 .live-price-row {
   display: flex;
   align-items: center;

@@ -25,6 +25,7 @@ set "NODE_VERSION=20"
 set "PYTHON_VERSION=3.11"
 
 set "CONDA_ENV=lh-demo-0.1"
+set "SKIP_CONDA_CREATE=1"
 
 set "BACKEND_PORT=8000"
 
@@ -257,37 +258,50 @@ rem ==================================================
 
 echo [4/6] 检查 conda 环境 %CONDA_ENV%...
 
-call conda env list | findstr /C:"%CONDA_ENV%" >nul 2>&1
+if "%SKIP_CONDA_CREATE%"=="1" (
 
-if errorlevel 1 (
-
-  echo [安装] conda 环境 %CONDA_ENV% 未找到，正在创建 Python %PYTHON_VERSION%...
-
-  echo        设置 conda 镜像源为清华镜像...
-
-  call conda config --add channels https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/main/ >nul 2>&1
-
-  call conda config --add channels https://mirrors.tuna.tsinghua.edu.cn/anaconda/pkgs/free/ >nul 2>&1
-
-  call conda config --set show_channel_urls yes >nul 2>&1
-
-  call conda create -n %CONDA_ENV% python=%PYTHON_VERSION% -y
-
+  echo [跳过] 已设置 SKIP_CONDA_CREATE=1，跳过 conda 环境创建
+  call conda env list | findstr /C:"%CONDA_ENV%" >nul 2>&1
   if errorlevel 1 (
-
-    echo [错误] conda 环境创建失败
-
-    pause
-
-    exit /b 1
-
+    echo [提示] 目标环境 %CONDA_ENV% 不存在，自动回退到 base
+    set "CONDA_ENV=base"
+  ) else (
+    echo [OK] 检测到 conda 环境 %CONDA_ENV%
   )
-
-  echo [OK] conda 环境 %CONDA_ENV% 创建完成
 
 ) else (
 
-  echo [跳过] conda 环境 %CONDA_ENV% 已存在
+  call conda env list | findstr /C:"%CONDA_ENV%" >nul 2>&1
+
+  if errorlevel 1 (
+
+    echo [安装] conda 环境 %CONDA_ENV% 未找到，正在创建 Python %PYTHON_VERSION%...
+
+    echo        优先使用 defaults 通道创建环境...
+    call conda create -n %CONDA_ENV% python=%PYTHON_VERSION% -y --override-channels -c defaults
+
+    if errorlevel 1 (
+
+      echo [警告] defaults 创建失败，尝试 conda-forge...
+      call conda create -n %CONDA_ENV% python=%PYTHON_VERSION% -y --override-channels -c conda-forge
+
+    )
+
+    if errorlevel 1 (
+
+      echo [警告] conda 环境创建失败，自动回退到 base 环境继续启动
+
+      set "CONDA_ENV=base"
+
+    )
+
+    echo [OK] conda 环境 %CONDA_ENV% 创建完成
+
+  ) else (
+
+    echo [跳过] conda 环境 %CONDA_ENV% 已存在
+
+  )
 
 )
 
@@ -483,9 +497,7 @@ echo 启动前端 ^(port: %FRONTEND_PORT%^)...
 
 start "Quant Frontend" /D "%ROOT_DIR%frontend" cmd /k "call !NPM_CMD! run dev"
 
-echo 启动黄金快攻策略 ^(trade_fun.py, DRY_RUN模式^)...
-
-start "Gold TradeFun" /D "%ROOT_DIR%" cmd /k "call ""%CONDA_ACTIVATE%"" %CONDA_ENV% ^& python trade_fun.py --setting setting.json"
+echo [提示] 策略进程请在前端“黄金策略控制”面板手动启动
 
 echo.
 
@@ -499,7 +511,7 @@ echo   API 文档 :  http://127.0.0.1:%BACKEND_PORT%/docs
 
 echo   前端看板 :  http://127.0.0.1:%FRONTEND_PORT%
 
-echo   黄金策略 :  Gold TradeFun 窗口（DRY模式）
+echo   黄金策略 :  请在前端“黄金策略控制”面板启动
 
 echo ==================================================
 

@@ -5,6 +5,7 @@
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
@@ -15,8 +16,15 @@ try:
     import MetaTrader5 as mt5
     TIMEFRAME_MAP = {
         "M1": mt5.TIMEFRAME_M1,
+        "M2": mt5.TIMEFRAME_M2,
+        "M3": mt5.TIMEFRAME_M3,
+        "M4": mt5.TIMEFRAME_M4,
         "M5": mt5.TIMEFRAME_M5,
+        "M6": mt5.TIMEFRAME_M6,
+        "M10": mt5.TIMEFRAME_M10,
+        "M12": mt5.TIMEFRAME_M12,
         "M15": mt5.TIMEFRAME_M15,
+        "M20": mt5.TIMEFRAME_M20,
         "M30": mt5.TIMEFRAME_M30,
         "H1": mt5.TIMEFRAME_H1,
         "H4": mt5.TIMEFRAME_H4,
@@ -33,6 +41,7 @@ class ExnessService:
     def __init__(self, root_dir: str) -> None:
         self.root_dir = root_dir
         self.cfg = self._load_cfg()
+        self.runtime_cfg: dict = {}
         self._connected = False
 
     # ------------------------------------------------------------------
@@ -51,11 +60,14 @@ class ExnessService:
         if not MT5_AVAILABLE:
             raise RuntimeError("MetaTrader5 未安装，请执行: pip install MetaTrader5")
 
+    def _active_cfg(self) -> dict:
+        return self.runtime_cfg or self.cfg
+
     def _ensure_connected(self) -> None:
         self._require_mt5()
         if self._connected:
             return
-        cfg = self.cfg
+        cfg = self._active_cfg()
         if not cfg:
             raise RuntimeError("setting.json 中缺少 EXNESS 配置节")
         if not mt5.initialize(path=cfg.get("path", "")):
@@ -71,6 +83,49 @@ class ExnessService:
         if MT5_AVAILABLE and self._connected:
             mt5.shutdown()
             self._connected = False
+
+    def apply_runtime_login(self, login: str, password: str, server: str) -> dict:
+        """应用运行时登录配置，并切换到对应账户。"""
+        base = self.cfg or {}
+        self.runtime_cfg = {
+            **base,
+            "login": int(login),
+            "password": password,
+            "server": server,
+            "path": base.get("path", ""),
+        }
+        if self._connected:
+            mt5.shutdown()
+            self._connected = False
+        self._ensure_connected()
+        acc = mt5.account_info()
+        return {
+            "login": acc.login if acc else int(login),
+            "server": server,
+            "ok": True,
+        }
+
+    def test_login(self, login: str, password: str, server: str) -> dict:
+        """仅验证 Exness/MT5 登录是否可用，不改变全局连接状态。"""
+        self._require_mt5()
+        login_int = int(login)
+        if self._connected:
+            mt5.shutdown()
+            self._connected = False
+        path = self._active_cfg().get("path", "")
+        if not mt5.initialize(path=path):
+            raise RuntimeError(f"MT5 initialize 失败: {mt5.last_error()}")
+        if not mt5.login(login_int, password=password, server=server):
+            err = mt5.last_error()
+            mt5.shutdown()
+            raise RuntimeError(f"MT5 login 失败: {err}")
+        acc = mt5.account_info()
+        mt5.shutdown()
+        return {
+            "login": acc.login if acc else login_int,
+            "server": server,
+            "ok": True,
+        }
 
     # ------------------------------------------------------------------
     # 公开业务方法
@@ -98,27 +153,131 @@ class ExnessService:
         }
 
     def get_klines(self, symbol: str | None = None, timeframe: str | None = None, bars: int | None = None) -> list[dict]:
+        import pandas as pd
+
         self._ensure_connected()
-        symbol = symbol or self.cfg.get("symbol", "EURUSDm")
-        timeframe = (timeframe or self.cfg.get("timeframe", "M5")).upper()
-        bars = bars or self.cfg.get("bars", 200)
+        active = self._active_cfg()
+        symbol = symbol or active.get("symbol", "EURUSDm")
+        timeframe = (timeframe or active.get("timeframe", "M5")).upper()
+        bars = bars or active.get("bars", 200)
         tf = TIMEFRAME_MAP.get(timeframe)
         if tf is None:
             raise ValueError(f"不支持的 timeframe: {timeframe}")
+
+        sym_info = mt5.symbol_info(symbol)
+        if sym_info is None:
+            raise RuntimeError(f"品种不存在或未授权: {symbol}")
+        if not sym_info.visible:
+            mt5.symbol_select(symbol, True)
+
         rates = mt5.copy_rates_from_pos(symbol, tf, 0, bars)
-        if rates is None:
-            raise RuntimeError(f"获取 K 线失败: {mt5.last_error()}")
-        return [
-            {
+        if rates is None or len(rates) == 0:
+            # 某些品种/周期一次拉取过大可能失败，降级重试
+            retry_bars = min(300, int(bars))
+            rates = mt5.copy_rates_from_pos(symbol, tf, 0, retry_bars)
+        if rates is None or len(rates) == 0:
+            raise RuntimeError(f"获取 K 线失败: {mt5.last_error()} (symbol={symbol}, tf={timeframe}, bars={bars})")
+
+        df = pd.DataFrame(rates)
+        if df.empty:
+            return []
+
+        close = df["close"].astype(float)
+
+        # 常用指标
+        df["ema20"] = close.ewm(span=20, adjust=False).mean()
+        df["ema50"] = close.ewm(span=50, adjust=False).mean()
+
+        delta = close.diff()
+        up = delta.clip(lower=0.0)
+        down = (-delta.clip(upper=0.0))
+        roll_up = up.rolling(14).mean()
+        roll_down = down.rolling(14).mean()
+        rs = roll_up / roll_down.replace(0, pd.NA)
+        df["rsi14"] = 100 - (100 / (1 + rs))
+
+        ema12 = close.ewm(span=12, adjust=False).mean()
+        ema26 = close.ewm(span=26, adjust=False).mean()
+        macd = ema12 - ema26
+        signal = macd.ewm(span=9, adjust=False).mean()
+        hist = macd - signal
+        df["macd"] = macd
+        df["macd_signal"] = signal
+        df["macd_hist"] = hist
+
+        ma20 = close.rolling(20).mean()
+        std20 = close.rolling(20).std(ddof=0)
+        df["boll_mid"] = ma20
+        df["boll_upper"] = ma20 + 2 * std20
+        df["boll_lower"] = ma20 - 2 * std20
+
+        # SuperTrend(10, 3) —— 黄金常用趋势多空指标
+        atr_period = 10
+        tr1 = (df["high"] - df["low"]).abs()
+        tr2 = (df["high"] - df["close"].shift(1)).abs()
+        tr3 = (df["low"] - df["close"].shift(1)).abs()
+        tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
+        atr = tr.rolling(atr_period).mean()
+        hl2 = (df["high"] + df["low"]) / 2.0
+        upper_basic = hl2 + 3.0 * atr
+        lower_basic = hl2 - 3.0 * atr
+
+        final_upper = upper_basic.copy()
+        final_lower = lower_basic.copy()
+        st = pd.Series(index=df.index, dtype=float)
+        st_dir = pd.Series(index=df.index, dtype=float)  # 1=多头, -1=空头
+        st_signal = pd.Series(index=df.index, dtype=object)  # BUY / SELL / None
+
+        for i in range(1, len(df)):
+            if pd.notna(final_upper.iloc[i - 1]):
+                if upper_basic.iloc[i] < final_upper.iloc[i - 1] or df["close"].iloc[i - 1] > final_upper.iloc[i - 1]:
+                    final_upper.iloc[i] = upper_basic.iloc[i]
+                else:
+                    final_upper.iloc[i] = final_upper.iloc[i - 1]
+
+            if pd.notna(final_lower.iloc[i - 1]):
+                if lower_basic.iloc[i] > final_lower.iloc[i - 1] or df["close"].iloc[i - 1] < final_lower.iloc[i - 1]:
+                    final_lower.iloc[i] = lower_basic.iloc[i]
+                else:
+                    final_lower.iloc[i] = final_lower.iloc[i - 1]
+
+            prev_st = st.iloc[i - 1] if pd.notna(st.iloc[i - 1]) else final_upper.iloc[i - 1]
+            if prev_st == final_upper.iloc[i - 1]:
+                st.iloc[i] = final_upper.iloc[i] if df["close"].iloc[i] <= final_upper.iloc[i] else final_lower.iloc[i]
+            else:
+                st.iloc[i] = final_lower.iloc[i] if df["close"].iloc[i] >= final_lower.iloc[i] else final_upper.iloc[i]
+
+            st_dir.iloc[i] = 1.0 if df["close"].iloc[i] > st.iloc[i] else -1.0
+            if pd.notna(st_dir.iloc[i - 1]) and st_dir.iloc[i] != st_dir.iloc[i - 1]:
+                st_signal.iloc[i] = "BUY" if st_dir.iloc[i] > 0 else "SELL"
+
+        df["supertrend"] = st
+        df["supertrend_dir"] = st_dir
+        df["supertrend_signal"] = st_signal
+
+        out: list[dict] = []
+        for _, r in df.iterrows():
+            out.append({
                 "time": int(r["time"]),
                 "open": float(r["open"]),
                 "high": float(r["high"]),
                 "low": float(r["low"]),
                 "close": float(r["close"]),
                 "volume": float(r["tick_volume"]),
-            }
-            for r in rates
-        ]
+                "ema20": None if pd.isna(r["ema20"]) else float(r["ema20"]),
+                "ema50": None if pd.isna(r["ema50"]) else float(r["ema50"]),
+                "rsi14": None if pd.isna(r["rsi14"]) else float(r["rsi14"]),
+                "macd": None if pd.isna(r["macd"]) else float(r["macd"]),
+                "macd_signal": None if pd.isna(r["macd_signal"]) else float(r["macd_signal"]),
+                "macd_hist": None if pd.isna(r["macd_hist"]) else float(r["macd_hist"]),
+                "boll_mid": None if pd.isna(r["boll_mid"]) else float(r["boll_mid"]),
+                "boll_upper": None if pd.isna(r["boll_upper"]) else float(r["boll_upper"]),
+                "boll_lower": None if pd.isna(r["boll_lower"]) else float(r["boll_lower"]),
+                "supertrend": None if pd.isna(r["supertrend"]) else float(r["supertrend"]),
+                "supertrend_dir": None if pd.isna(r["supertrend_dir"]) else int(r["supertrend_dir"]),
+                "supertrend_signal": None if pd.isna(r["supertrend_signal"]) else str(r["supertrend_signal"]),
+            })
+        return out
 
     def get_signal(self, symbol: str | None = None, timeframe: str | None = None) -> dict:
         import pandas as pd
@@ -153,10 +312,41 @@ class ExnessService:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    def get_tick(self, symbol: str | None = None) -> dict:
+        self._ensure_connected()
+        active = self._active_cfg()
+        symbol = symbol or active.get("symbol", "XAUUSDm")
+        tick = mt5.symbol_info_tick(symbol)
+        if tick is None:
+            raise RuntimeError(f"获取 tick 失败: {symbol}")
+        return {
+            "symbol": symbol,
+            "time": int(tick.time),
+            "bid": float(tick.bid),
+            "ask": float(tick.ask),
+            "last": float(tick.last) if hasattr(tick, "last") else 0.0,
+        }
+
+    def get_account_brief(self) -> dict:
+        self._ensure_connected()
+        acc = mt5.account_info()
+        if acc is None:
+            raise RuntimeError(f"获取账户简要信息失败: {mt5.last_error()}")
+        return {
+            "balance": round(float(acc.balance), 2),
+            "equity": round(float(acc.equity), 2),
+            "margin": round(float(acc.margin), 2),
+            "margin_free": round(float(acc.margin_free), 2),
+            "profit": round(float(acc.profit), 2),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     def get_positions(self, symbol: str | None = None) -> list[dict]:
         self._ensure_connected()
-        symbol = symbol or self.cfg.get("symbol", "EURUSDm")
-        positions = mt5.positions_get(symbol=symbol) or []
+        if symbol:
+            positions = mt5.positions_get(symbol=symbol) or []
+        else:
+            positions = mt5.positions_get() or []
         return [
             {
                 "ticket": p.ticket,
@@ -174,6 +364,63 @@ class ExnessService:
             }
             for p in positions
         ]
+
+    def close_position(self, ticket: int) -> dict:
+        self._ensure_connected()
+        pos_list = mt5.positions_get(ticket=int(ticket)) or []
+        if not pos_list:
+            raise RuntimeError(f"未找到持仓 ticket={ticket}")
+
+        p = pos_list[0]
+        symbol = p.symbol
+        volume = float(p.volume)
+
+        sym_info = mt5.symbol_info(symbol)
+        if sym_info is None:
+            raise RuntimeError(f"找不到品种: {symbol}")
+        if not sym_info.visible:
+            mt5.symbol_select(symbol, True)
+
+        tick = mt5.symbol_info_tick(symbol)
+        if tick is None:
+            raise RuntimeError(f"无法获取报价: {symbol}")
+
+        if p.type == mt5.ORDER_TYPE_BUY:
+            close_type = mt5.ORDER_TYPE_SELL
+            price = tick.bid
+        else:
+            close_type = mt5.ORDER_TYPE_BUY
+            price = tick.ask
+
+        req = {
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": symbol,
+            "volume": volume,
+            "type": close_type,
+            "position": int(p.ticket),
+            "price": price,
+            "deviation": 30,
+            "magic": int(p.magic),
+            "comment": "bidemo_close_position",
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": mt5.ORDER_FILLING_RETURN,
+        }
+
+        result = mt5.order_send(req)
+        if result is None:
+            raise RuntimeError(f"平仓失败: {mt5.last_error()}")
+        if result.retcode != mt5.TRADE_RETCODE_DONE:
+            raise RuntimeError(f"平仓被拒绝 retcode={result.retcode}, comment={result.comment}")
+
+        return {
+            "status": "OK",
+            "ticket": int(ticket),
+            "symbol": symbol,
+            "volume": volume,
+            "retcode": int(result.retcode),
+            "order": int(result.order),
+            "comment": result.comment,
+        }
 
     def get_grid_status(self) -> dict:
         """
@@ -320,15 +567,16 @@ class ExnessService:
             "updated_at":       datetime.now(timezone.utc).isoformat(),
         }
 
-
+    def place_order(self, symbol: str, side: str, lot: float | None = None, dry_run: bool | None = None) -> dict:
         self._ensure_connected()
-        symbol = symbol or self.cfg.get("symbol", "EURUSDm")
-        lot = lot if lot is not None else self.cfg.get("lot", 0.01)
-        dry_run = dry_run if dry_run is not None else self.cfg.get("dry_run", True)
-        sl_points = self.cfg.get("sl_points", 300)
-        tp_points = self.cfg.get("tp_points", 600)
-        deviation = self.cfg.get("deviation", 20)
-        magic = self.cfg.get("magic", 0)
+        active = self._active_cfg()
+        symbol = symbol or active.get("symbol", "EURUSDm")
+        lot = lot if lot is not None else active.get("lot", 0.01)
+        dry_run = dry_run if dry_run is not None else active.get("dry_run", True)
+        sl_points = active.get("sl_points", 300)
+        tp_points = active.get("tp_points", 600)
+        deviation = active.get("deviation", 20)
+        magic = active.get("magic", 0)
 
         symbol_info = mt5.symbol_info(symbol)
         if symbol_info is None:
@@ -354,23 +602,14 @@ class ExnessService:
         else:
             raise ValueError(f"无效方向: {side}")
 
-        request = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": symbol,
-            "volume": lot,
-            "type": order_type,
-            "price": price,
-            "sl": sl,
-            "tp": tp,
-            "deviation": deviation,
-            "magic": magic,
-            "comment": "bidemo_exness",
-            "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": symbol_info.filling_mode,
-        }
+        # 优先尝试 RETURN，不支持时降级 IOC / FOK（避免 retcode=10030）
+        filling_candidates = [
+            mt5.ORDER_FILLING_RETURN,
+            mt5.ORDER_FILLING_IOC,
+            mt5.ORDER_FILLING_FOK,
+        ]
 
         if dry_run:
-            logger.info("[DRY RUN] %s", request)
             return {
                 "status": "DRY_RUN",
                 "symbol": symbol,
@@ -381,17 +620,38 @@ class ExnessService:
                 "tp": round(tp, 5),
             }
 
-        result = mt5.order_send(request)
-        if result is None:
-            raise RuntimeError(f"下单失败: {mt5.last_error()}")
-        logger.info("[LIVE] retcode=%s order=%s", result.retcode, result.order)
-        return {
-            "status": "OK" if result.retcode == mt5.TRADE_RETCODE_DONE else "ERROR",
-            "retcode": result.retcode,
-            "order": result.order,
-            "comment": result.comment,
-            "symbol": symbol,
-            "side": side.upper(),
-            "lot": lot,
-            "price": result.price,
-        }
+        last_err = None
+        for fill_mode in filling_candidates:
+            request = {
+                "action": mt5.TRADE_ACTION_DEAL,
+                "symbol": symbol,
+                "volume": lot,
+                "type": order_type,
+                "price": price,
+                "sl": sl,
+                "tp": tp,
+                "deviation": deviation,
+                "magic": magic,
+                "comment": "bidemo_exness",
+                "type_time": mt5.ORDER_TIME_GTC,
+                "type_filling": fill_mode,
+            }
+            result = mt5.order_send(request)
+            if result is None:
+                last_err = f"mt5返回空: {mt5.last_error()}"
+                continue
+            logger.info("[LIVE] fill=%s retcode=%s order=%s comment=%s", fill_mode, result.retcode, result.order, result.comment)
+            if result.retcode == mt5.TRADE_RETCODE_DONE:
+                return {
+                    "status": "OK",
+                    "retcode": result.retcode,
+                    "order": result.order,
+                    "comment": result.comment,
+                    "symbol": symbol,
+                    "side": side.upper(),
+                    "lot": lot,
+                    "price": result.price,
+                }
+            last_err = f"retcode={result.retcode}, comment={result.comment}, price={result.price}"
+
+        raise RuntimeError(f"下单被拒绝: {last_err}")

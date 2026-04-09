@@ -36,6 +36,7 @@ const intervals = ['15m', '1h', '4h', '1d']
 let chart = null
 let candleSeries = null
 let volumeSeries = null
+let rangeInitialized = false
 
 function initChart() {
   if (chart) {
@@ -58,6 +59,21 @@ function initChart() {
       borderColor: 'rgba(148,163,184,0.2)',
       timeVisible: true,
       secondsVisible: false,
+      rightOffset: 8,
+      fixLeftEdge: false,
+      fixRightEdge: false,
+      lockVisibleTimeRangeOnResize: true,
+    },
+    handleScroll: {
+      mouseWheel: true,
+      pressedMouseMove: true,
+      horzTouchDrag: true,
+      vertTouchDrag: false,
+    },
+    handleScale: {
+      axisPressedMouseMove: true,
+      mouseWheel: true,
+      pinch: true,
     },
     width: chartEl.value.clientWidth,
     height: 360,
@@ -110,7 +126,12 @@ function applyData() {
       color: k.close >= k.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
     }))
   )
-  chart.timeScale().fitContent()
+
+  // 仅首次加载或周期切换后重置视野，避免用户拖拽后被强制拉回
+  if (!rangeInitialized) {
+    chart.timeScale().fitContent()
+    rangeInitialized = true
+  }
 }
 
 async function changeInterval(iv) {

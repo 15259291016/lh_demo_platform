@@ -33,6 +33,8 @@ class BtcConfig:
     sl_atr_mult: float = 1.5
     tp1_atr_mult: float = 2.0
     tp2_atr_mult: float = 4.0
+    mid_tp_atr_mult: float = 3.0
+    mid_tp_close_ratio: float = 0.2
     trail_atr_mult: float = 1.5
     min_lot: float = 0.01
     max_lot: float = 1.0
@@ -40,8 +42,13 @@ class BtcConfig:
     momentum_win_streak: int = 2
     momentum_mult: float = 1.3
     max_momentum_mult: float = 2.0
+    lot_boost_mult: float = 1.8
     max_daily_loss: float = 60.0
     max_daily_profit: float = 150.0
+    daily_loss_limit_mode: str = "fixed_usd"      # fixed_usd | equity_pct
+    daily_loss_limit_pct: float = 10.0
+    daily_profit_target_mode: str = "fixed_usd"   # fixed_usd | equity_pct
+    daily_profit_target_pct: float = 20.0
     max_daily_trades: int = 6
     deviation: int = 50
     magic: int = 20260329
@@ -139,6 +146,8 @@ def load_config(setting_path):
         sl_atr_mult=float(raw.get("sl_atr_mult", 1.5)),
         tp1_atr_mult=float(raw.get("tp1_atr_mult", 2.0)),
         tp2_atr_mult=float(raw.get("tp2_atr_mult", 4.0)),
+        mid_tp_atr_mult=float(raw.get("mid_tp_atr_mult", 3.0)),
+        mid_tp_close_ratio=float(raw.get("mid_tp_close_ratio", 0.2)),
         trail_atr_mult=float(raw.get("trail_atr_mult", 1.5)),
         min_lot=float(raw.get("min_lot", 0.01)),
         max_lot=float(raw.get("max_lot", 1.0)),
@@ -146,8 +155,13 @@ def load_config(setting_path):
         momentum_win_streak=int(raw.get("momentum_win_streak", 2)),
         momentum_mult=float(raw.get("momentum_mult", 1.3)),
         max_momentum_mult=float(raw.get("max_momentum_mult", 2.0)),
+        lot_boost_mult=float(raw.get("lot_boost_mult", 1.8)),
         max_daily_loss=float(raw.get("max_daily_loss", 60.0)),
         max_daily_profit=float(raw.get("max_daily_profit", 150.0)),
+        daily_loss_limit_mode=str(raw.get("daily_loss_limit_mode", "fixed_usd")),
+        daily_loss_limit_pct=float(raw.get("daily_loss_limit_pct", 10.0)),
+        daily_profit_target_mode=str(raw.get("daily_profit_target_mode", "fixed_usd")),
+        daily_profit_target_pct=float(raw.get("daily_profit_target_pct", 20.0)),
         max_daily_trades=int(raw.get("max_daily_trades", 6)),
         deviation=int(raw.get("deviation", 50)),
         magic=int(raw.get("magic", 20260329)),
@@ -341,18 +355,38 @@ def get_h1_signal(cfg):
 
 
 def calc_lot(cfg, sl_dist, atr):
+    """按风险金额+连胜复利+手数放大，智能计算下单手数。"""
     equity = get_equity()
-    if equity <= 0: return cfg.min_lot
-    risk_usd = min(equity * cfg.risk_pct / 100.0, cfg.max_risk_per_trade)
-    risk_usd = min(risk_usd * STAT.current_mult, cfg.max_risk_per_trade * cfg.max_momentum_mult)
+    if equity <= 0:
+        return cfg.min_lot
+
+    # 1) 基础风险金额
+    base_risk = min(equity * cfg.risk_pct / 100.0, cfg.max_risk_per_trade)
+
+    # 2) 连胜复利倍率 + 手数放大倍率
+    risk_usd = base_risk * STAT.current_mult * cfg.lot_boost_mult
+    risk_usd = min(risk_usd, cfg.max_risk_per_trade * cfg.max_momentum_mult * cfg.lot_boost_mult)
+
     sym = get_symbol_info(cfg.symbol)
-    if sym is None: return cfg.min_lot
-    tt = sym.trade_tick_value; ts = sym.trade_tick_size
-    if ts <= 0 or tt <= 0: return cfg.min_lot
+    if sym is None:
+        return cfg.min_lot
+
+    tt = sym.trade_tick_value
+    ts = sym.trade_tick_size
+    if ts <= 0 or tt <= 0 or sl_dist <= 0:
+        return cfg.min_lot
+
+    # 3) 风险换算手数
     lot = risk_usd / (sl_dist / ts * tt)
+
+    # 4) 按交易品种最小步长对齐
     step = sym.volume_step
-    if step > 0: lot = round(lot / step) * step
-    return round(max(cfg.min_lot, min(lot, cfg.max_lot)), 2)
+    if step > 0:
+        lot = round(lot / step) * step
+
+    # 5) 限制在配置上下限
+    lot = max(cfg.min_lot, min(lot, cfg.max_lot))
+    return round(lot, 2)
 
 def get_positions(cfg):
     pos = mt5.positions_get(symbol=cfg.symbol)
@@ -415,6 +449,21 @@ def close_position(cfg, pos, comment="close"):
     print(f"  [平仓成功] ticket={pos.ticket}  profit={pos.profit:.2f}")
     return pos.profit
 
+
+def close_all_positions(cfg, reason: str = "manual-stop"):
+    """平掉本策略当前所有持仓（按magic过滤）。"""
+    positions = get_positions(cfg)
+    if not positions:
+        print("  [自动平仓] 当前无持仓")
+        return
+
+    print(f"  [自动平仓] 检测到{len(positions)}个持仓，原因={reason}")
+    total_profit = 0.0
+    for p in positions:
+        total_profit += close_position(cfg, p, f"{reason}-all-close")
+
+    print(f"  [自动平仓完成] 已处理{len(positions)}单  累计盈亏={total_profit:.2f}")
+
 def modify_sl(cfg, pos, new_sl):
     if cfg.dry_run:
         print(f"  [DRY] 修改SL={new_sl:.1f}")
@@ -446,11 +495,19 @@ def _partial_close(cfg, pos, volume, comment):
 
 _POS_STATE = {}
 
-def register_position(ticket, direction, entry, lot, tp1, tp2, sl, is_add=False):
+def register_position(cfg, ticket, direction, entry, lot, tp1, tp2, sl, atr, is_add=False):
     _POS_STATE[ticket] = {
-        "tp1_hit": False, "tp1_price": tp1, "tp2_price": tp2,
-        "sl": sl, "direction": direction, "entry": entry, "lot": lot,
-        "trail_active": False, "best_price": entry,
+        "tp1_hit": False,
+        "tp1_price": tp1,
+        "mid_tp_price": round(entry + atr * cfg.mid_tp_atr_mult, 1) if direction == 1 else round(entry - atr * cfg.mid_tp_atr_mult, 1),
+        "mid_tp_hit": False,
+        "tp2_price": tp2,
+        "sl": sl,
+        "direction": direction,
+        "entry": entry,
+        "lot": lot,
+        "trail_active": False,
+        "best_price": entry,
         "is_add": is_add,   # 是否为加仓单
     }
 
@@ -521,7 +578,7 @@ def manage_open_positions(cfg):
                 add_entry = tick.ask if direction == 1 else tick.bid
                 add_ticket = send_order(cfg, direction, add_lot, add_entry, add_sl, add_tp2, f"BTC-ADD{already_added+1}")
                 if add_ticket is not None:
-                    register_position(add_ticket, direction, add_entry, add_lot, add_tp1, add_tp2, add_sl, is_add=True)
+                    register_position(cfg, add_ticket, direction, add_entry, add_lot, add_tp1, add_tp2, add_sl, cur_atr, is_add=True)
                     STAT.today_trades += 1
                     print(f"  [加仓成功] ticket={add_ticket}  第{already_added+1}次加仓")
                     add_done = True
@@ -565,6 +622,18 @@ def manage_open_positions(cfg):
                 if modify_sl(cfg, pos, entry): st["sl"] = entry
                 print(f"  [TP1+保本] ticket={ticket}")
         else:
+            if not st.get("mid_tp_hit", False):
+                mid_hit = (direction==1 and current_price >= st["mid_tp_price"]) or \
+                          (direction==-1 and current_price <= st["mid_tp_price"])
+                if mid_hit:
+                    ratio = max(0.0, min(cfg.mid_tp_close_ratio, 0.5))
+                    vol = max(cfg.min_lot, min(round(pos.volume * ratio, 2), pos.volume))
+                    _partial_close(cfg, pos, vol, "MID-动态减仓")
+                    STAT.record(round((st["mid_tp_price"]-entry)*direction*vol, 2), cfg)
+                    st["mid_tp_hit"] = True
+                    st["lot"] = round(max(0.0, pos.volume - vol), 2)
+                    print(f"  [MID] ticket={ticket}  vol={vol}")
+
             hit = (direction==1 and current_price >= st["tp2_price"]) or \
                   (direction==-1 and current_price <= st["tp2_price"])
             if hit:
@@ -587,10 +656,27 @@ def manage_open_positions(cfg):
 
 def daily_risk_check(cfg):
     STAT.check_new_day()
-    if STAT.today_profit <= -cfg.max_daily_loss:
-        return False, f"日亏损上限{cfg.max_daily_loss}已触发"
-    if STAT.today_profit >= cfg.max_daily_profit:
-        return False, f"日盈利目标{cfg.max_daily_profit}已达到"
+
+    loss_mode = str(getattr(cfg, "daily_loss_limit_mode", "fixed_usd")).lower().strip()
+    if loss_mode == "equity_pct":
+        equity = get_equity()
+        loss_limit = equity * cfg.daily_loss_limit_pct / 100.0 if equity > 0 else cfg.max_daily_loss
+        if STAT.today_profit <= -loss_limit:
+            return False, f"日亏损上限{cfg.daily_loss_limit_pct:.1f}%（{loss_limit:.2f}USD）已触发"
+    else:
+        if STAT.today_profit <= -cfg.max_daily_loss:
+            return False, f"日亏损上限{cfg.max_daily_loss}已触发"
+
+    mode = str(getattr(cfg, "daily_profit_target_mode", "fixed_usd")).lower().strip()
+    if mode == "equity_pct":
+        equity = get_equity()
+        target = equity * cfg.daily_profit_target_pct / 100.0 if equity > 0 else cfg.max_daily_profit
+        if STAT.today_profit >= target:
+            return False, f"日盈利目标{cfg.daily_profit_target_pct:.1f}%（{target:.2f}USD）已达到"
+    else:
+        if STAT.today_profit >= cfg.max_daily_profit:
+            return False, f"日盈利目标{cfg.max_daily_profit}已达到"
+
     if STAT.today_trades >= cfg.max_daily_trades:
         return False, f"日交易次数{cfg.max_daily_trades}已达到"
     return True, ""
@@ -600,6 +686,11 @@ def run_loop(cfg):
     print("\n" + "#"*55)
     print(f"  BTC 波动捕手策略  {cfg.symbol}  H4+H1  DRY={cfg.dry_run}")
     print(f"  风险={cfg.risk_pct}%  SL={cfg.sl_atr_mult}ATR  TP1={cfg.tp1_atr_mult}ATR  TP2={cfg.tp2_atr_mult}ATR")
+    if str(cfg.daily_profit_target_mode).lower().strip() == "equity_pct":
+        print(f"  日盈利目标=净值{cfg.daily_profit_target_pct}%")
+    else:
+        print(f"  日盈利目标={cfg.max_daily_profit}USD")
+    print(f"  手数放大倍数={cfg.lot_boost_mult}x  加仓上限={cfg.max_total_lots}手")
     print("#"*55 + "\n")
 
     _htf_bias: int = 0
@@ -682,7 +773,7 @@ def run_loop(cfg):
 
             ticket = send_order(cfg, direction, lot, entry, sl, tp2, "BTC")
             if ticket is not None:
-                register_position(ticket, direction, entry, lot, tp1, tp2, sl)
+                register_position(cfg, ticket, direction, entry, lot, tp1, tp2, sl, atr)
                 STAT.today_trades += 1
                 print(f"  [开仓记录] 今日已交易={STAT.today_trades}笔")
                 # 下单成功后等待MT5确认，continue让has_position在下轮拦截重复开单
@@ -698,6 +789,7 @@ def run_loop(cfg):
 
         except KeyboardInterrupt:
             print("\n[停止] 用户中断")
+            close_all_positions(cfg, reason="manual-stop")
             STAT.print_summary()
             break
         except Exception as exc:

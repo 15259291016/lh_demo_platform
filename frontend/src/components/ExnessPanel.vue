@@ -1,6 +1,57 @@
 <template>
   <div class="exness-panel">
 
+    <!-- ══ 黄金策略控制面板 ══ -->
+    <section class="card">
+      <div class="card-header">
+        <h2>黄金策略控制</h2>
+        <button class="refresh-btn" @click="exness.loadStrategies">刷新状态</button>
+      </div>
+      <p v-if="exness.strategiesError" class="error-tip">{{ exness.strategiesError }}</p>
+      <table>
+        <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="(s, name) in exness.strategies" :key="name">
+            <td>{{ name }}</td>
+            <td :class="s.running ? 'up' : 'down'">{{ s.running ? '运行中' : '已停止' }}</td>
+            <td>{{ s.pid || '-' }}</td>
+            <td style="display:flex;gap:8px">
+              <button class="refresh-btn"
+                      @click="exness.startStrategy(name)"
+                      :disabled="exness.strategyActionLoading === `start:${name}` || s.running">
+                启动
+              </button>
+              <button class="refresh-btn"
+                      @click="exness.stopStrategy(name)"
+                      :disabled="exness.strategyActionLoading === `stop:${name}` || !s.running">
+                停止
+              </button>
+            </td>
+          </tr>
+          <tr v-if="!Object.keys(exness.strategies || {}).length && !exness.strategiesError">
+            <td colspan="4" style="text-align:center;color:#94a3b8">暂无策略状态</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Exness 热门品种</h2>
+      </div>
+      <div class="popular-symbols">
+        <button
+          v-for="s in exnessPopularSymbols"
+          :key="s"
+          class="symbol-chip"
+          :class="{ active: exness.klinesSymbol === s }"
+          @click="selectExnessSymbol(s)"
+        >
+          {{ s }}
+        </button>
+      </div>
+    </section>
+
     <!-- ══ 网格策略监控面板 ══ -->
     <section class="card grid-monitor">
       <div class="card-header">
@@ -154,9 +205,25 @@
     <!-- K 线图 -->
     <section class="card">
       <h2>K 线图（{{ exness.klinesSymbol }} {{ exness.klinesTimeframe }}）</h2>
+      <div class="indicator-legend">
+        <span class="legend-title">黄金常用指标图例：</span>
+        <span class="legend-chip ema">EMA20/EMA50（趋势）</span>
+        <span class="legend-chip rsi">RSI14（超买超卖）</span>
+        <span class="legend-chip macd">MACD(12,26,9)（动能）</span>
+        <span class="legend-chip boll">BOLL(20,2)（波动区间）</span>
+      </div>
       <p v-if="exness.klinesError" class="error-tip">{{ exness.klinesError }}</p>
       <div v-if="exness.klinesLoading" class="kline-loading">加载中…</div>
+      <div class="ohlc-hover" v-if="hoverBar">
+        <span>开: {{ fmtNum(hoverBar.open) }}</span>
+        <span>高: {{ fmtNum(hoverBar.high) }}</span>
+        <span>低: {{ fmtNum(hoverBar.low) }}</span>
+        <span>收: {{ fmtNum(hoverBar.close) }}</span>
+        <span>振幅: {{ fmtAmplitude(hoverBar.high, hoverBar.low, hoverBar.open) }}</span>
+      </div>
       <div ref="chartEl" class="kline-container" />
+      <div ref="rsiChartEl" class="indicator-container" />
+      <div ref="macdChartEl" class="indicator-container" />
     </section>
 
     <!-- 下单面板 -->
@@ -171,9 +238,6 @@
           </select>
         </label>
         <label>手数<input v-model.number="exness.tradeLot" type="number" step="0.01" min="0.01" /></label>
-        <label class="checkbox-line">
-          <input v-model="exness.tradeDryRun" type="checkbox" /> 仅模拟（Dry Run）
-        </label>
         <button @click="exness.submitOrder" :disabled="exness.tradeSubmitting">
           {{ exness.tradeSubmitting ? '提交中...' : '提交订单' }}
         </button>
@@ -186,18 +250,23 @@
       <h2>当前持仓</h2>
       <p v-if="exness.positionsError" class="error-tip">{{ exness.positionsError }}</p>
       <table>
-        <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th></tr></thead>
+        <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="p in exness.positions" :key="p.ticket">
-            <td>{{ p.symbol }}</td>
+            <td>
+              <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
+            </td>
             <td :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</td>
             <td>{{ p.volume }}</td>
             <td>{{ p.price_open }}</td>
             <td>{{ p.price_current }}</td>
             <td :class="p.profit >= 0 ? 'up' : 'down'">{{ p.profit }}</td>
+            <td>
+              <button class="close-btn" @click="exness.closePosition(p.ticket)">平仓</button>
+            </td>
           </tr>
           <tr v-if="!exness.positions.length && !exness.positionsError">
-            <td colspan="6" style="text-align:center;color:#94a3b8">暂无持仓</td>
+            <td colspan="7" style="text-align:center;color:#94a3b8">暂无持仓</td>
           </tr>
         </tbody>
       </table>
@@ -211,6 +280,7 @@ import {
   CandlestickSeries,
   ColorType,
   HistogramSeries,
+  LineSeries,
   createChart,
 } from 'lightweight-charts'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -218,7 +288,22 @@ import { useExnessStore } from '../stores/exness'
 
 const exness = useExnessStore()
 const chartEl = ref(null)
-const timeframes = ['M1', 'M5', 'M15', 'H1', 'H4', 'D1']
+const rsiChartEl = ref(null)
+const macdChartEl = ref(null)
+const hoverBar = ref(null)
+const timeframes = ['M1', 'M3', 'M5', 'M10', 'M15', 'M30', 'H1', 'H4', 'D1']
+const exnessPopularSymbols = [
+  'XAUUSDm',
+  'XAGUSDm',
+  'USOILm',
+  'BTCUSDm',
+  'ETHUSDm',
+  'USDJPYm',
+  'USDCADm',
+  'AUDUSDm',
+  'NAS100m',
+  'US30m',
+]
 
 // ── 辅助函数 ────────────────────────────────────────────────────────
 function fmtPnl(v) {
@@ -237,11 +322,43 @@ function fmtTime(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
 }
+function fmtNum(v) {
+  if (v == null || Number.isNaN(Number(v))) return '--'
+  return Number(v).toFixed(2)
+}
+function fmtAmplitude(high, low, open) {
+  const h = Number(high)
+  const l = Number(low)
+  const o = Number(open)
+  if (!Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(o) || o === 0) return '--'
+  const amp = ((h - l) / o) * 100
+  return `${amp.toFixed(2)}%`
+}
 
 // ── 图表 ────────────────────────────────────────────────────────────
 let chart = null
 let candleSeries = null
 let volumeSeries = null
+let ema20Series = null
+let ema50Series = null
+let bollUpSeries = null
+let bollMidSeries = null
+let bollLowSeries = null
+let superTrendSeries = null
+let signalMarkers = []
+
+let rsiChart = null
+let rsiSeries = null
+let rsiUpperSeries = null
+let rsiLowerSeries = null
+
+let macdChart = null
+let macdSeries = null
+let macdSignalSeries = null
+let macdHistSeries = null
+
+let lastKlineTime = null
+let fullLoaded = false
 
 function initChart() {
   if (chart) { chart.remove(); chart = null }
@@ -262,38 +379,442 @@ function initChart() {
     color: 'rgba(56,189,248,0.25)', priceFormat: { type: 'volume' }, priceScaleId: 'vol',
   })
   chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
+
+  ema20Series = chart.addSeries(LineSeries, {
+    color: '#38bdf8',
+    lineWidth: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+  ema50Series = chart.addSeries(LineSeries, {
+    color: '#f59e0b',
+    lineWidth: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+
+  bollUpSeries = chart.addSeries(LineSeries, {
+    color: 'rgba(148,163,184,0.7)',
+    lineWidth: 1,
+    lineStyle: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+  bollMidSeries = chart.addSeries(LineSeries, {
+    color: 'rgba(148,163,184,0.95)',
+    lineWidth: 1,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+  bollLowSeries = chart.addSeries(LineSeries, {
+    color: 'rgba(148,163,184,0.7)',
+    lineWidth: 1,
+    lineStyle: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+
+  superTrendSeries = chart.addSeries(LineSeries, {
+    color: '#a855f7',
+    lineWidth: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+
+  // RSI 子图
+  rsiChart = createChart(rsiChartEl.value, {
+    layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
+    grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
+    rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
+    timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true },
+    width: rsiChartEl.value.clientWidth,
+    height: 130,
+  })
+  rsiSeries = rsiChart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
+  rsiUpperSeries = rsiChart.addSeries(LineSeries, { color: 'rgba(244,63,94,0.6)', lineWidth: 1, lastValueVisible: false, priceLineVisible: false })
+  rsiLowerSeries = rsiChart.addSeries(LineSeries, { color: 'rgba(34,197,94,0.6)', lineWidth: 1, lastValueVisible: false, priceLineVisible: false })
+
+  // MACD 子图
+  macdChart = createChart(macdChartEl.value, {
+    layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
+    grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
+    rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
+    timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true },
+    width: macdChartEl.value.clientWidth,
+    height: 150,
+  })
+  macdHistSeries = macdChart.addSeries(HistogramSeries, { priceFormat: { type: 'price', precision: 3, minMove: 0.001 } })
+  macdSeries = macdChart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
+  macdSignalSeries = macdChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
+
+  chart.subscribeCrosshairMove((param) => {
+    if (!param?.time || !param.seriesData) {
+      hoverBar.value = null
+      return
+    }
+    const c = param.seriesData.get(candleSeries)
+    if (!c) {
+      hoverBar.value = null
+      return
+    }
+    hoverBar.value = {
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+    }
+  })
+
   applyData()
-  const ro = new ResizeObserver(() => chart?.applyOptions({ width: chartEl.value.clientWidth }))
+  const ro = new ResizeObserver(() => {
+    chart?.applyOptions({ width: chartEl.value.clientWidth })
+    rsiChart?.applyOptions({ width: rsiChartEl.value.clientWidth })
+    macdChart?.applyOptions({ width: macdChartEl.value.clientWidth })
+  })
   ro.observe(chartEl.value)
 }
 
 function applyData() {
   if (!candleSeries || !exness.klines.length) return
-  candleSeries.setData(exness.klines.map(k => ({ time: k.time, open: k.open, high: k.high, low: k.low, close: k.close })))
-  volumeSeries.setData(exness.klines.map(k => ({
-    time: k.time, value: k.volume,
-    color: k.close >= k.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
-  })))
-  chart.timeScale().fitContent()
+
+  const last = exness.klines[exness.klines.length - 1]
+  if (!fullLoaded || lastKlineTime === null) {
+    candleSeries.setData(exness.klines.map(k => ({ time: k.time, open: k.open, high: k.high, low: k.low, close: k.close })))
+    volumeSeries.setData(exness.klines.map(k => ({
+      time: k.time, value: k.volume,
+      color: k.close >= k.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
+    })))
+
+    ema20Series?.setData(exness.klines.filter(k => k.ema20 != null).map(k => ({ time: k.time, value: k.ema20 })))
+    ema50Series?.setData(exness.klines.filter(k => k.ema50 != null).map(k => ({ time: k.time, value: k.ema50 })))
+    bollUpSeries?.setData(exness.klines.filter(k => k.boll_upper != null).map(k => ({ time: k.time, value: k.boll_upper })))
+    bollMidSeries?.setData(exness.klines.filter(k => k.boll_mid != null).map(k => ({ time: k.time, value: k.boll_mid })))
+    bollLowSeries?.setData(exness.klines.filter(k => k.boll_lower != null).map(k => ({ time: k.time, value: k.boll_lower })))
+    superTrendSeries?.setData(exness.klines.filter(k => k.supertrend != null).map(k => ({
+      time: k.time,
+      value: k.supertrend,
+      color: k.supertrend_dir === 1 ? '#22c55e' : '#f43f5e',
+    })))
+
+    signalMarkers = exness.klines
+      .filter(k => k.supertrend_signal === 'BUY' || k.supertrend_signal === 'SELL')
+      .map(k => ({
+        time: k.time,
+        position: k.supertrend_signal === 'BUY' ? 'belowBar' : 'aboveBar',
+        color: k.supertrend_signal === 'BUY' ? '#22c55e' : '#f43f5e',
+        shape: k.supertrend_signal === 'BUY' ? 'arrowUp' : 'arrowDown',
+        text: k.supertrend_signal,
+      }))
+
+    if (candleSeries && typeof candleSeries.setMarkers === 'function') {
+      candleSeries.setMarkers(signalMarkers)
+    }
+
+    rsiSeries?.setData(exness.klines.filter(k => k.rsi14 != null).map(k => ({ time: k.time, value: k.rsi14 })))
+    const rsi70 = exness.klines.map(k => ({ time: k.time, value: 70 }))
+    const rsi30 = exness.klines.map(k => ({ time: k.time, value: 30 }))
+    rsiUpperSeries?.setData(rsi70)
+    rsiLowerSeries?.setData(rsi30)
+
+    macdSeries?.setData(exness.klines.filter(k => k.macd != null).map(k => ({ time: k.time, value: k.macd })))
+    macdSignalSeries?.setData(exness.klines.filter(k => k.macd_signal != null).map(k => ({ time: k.time, value: k.macd_signal })))
+    macdHistSeries?.setData(exness.klines.filter(k => k.macd_hist != null).map(k => ({
+      time: k.time,
+      value: k.macd_hist,
+      color: k.macd_hist >= 0 ? 'rgba(34,197,94,0.55)' : 'rgba(244,63,94,0.55)',
+    })))
+
+    chart.timeScale().fitContent()
+    rsiChart?.timeScale().fitContent()
+    macdChart?.timeScale().fitContent()
+    lastKlineTime = last.time
+    fullLoaded = true
+    return
+  }
+
+  if (last.time !== lastKlineTime && exness.klines.length >= 2) {
+    const prev = exness.klines[exness.klines.length - 2]
+    candleSeries.update({
+      time: prev.time,
+      open: prev.open,
+      high: prev.high,
+      low: prev.low,
+      close: prev.close,
+    })
+    volumeSeries.update({
+      time: prev.time,
+      value: prev.volume,
+      color: prev.close >= prev.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
+    })
+    if (prev.ema20 != null) ema20Series?.update({ time: prev.time, value: prev.ema20 })
+    if (prev.ema50 != null) ema50Series?.update({ time: prev.time, value: prev.ema50 })
+    if (prev.boll_upper != null) bollUpSeries?.update({ time: prev.time, value: prev.boll_upper })
+    if (prev.boll_mid != null) bollMidSeries?.update({ time: prev.time, value: prev.boll_mid })
+    if (prev.boll_lower != null) bollLowSeries?.update({ time: prev.time, value: prev.boll_lower })
+    if (prev.supertrend != null) superTrendSeries?.update({ time: prev.time, value: prev.supertrend, color: prev.supertrend_dir === 1 ? '#22c55e' : '#f43f5e' })
+  }
+
+  candleSeries.update({
+    time: last.time,
+    open: last.open,
+    high: last.high,
+    low: last.low,
+    close: last.close,
+  })
+  volumeSeries.update({
+    time: last.time,
+    value: last.volume,
+    color: last.close >= last.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
+  })
+  if (last.ema20 != null) ema20Series?.update({ time: last.time, value: last.ema20 })
+  if (last.ema50 != null) ema50Series?.update({ time: last.time, value: last.ema50 })
+  if (last.boll_upper != null) bollUpSeries?.update({ time: last.time, value: last.boll_upper })
+  if (last.boll_mid != null) bollMidSeries?.update({ time: last.time, value: last.boll_mid })
+  if (last.boll_lower != null) bollLowSeries?.update({ time: last.time, value: last.boll_lower })
+
+  if (last.rsi14 != null) rsiSeries?.update({ time: last.time, value: last.rsi14 })
+  rsiUpperSeries?.update({ time: last.time, value: 70 })
+  rsiLowerSeries?.update({ time: last.time, value: 30 })
+
+  if (last.macd != null) macdSeries?.update({ time: last.time, value: last.macd })
+  if (last.macd_signal != null) macdSignalSeries?.update({ time: last.time, value: last.macd_signal })
+  if (last.macd_hist != null) {
+    macdHistSeries?.update({
+      time: last.time,
+      value: last.macd_hist,
+      color: last.macd_hist >= 0 ? 'rgba(34,197,94,0.55)' : 'rgba(244,63,94,0.55)',
+    })
+  }
+
+  lastKlineTime = last.time
 }
 
 async function changeTimeframe(tf) {
   exness.klinesTimeframe = tf
+  fullLoaded = false
+  lastKlineTime = null
   await exness.loadKlines()
   await exness.loadSignal()
-  applyData()
+  startTickWs()
 }
 
-watch(() => exness.klines, applyData)
+async function selectExnessSymbol(symbol) {
+  exness.klinesSymbol = symbol
+  exness.tradeSymbol = symbol
+  fullLoaded = false
+  lastKlineTime = null
+  await exness.refreshAll()
+  startTickWs()
+}
+
+async function jumpToSymbol(symbol) {
+  await selectExnessSymbol(symbol)
+  try {
+    document.querySelector('.kline-container')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  } catch {
+    // ignore
+  }
+}
+
+watch(
+  () => exness.klines,
+  () => {
+    applyData()
+  },
+  { flush: 'post' }
+)
+
+let klineTimer = null
+
+function startKlinePoll(intervalMs = 1000) {
+  stopKlinePoll()
+  klineTimer = setInterval(async () => {
+    await exness.loadKlines({ silent: true })
+  }, intervalMs)
+}
+
+function stopKlinePoll() {
+  if (klineTimer) {
+    clearInterval(klineTimer)
+    klineTimer = null
+  }
+}
+
+let tickWs = null
+let tickReconnectTimer = null
+
+function startTickWs() {
+  stopTickWs()
+  if (tickReconnectTimer) {
+    clearTimeout(tickReconnectTimer)
+    tickReconnectTimer = null
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+  const url = `${proto}://${window.location.host}/ws/exness/tick?symbol=${encodeURIComponent(exness.klinesSymbol)}&timeframe=${encodeURIComponent(exness.klinesTimeframe)}`
+  tickWs = new WebSocket(url)
+
+  tickWs.onmessage = (evt) => {
+    try {
+      const payload = JSON.parse(evt.data)
+      if (payload?.type !== 'tick') return
+
+      // 价格每个 tick 都更新（即使没有 last_bar）
+      if (payload.tick) {
+        const t = payload.tick
+        const mid = (Number(t.bid || 0) + Number(t.ask || 0)) / 2
+        if (Number.isFinite(mid) && mid > 0) {
+          if (exness.gridStatus) {
+            exness.gridStatus = {
+              ...exness.gridStatus,
+              current_price: Number(mid.toFixed(2)),
+            }
+          } else {
+            exness.gridStatus = {
+              symbol: payload.symbol || exness.klinesSymbol,
+              current_price: Number(mid.toFixed(2)),
+              balance: 0,
+              equity: 0,
+              floating_pnl: 0,
+              today_realized: 0,
+              today_trades: 0,
+              total_pnl: 0,
+              trend: 'neutral',
+              ema50: 0,
+              atr_step_points: 0,
+              positions: [],
+              pending_orders: [],
+              position_count: 0,
+              order_count: 0,
+              updated_at: new Date().toISOString(),
+            }
+          }
+        }
+      }
+
+      const bar = payload.last_bar
+      if (!bar || !candleSeries) return
+
+      candleSeries.update({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close })
+      volumeSeries.update({
+        time: bar.time,
+        value: bar.volume,
+        color: bar.close >= bar.open ? 'rgba(34,197,94,0.3)' : 'rgba(244,63,94,0.3)',
+      })
+      if (bar.ema20 != null) ema20Series?.update({ time: bar.time, value: bar.ema20 })
+      if (bar.ema50 != null) ema50Series?.update({ time: bar.time, value: bar.ema50 })
+      if (bar.boll_upper != null) bollUpSeries?.update({ time: bar.time, value: bar.boll_upper })
+      if (bar.boll_mid != null) bollMidSeries?.update({ time: bar.time, value: bar.boll_mid })
+      if (bar.boll_lower != null) bollLowSeries?.update({ time: bar.time, value: bar.boll_lower })
+      if (bar.rsi14 != null) rsiSeries?.update({ time: bar.time, value: bar.rsi14 })
+      if (bar.macd != null) macdSeries?.update({ time: bar.time, value: bar.macd })
+      if (bar.macd_signal != null) macdSignalSeries?.update({ time: bar.time, value: bar.macd_signal })
+      if (bar.macd_hist != null) {
+        macdHistSeries?.update({
+          time: bar.time,
+          value: bar.macd_hist,
+          color: bar.macd_hist >= 0 ? 'rgba(34,197,94,0.55)' : 'rgba(244,63,94,0.55)',
+        })
+      }
+
+      const brief = payload.account_brief
+      if (brief) {
+        if (exness.account) {
+          exness.account = {
+            ...exness.account,
+            balance: brief.balance,
+            equity: brief.equity,
+            margin: brief.margin,
+            margin_free: brief.margin_free,
+            updated_at: brief.updated_at,
+          }
+        }
+
+        // 同步到网格卡片，保证总览面板实时变化
+        if (exness.gridStatus) {
+          exness.gridStatus = {
+            ...exness.gridStatus,
+            balance: brief.balance,
+            equity: brief.equity,
+            updated_at: brief.updated_at,
+          }
+        }
+      }
+
+      if (Array.isArray(payload.positions)) {
+        exness.positions = payload.positions
+
+        // 持仓浮盈/总盈亏实时同步到下方总览卡片
+        const floating = payload.positions.reduce((s, p) => s + Number(p?.profit || 0), 0)
+        if (exness.gridStatus) {
+          const todayRealized = Number(exness.gridStatus.today_realized || 0)
+          exness.gridStatus = {
+            ...exness.gridStatus,
+            floating_pnl: Number(floating.toFixed(2)),
+            position_count: payload.positions.length,
+            total_pnl: Number((todayRealized + floating).toFixed(2)),
+            positions: payload.positions,
+            updated_at: new Date().toISOString(),
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  tickWs.onerror = () => {
+    // 实时模式：不中断，直接重连（不再回退惰性轮询）
+    if (!tickReconnectTimer) {
+      tickReconnectTimer = setTimeout(() => {
+        tickReconnectTimer = null
+        startTickWs()
+      }, 800)
+    }
+  }
+
+  tickWs.onclose = () => {
+    // 断线自动重连，恢复实时价格
+    if (!tickReconnectTimer) {
+      tickReconnectTimer = setTimeout(() => {
+        tickReconnectTimer = null
+        startTickWs()
+      }, 1500)
+    }
+  }
+}
+
+function stopTickWs() {
+  if (tickReconnectTimer) {
+    clearTimeout(tickReconnectTimer)
+    tickReconnectTimer = null
+  }
+  if (tickWs) {
+    tickWs.close()
+    tickWs = null
+  }
+}
 
 onMounted(async () => {
   await exness.refreshAll()
   initChart()
-  exness.startGridPoll(10000)  // 每 10 秒自动刷新网格状态
+  exness.startGridWs() // 实时推送
+  startTickWs() // 官方MT5 SDK tick驱动
+  startKlinePoll(5000) // 仅做兜底，不参与实时价格展示
 })
 
 onBeforeUnmount(() => {
   if (chart) { chart.remove(); chart = null }
+  if (rsiChart) { rsiChart.remove(); rsiChart = null }
+  if (macdChart) { macdChart.remove(); macdChart = null }
+  stopTickWs()
+  stopKlinePoll()
+  exness.stopGridWs()
   exness.stopGridPoll()
 })
 </script>
@@ -326,8 +847,54 @@ onBeforeUnmount(() => {
 .buy .signal-label { color: #22c55e; }
 .sell .signal-label { color: #f43f5e; }
 .hold .signal-label { color: #94a3b8; }
-.kline-container { width: 100%; border-radius: 8px; overflow: hidden; }
+.indicator-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.legend-title {
+  font-size: 12px;
+  color: #94a3b8;
+}
+.legend-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #cbd5e1;
+}
+.legend-chip.ema { border-color: rgba(56, 189, 248, 0.5); color: #7dd3fc; }
+.legend-chip.rsi { border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
+.legend-chip.macd { border-color: rgba(168, 85, 247, 0.5); color: #d8b4fe; }
+.legend-chip.boll { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+.ohlc-hover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid rgba(148,163,184,0.25);
+  border-radius: 8px;
+  background: rgba(15,23,42,0.6);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.kline-container { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.indicator-container { width: 100%; border-radius: 8px; overflow: hidden; margin-top: 8px; }
 .kline-loading { text-align: center; padding: 40px 0; color: #94a3b8; }
+.symbol-link {
+  border: none;
+  background: transparent;
+  color: #38bdf8;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  font-size: 13px;
+}
+.symbol-link:hover { color: #7dd3fc; }
 .exness-panel { display: flex; flex-direction: column; gap: 0; }
 .updated-at { font-size: 12px; color: #64748b; }
 

@@ -14,7 +14,7 @@ export const useExnessStore = defineStore('exness', () => {
   const klines = ref([])
   const klinesError = ref('')
   const klinesLoading = ref(false)
-  const klinesSymbol = ref('EURUSDm')
+  const klinesSymbol = ref('XAUUSDm')
   const klinesTimeframe = ref('M5')
 
   // 信号
@@ -26,10 +26,10 @@ export const useExnessStore = defineStore('exness', () => {
   const positionsError = ref('')
 
   // 下单
-  const tradeSymbol = ref('EURUSDm')
+  const tradeSymbol = ref('XAUUSDm')
   const tradeSide = ref('BUY')
   const tradeLot = ref(0.01)
-  const tradeDryRun = ref(true)
+  const tradeDryRun = ref(false)
   const tradeResult = ref('')
   const tradeSubmitting = ref(false)
 
@@ -38,6 +38,12 @@ export const useExnessStore = defineStore('exness', () => {
   const gridError = ref('')
   const gridLoading = ref(false)
   let gridPollTimer = null
+  let gridWs = null
+
+  // 黄金策略进程管理
+  const strategies = ref({})
+  const strategiesError = ref('')
+  const strategyActionLoading = ref('')
 
   // ── 数据加载 ──────────────────────────────────────────────────────
   async function loadAccount() {
@@ -54,18 +60,20 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
-  async function loadKlines() {
+  async function loadKlines(options = {}) {
+    const { silent = false } = options
     klinesError.value = ''
-    klinesLoading.value = true
+    if (!silent) klinesLoading.value = true
     try {
       const { data } = await api.get('/klines', {
-        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 200 },
+        // 拉取更多历史，支持左右拖动查看更早K线
+        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 1000 },
       })
       klines.value = data
     } catch (e) {
       klinesError.value = e?.response?.data?.detail ?? e.message
     } finally {
-      klinesLoading.value = false
+      if (!silent) klinesLoading.value = false
     }
   }
 
@@ -84,9 +92,7 @@ export const useExnessStore = defineStore('exness', () => {
   async function loadPositions() {
     positionsError.value = ''
     try {
-      const { data } = await api.get('/positions', {
-        params: { symbol: klinesSymbol.value },
-      })
+      const { data } = await api.get('/positions')
       positions.value = data
     } catch (e) {
       positionsError.value = e?.response?.data?.detail ?? e.message
@@ -116,6 +122,95 @@ export const useExnessStore = defineStore('exness', () => {
     if (gridPollTimer) { clearInterval(gridPollTimer); gridPollTimer = null }
   }
 
+  function startGridWs() {
+    stopGridWs()
+    gridError.value = ''
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const url = `${proto}://${window.location.host}/ws/exness/grid`
+    gridWs = new WebSocket(url)
+
+    gridWs.onopen = () => {
+      gridLoading.value = false
+    }
+
+    gridWs.onmessage = (evt) => {
+      try {
+        const payload = JSON.parse(evt.data)
+        if (payload?.type === 'grid_status') {
+          gridStatus.value = payload.data
+        } else if (payload?.type === 'error') {
+          gridError.value = payload.message || '实时推送异常'
+        }
+      } catch (e) {
+        gridError.value = e?.message || '实时数据解析失败'
+      }
+    }
+
+    gridWs.onerror = () => {
+      gridError.value = 'Exness 实时连接失败，已回退轮询模式'
+      startGridPoll(3000)
+    }
+
+    gridWs.onclose = () => {
+      if (!gridPollTimer) {
+        startGridPoll(3000)
+      }
+    }
+  }
+
+  function stopGridWs() {
+    if (gridWs) {
+      gridWs.close()
+      gridWs = null
+    }
+  }
+
+  async function loadStrategies() {
+    strategiesError.value = ''
+    try {
+      const { data } = await api.get('/strategies/status')
+      strategies.value = data?.strategies ?? {}
+    } catch (e) {
+      strategiesError.value = e?.response?.data?.detail ?? e.message
+    }
+  }
+
+  async function startStrategy(name) {
+    strategyActionLoading.value = `start:${name}`
+    try {
+      await api.post(`/strategies/${name}/start`)
+      await loadStrategies()
+    } catch (e) {
+      strategiesError.value = e?.response?.data?.detail ?? e.message
+    } finally {
+      strategyActionLoading.value = ''
+    }
+  }
+
+  async function stopStrategy(name) {
+    strategyActionLoading.value = `stop:${name}`
+    try {
+      await api.post(`/strategies/${name}/stop`)
+      await loadStrategies()
+    } catch (e) {
+      strategiesError.value = e?.response?.data?.detail ?? e.message
+    } finally {
+      strategyActionLoading.value = ''
+    }
+  }
+
+  async function closePosition(ticket) {
+    try {
+      await api.post(`/positions/${ticket}/close`)
+      await loadPositions()
+      await loadAccount()
+      await loadGridStatus()
+      tradeResult.value = `平仓成功: ticket=${ticket}`
+    } catch (e) {
+      tradeResult.value = `平仓失败: ${e?.response?.data?.detail ?? e.message}`
+    }
+  }
+
   async function submitOrder() {
     tradeResult.value = ''
     tradeSubmitting.value = true
@@ -124,9 +219,15 @@ export const useExnessStore = defineStore('exness', () => {
         symbol: tradeSymbol.value,
         side: tradeSide.value,
         lot: tradeLot.value,
-        dry_run: tradeDryRun.value,
+        dry_run: false,
       })
-      tradeResult.value = `提交成功: status=${data.status}, side=${data.side}, price=${data.price}`
+
+      if (data?.status === 'OK' || data?.status === 'DRY_RUN') {
+        tradeResult.value = `提交成功: status=${data.status}, side=${data.side}, price=${data.price}`
+      } else {
+        tradeResult.value = `提交失败: status=${data?.status ?? 'UNKNOWN'}, retcode=${data?.retcode ?? '-'}, comment=${data?.comment ?? '-'}`
+      }
+
       await loadPositions()
     } catch (e) {
       tradeResult.value = `提交失败: ${e?.response?.data?.detail ?? e.message}`
@@ -136,7 +237,7 @@ export const useExnessStore = defineStore('exness', () => {
   }
 
   async function refreshAll() {
-    await Promise.all([loadAccount(), loadKlines(), loadSignal(), loadPositions(), loadGridStatus()])
+    await Promise.all([loadAccount(), loadKlines(), loadSignal(), loadPositions(), loadGridStatus(), loadStrategies()])
   }
 
   return {
@@ -146,8 +247,11 @@ export const useExnessStore = defineStore('exness', () => {
     positions, positionsError,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
+    strategies, strategiesError, strategyActionLoading,
     loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
-    startGridPoll, stopGridPoll,
+    loadStrategies, startStrategy, stopStrategy,
+    startGridPoll, stopGridPoll, startGridWs, stopGridWs,
+    closePosition,
     submitOrder, refreshAll,
   }
 })
