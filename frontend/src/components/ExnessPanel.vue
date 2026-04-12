@@ -9,7 +9,7 @@
       </div>
       <p v-if="exness.strategiesError" class="error-tip">{{ exness.strategiesError }}</p>
       <table>
-        <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th></tr></thead>
+        <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
         <tbody>
           <tr v-for="(s, name) in exness.strategies" :key="name">
             <td>{{ name }}</td>
@@ -27,12 +27,26 @@
                 停止
               </button>
             </td>
+            <td>
+              <button class="refresh-btn" @click="openStrategyLogs(name)">查看日志</button>
+            </td>
           </tr>
           <tr v-if="!Object.keys(exness.strategies || {}).length && !exness.strategiesError">
-            <td colspan="4" style="text-align:center;color:#94a3b8">暂无策略状态</td>
+            <td colspan="5" style="text-align:center;color:#94a3b8">暂无策略状态</td>
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <section class="card" v-if="strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
+      <div class="card-header">
+        <h2>策略日志</h2>
+        <button class="refresh-btn" @click="strategyLogsVisible = false">折叠</button>
+      </div>
+      <div v-for="(txt, name) in exness.strategyLogs" :key="`log-${name}`" style="margin-bottom:10px">
+        <div style="font-size:12px;color:#94a3b8;margin-bottom:6px">{{ name }}</div>
+        <pre class="strategy-log-box">{{ txt }}</pre>
+      </div>
     </section>
 
     <section class="card">
@@ -59,11 +73,14 @@
         <div style="display:flex;gap:8px;align-items:center">
           <span v-if="exness.gridStatus" class="updated-at">更新: {{ fmtTime(exness.gridStatus.updated_at) }}</span>
           <button class="refresh-btn" @click="exness.loadGridStatus">刷新</button>
+          <button class="refresh-btn" @click="gridCollapsed = !gridCollapsed">{{ gridCollapsed ? '展开' : '折叠' }}</button>
         </div>
       </div>
       <p v-if="exness.gridError" class="error-tip">{{ exness.gridError }}</p>
 
-      <div v-if="exness.gridStatus" class="grid-dashboard">
+      <div v-if="gridCollapsed" class="empty-hint" style="margin-top:6px">面板已折叠（点击“展开”查看监控明细）</div>
+
+      <div v-if="!gridCollapsed && exness.gridStatus" class="grid-dashboard">
         <!-- 顶部核心指标 -->
         <div class="metrics-row">
           <div class="metric-card" :class="pnlClass(exness.gridStatus.total_pnl)">
@@ -249,28 +266,43 @@
     <section class="card">
       <h2>当前持仓</h2>
       <p v-if="exness.positionsError" class="error-tip">{{ exness.positionsError }}</p>
-      <table>
-        <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th><th>操作</th></tr></thead>
-        <tbody>
-          <tr v-for="p in exness.positions" :key="p.ticket">
-            <td>
-              <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
-            </td>
-            <td :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</td>
-            <td>{{ p.volume }}</td>
-            <td>{{ p.price_open }}</td>
-            <td>{{ p.price_current }}</td>
-            <td :class="p.profit >= 0 ? 'up' : 'down'">{{ p.profit }}</td>
-            <td>
-              <button class="close-btn" @click="exness.closePosition(p.ticket)">平仓</button>
-            </td>
-          </tr>
-          <tr v-if="!exness.positions.length && !exness.positionsError">
-            <td colspan="7" style="text-align:center;color:#94a3b8">暂无持仓</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="positions-scroll-box">
+        <table>
+          <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr v-for="p in exness.positions" :key="p.ticket">
+              <td>
+                <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
+              </td>
+              <td :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</td>
+              <td>{{ p.volume }}</td>
+              <td>{{ p.price_open }}</td>
+              <td>{{ p.price_current }}</td>
+              <td :class="p.profit >= 0 ? 'up' : 'down'">{{ p.profit }}</td>
+              <td>
+                <button class="close-btn" @click="exness.closePosition(p.ticket)">平仓</button>
+              </td>
+            </tr>
+            <tr v-if="!exness.positions.length && !exness.positionsError">
+              <td colspan="7" style="text-align:center;color:#94a3b8">暂无持仓</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
+
+    <!-- 右侧悬浮持仓框：未滚动到底部时显示 -->
+    <aside v-if="showFloatingPositions && exness.positions.length" class="positions-float">
+      <div class="float-title">当前持仓（{{ exness.positions.length }}）</div>
+      <div class="float-list">
+        <div v-for="p in exness.positions.slice(0, 8)" :key="`float-${p.ticket}`" class="float-item">
+          <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
+          <span :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</span>
+          <span :class="p.profit >= 0 ? 'up' : 'down'">{{ Number(p.profit).toFixed(2) }}</span>
+        </div>
+      </div>
+      <div class="float-tip">滚动到底部后自动隐藏</div>
+    </aside>
 
   </div>
 </template>
@@ -288,9 +320,12 @@ import { useExnessStore } from '../stores/exness'
 
 const exness = useExnessStore()
 const chartEl = ref(null)
+const gridCollapsed = ref(true)
+const strategyLogsVisible = ref(false)
 const rsiChartEl = ref(null)
 const macdChartEl = ref(null)
 const hoverBar = ref(null)
+const showFloatingPositions = ref(true)
 const timeframes = ['M1', 'M3', 'M5', 'M10', 'M15', 'M30', 'H1', 'H4', 'D1']
 const exnessPopularSymbols = [
   'XAUUSDm',
@@ -454,20 +489,37 @@ function initChart() {
   macdSignalSeries = macdChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
 
   chart.subscribeCrosshairMove((param) => {
-    if (!param?.time || !param.seriesData) {
-      hoverBar.value = null
+    if (!param || !param.point) {
       return
     }
-    const c = param.seriesData.get(candleSeries)
-    if (!c) {
-      hoverBar.value = null
+
+    // 鼠标离开图表区域时保留最后一次图例
+    const x = param.point.x
+    const y = param.point.y
+    if (x < 0 || y < 0 || x > chartEl.value.clientWidth || y > 320) {
       return
     }
-    hoverBar.value = {
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
+
+    const c = param.seriesData?.get(candleSeries)
+    if (c && c.open != null && c.high != null && c.low != null && c.close != null) {
+      hoverBar.value = {
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      }
+      return
+    }
+
+    // 兼容某些版本在边界点拿不到 seriesData：回退到最后一根
+    const last = exness.klines?.[exness.klines.length - 1]
+    if (last) {
+      hoverBar.value = {
+        open: last.open,
+        high: last.high,
+        low: last.low,
+        close: last.close,
+      }
     }
   })
 
@@ -613,6 +665,11 @@ async function selectExnessSymbol(symbol) {
   startTickWs()
 }
 
+async function openStrategyLogs(name) {
+  await exness.loadStrategyLogs(name, 120)
+  strategyLogsVisible.value = true
+}
+
 async function jumpToSymbol(symbol) {
   await selectExnessSymbol(symbol)
   try {
@@ -670,10 +727,7 @@ function startTickWs() {
         const mid = (Number(t.bid || 0) + Number(t.ask || 0)) / 2
         if (Number.isFinite(mid) && mid > 0) {
           if (exness.gridStatus) {
-            exness.gridStatus = {
-              ...exness.gridStatus,
-              current_price: Number(mid.toFixed(2)),
-            }
+            exness.gridStatus.current_price = Number(mid.toFixed(2))
           } else {
             exness.gridStatus = {
               symbol: payload.symbol || exness.klinesSymbol,
@@ -725,42 +779,32 @@ function startTickWs() {
       const brief = payload.account_brief
       if (brief) {
         if (exness.account) {
-          exness.account = {
-            ...exness.account,
-            balance: brief.balance,
-            equity: brief.equity,
-            margin: brief.margin,
-            margin_free: brief.margin_free,
-            updated_at: brief.updated_at,
-          }
+          exness.account.balance = brief.balance
+          exness.account.equity = brief.equity
+          exness.account.margin = brief.margin
+          exness.account.margin_free = brief.margin_free
+          exness.account.updated_at = brief.updated_at
         }
 
         // 同步到网格卡片，保证总览面板实时变化
         if (exness.gridStatus) {
-          exness.gridStatus = {
-            ...exness.gridStatus,
-            balance: brief.balance,
-            equity: brief.equity,
-            updated_at: brief.updated_at,
-          }
+          exness.gridStatus.balance = brief.balance
+          exness.gridStatus.equity = brief.equity
+          exness.gridStatus.updated_at = brief.updated_at
         }
       }
 
       if (Array.isArray(payload.positions)) {
         exness.positions = payload.positions
 
-        // 持仓浮盈/总盈亏实时同步到下方总览卡片
+        // 持仓浮盈/总盈亏实时同步到下方总览卡片（原地更新，避免整块闪烁）
         const floating = payload.positions.reduce((s, p) => s + Number(p?.profit || 0), 0)
         if (exness.gridStatus) {
           const todayRealized = Number(exness.gridStatus.today_realized || 0)
-          exness.gridStatus = {
-            ...exness.gridStatus,
-            floating_pnl: Number(floating.toFixed(2)),
-            position_count: payload.positions.length,
-            total_pnl: Number((todayRealized + floating).toFixed(2)),
-            positions: payload.positions,
-            updated_at: new Date().toISOString(),
-          }
+          exness.gridStatus.floating_pnl = Number(floating.toFixed(2))
+          exness.gridStatus.position_count = payload.positions.length
+          exness.gridStatus.total_pnl = Number((todayRealized + floating).toFixed(2))
+          exness.gridStatus.positions = payload.positions
         }
       }
     } catch {
@@ -800,18 +844,29 @@ function stopTickWs() {
   }
 }
 
+function handleScrollForFloatingPositions() {
+  const scrolled = window.scrollY + window.innerHeight
+  const total = document.documentElement.scrollHeight
+  // 距离底部 40px 内视为到底
+  showFloatingPositions.value = (total - scrolled) > 40
+}
+
 onMounted(async () => {
   await exness.refreshAll()
   initChart()
   exness.startGridWs() // 实时推送
   startTickWs() // 官方MT5 SDK tick驱动
   startKlinePoll(5000) // 仅做兜底，不参与实时价格展示
+
+  handleScrollForFloatingPositions()
+  window.addEventListener('scroll', handleScrollForFloatingPositions, { passive: true })
 })
 
 onBeforeUnmount(() => {
   if (chart) { chart.remove(); chart = null }
   if (rsiChart) { rsiChart.remove(); rsiChart = null }
   if (macdChart) { macdChart.remove(); macdChart = null }
+  window.removeEventListener('scroll', handleScrollForFloatingPositions)
   stopTickWs()
   stopKlinePoll()
   exness.stopGridWs()
@@ -895,8 +950,96 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 .symbol-link:hover { color: #7dd3fc; }
+
+.positions-scroll-box {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid rgba(148,163,184,0.2);
+  border-radius: 10px;
+}
+
+.positions-scroll-box table {
+  margin: 0;
+}
+
+.positions-scroll-box::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.positions-scroll-box::-webkit-scrollbar-track {
+  background: rgba(15,23,42,0.35);
+  border-radius: 999px;
+}
+
+.positions-scroll-box::-webkit-scrollbar-thumb {
+  background: rgba(56,189,248,0.45);
+  border-radius: 999px;
+}
+
+.positions-scroll-box::-webkit-scrollbar-thumb:hover {
+  background: rgba(56,189,248,0.65);
+}
+
+.positions-float {
+  position: fixed;
+  right: 14px;
+  top: 120px;
+  width: 220px;
+  max-height: 56vh;
+  overflow: hidden;
+  z-index: 30;
+  border: 1px solid rgba(56,189,248,0.35);
+  border-radius: 12px;
+  background: rgba(2, 6, 23, 0.9);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(2,6,23,0.45);
+}
+
+.float-title {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #bae6fd;
+  border-bottom: 1px solid rgba(148,163,184,0.2);
+}
+
+.float-list {
+  max-height: calc(56vh - 56px);
+  overflow: auto;
+  padding: 8px 10px;
+}
+
+.float-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed rgba(148,163,184,0.18);
+  font-size: 12px;
+}
+
+.float-tip {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #94a3b8;
+}
 .exness-panel { display: flex; flex-direction: column; gap: 0; }
 .updated-at { font-size: 12px; color: #64748b; }
+.strategy-log-box {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(148,163,184,0.25);
+  border-radius: 8px;
+  background: rgba(2,6,23,0.8);
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.45;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 /* ── 网格监控 ── */
 .grid-monitor { border: 1px solid rgba(14,165,233,0.25); }
@@ -904,7 +1047,7 @@ onBeforeUnmount(() => {
 
 .metrics-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(6, minmax(140px, 1fr));
   gap: 10px;
 }
 .metric-card {
@@ -912,12 +1055,44 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border: 1px solid #1e293b;
   background: rgba(15,23,42,0.6);
-  display: flex; flex-direction: column; gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 92px;
+  box-sizing: border-box;
 }
-.metric-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: .5px; }
-.metric-value { font-size: 20px; font-weight: 700; color: #e2e8f0; line-height: 1.2; }
+.metric-label {
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  min-height: 16px;
+}
+.metric-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.2;
+  min-height: 28px;
+  white-space: nowrap;
+}
 .metric-value .unit { font-size: 12px; color: #64748b; margin-left: 2px; }
-.metric-sub { font-size: 11px; color: #64748b; }
+.metric-sub {
+  font-size: 11px;
+  color: #64748b;
+  min-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1400px) {
+  .metrics-row { grid-template-columns: repeat(3, minmax(140px, 1fr)); }
+}
+
+@media (max-width: 860px) {
+  .metrics-row { grid-template-columns: repeat(2, minmax(140px, 1fr)); }
+}
 
 .profit-card { border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.07); }
 .profit-card .metric-value { color: #22c55e; }

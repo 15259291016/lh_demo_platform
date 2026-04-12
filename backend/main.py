@@ -45,6 +45,9 @@ class StrategyProcessManager:
         self.root_dir = Path(root_dir)
         self._lock = threading.Lock()
         self._procs: dict[str, subprocess.Popen] = {}
+        self._log_fps: dict[str, object] = {}
+        self.log_dir = self.root_dir / "logs"
+        self.log_dir.mkdir(parents=True, exist_ok=True)
         self._defs = {
             "gold_trade": {
                 "script": self.root_dir / "strategies" / "gold_trade" / "gold_trade.py",
@@ -66,6 +69,7 @@ class StrategyProcessManager:
                     "running": running,
                     "pid": p.pid if running else None,
                     "script": str(d["script"]),
+                    "log": str(self.log_dir / f"{name}.log"),
                 }
             return out
 
@@ -78,9 +82,19 @@ class StrategyProcessManager:
                 return {"name": name, "status": "already_running", "pid": p.pid}
             d = self._defs[name]
             cmd = [sys.executable, str(d["script"]), "--setting", str(self.root_dir / "setting.json")]
-            proc = subprocess.Popen(cmd, cwd=str(d["cwd"]))
+            log_path = self.log_dir / f"{name}.log"
+            fp = open(log_path, "a", encoding="utf-8")
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(d["cwd"]),
+                stdout=fp,
+                stderr=subprocess.STDOUT,
+                bufsize=1,
+                universal_newlines=True,
+            )
             self._procs[name] = proc
-            return {"name": name, "status": "started", "pid": proc.pid}
+            self._log_fps[name] = fp
+            return {"name": name, "status": "started", "pid": proc.pid, "log": str(log_path)}
 
     def stop(self, name: str) -> dict:
         if name not in self._defs:
@@ -94,7 +108,16 @@ class StrategyProcessManager:
                 p.wait(timeout=5)
             except Exception:
                 p.kill()
-            return {"name": name, "status": "stopped", "pid": None}
+
+            fp = self._log_fps.pop(name, None)
+            if fp:
+                try:
+                    fp.flush()
+                    fp.close()
+                except Exception:
+                    pass
+
+            return {"name": name, "status": "stopped", "pid": None, "log": str(self.log_dir / f"{name}.log")}
 
 
 strategy_mgr = StrategyProcessManager(ROOT_DIR)
@@ -367,6 +390,7 @@ async def exness_tick_ws(
                     "timeframe": timeframe,
                     "tick": tick,
                     "last_bar": last_bar,
+                    "positions": positions,
                     "has_position": has_position,
                     "account_brief": account_brief,
                 })
@@ -464,6 +488,25 @@ def exness_strategy_stop(name: str) -> dict:
         return {"ok": True, **strategy_mgr.stop(name)}
     except Exception as e:
         _raise(e, 502, "策略停止失败")
+
+
+@app.get("/api/exness/strategies/{name}/logs")
+def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500)) -> dict:
+    try:
+        status = strategy_mgr.list_status()
+        if name not in status:
+            raise ValueError(f"未知策略: {name}")
+        log_path = status[name]["log"]
+        p = Path(log_path)
+        if not p.exists():
+            return {"ok": True, "name": name, "running": status[name]["running"], "lines": []}
+
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        arr = text.splitlines()
+        tail = arr[-lines:]
+        return {"ok": True, "name": name, "running": status[name]["running"], "lines": tail}
+    except Exception as e:
+        _raise(e, 502, "策略日志读取失败")
 
 
 @app.on_event("shutdown")

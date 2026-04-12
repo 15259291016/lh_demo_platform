@@ -367,9 +367,14 @@ class ExnessService:
 
     def close_position(self, ticket: int) -> dict:
         self._ensure_connected()
+
+        # 先精确按 ticket 查，找不到时从全持仓兜底（应对瞬时同步延迟）
         pos_list = mt5.positions_get(ticket=int(ticket)) or []
         if not pos_list:
-            raise RuntimeError(f"未找到持仓 ticket={ticket}")
+            all_pos = mt5.positions_get() or []
+            pos_list = [p for p in all_pos if int(p.ticket) == int(ticket)]
+        if not pos_list:
+            raise RuntimeError(f"未找到持仓 ticket={ticket}（可能已平仓或列表延迟）")
 
         p = pos_list[0]
         symbol = p.symbol
@@ -387,40 +392,53 @@ class ExnessService:
 
         if p.type == mt5.ORDER_TYPE_BUY:
             close_type = mt5.ORDER_TYPE_SELL
-            price = tick.bid
+            price = float(tick.bid)
         else:
             close_type = mt5.ORDER_TYPE_BUY
-            price = tick.ask
+            price = float(tick.ask)
 
-        req = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": symbol,
-            "volume": volume,
-            "type": close_type,
-            "position": int(p.ticket),
-            "price": price,
-            "deviation": 30,
-            "magic": int(p.magic),
-            "comment": "bidemo_close_position",
-            "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_RETURN,
-        }
+        digits = int(sym_info.digits)
+        price = round(price, digits)
 
-        result = mt5.order_send(req)
-        if result is None:
-            raise RuntimeError(f"平仓失败: {mt5.last_error()}")
-        if result.retcode != mt5.TRADE_RETCODE_DONE:
-            raise RuntimeError(f"平仓被拒绝 retcode={result.retcode}, comment={result.comment}")
+        filling_candidates = [
+            mt5.ORDER_FILLING_RETURN,
+            mt5.ORDER_FILLING_IOC,
+            mt5.ORDER_FILLING_FOK,
+        ]
 
-        return {
-            "status": "OK",
-            "ticket": int(ticket),
-            "symbol": symbol,
-            "volume": volume,
-            "retcode": int(result.retcode),
-            "order": int(result.order),
-            "comment": result.comment,
-        }
+        last_err = None
+        for fill_mode in filling_candidates:
+            req = {
+                "action": mt5.TRADE_ACTION_DEAL,
+                "symbol": symbol,
+                "volume": volume,
+                "type": close_type,
+                "position": int(p.ticket),
+                "price": price,
+                "deviation": 50,
+                "magic": int(p.magic),
+                "comment": "bidemo_close_position",
+                "type_time": mt5.ORDER_TIME_GTC,
+                "type_filling": fill_mode,
+            }
+
+            result = mt5.order_send(req)
+            if result is None:
+                last_err = f"mt5返回空: {mt5.last_error()}"
+                continue
+            if result.retcode == mt5.TRADE_RETCODE_DONE:
+                return {
+                    "status": "OK",
+                    "ticket": int(ticket),
+                    "symbol": symbol,
+                    "volume": volume,
+                    "retcode": int(result.retcode),
+                    "order": int(result.order),
+                    "comment": result.comment,
+                }
+            last_err = f"retcode={result.retcode}, comment={result.comment}"
+
+        raise RuntimeError(f"平仓被拒绝: {last_err}")
 
     def get_grid_status(self) -> dict:
         """
@@ -589,18 +607,33 @@ class ExnessService:
             raise RuntimeError(f"无法获取报价: {symbol}")
 
         point = symbol_info.point
+        digits = int(symbol_info.digits)
+        # 经纪商最小止损距离（points）
+        min_stop_points = int(getattr(symbol_info, "trade_stops_level", 0) or 0)
+        # 给一点缓冲，避免跳价导致刚好触线被拒
+        min_stop_points = max(min_stop_points, 0) + 5
+
+        # 用户配置的止损止盈 points 需满足最小限制
+        eff_sl_points = max(int(sl_points), min_stop_points)
+        eff_tp_points = max(int(tp_points), min_stop_points)
+
         if side.upper() == "BUY":
             order_type = mt5.ORDER_TYPE_BUY
-            price = tick.ask
-            sl = price - sl_points * point
-            tp = price + tp_points * point
+            price = float(tick.ask)
+            sl = price - eff_sl_points * point
+            tp = price + eff_tp_points * point
         elif side.upper() == "SELL":
             order_type = mt5.ORDER_TYPE_SELL
-            price = tick.bid
-            sl = price + sl_points * point
-            tp = price - tp_points * point
+            price = float(tick.bid)
+            sl = price + eff_sl_points * point
+            tp = price - eff_tp_points * point
         else:
             raise ValueError(f"无效方向: {side}")
+
+        # 统一价格精度
+        price = round(price, digits)
+        sl = round(sl, digits)
+        tp = round(tp, digits)
 
         # 优先尝试 RETURN，不支持时降级 IOC / FOK（避免 retcode=10030）
         filling_candidates = [
@@ -620,38 +653,94 @@ class ExnessService:
                 "tp": round(tp, 5),
             }
 
-        last_err = None
-        for fill_mode in filling_candidates:
-            request = {
-                "action": mt5.TRADE_ACTION_DEAL,
-                "symbol": symbol,
-                "volume": lot,
-                "type": order_type,
-                "price": price,
-                "sl": sl,
-                "tp": tp,
-                "deviation": deviation,
-                "magic": magic,
-                "comment": "bidemo_exness",
-                "type_time": mt5.ORDER_TIME_GTC,
-                "type_filling": fill_mode,
-            }
-            result = mt5.order_send(request)
-            if result is None:
-                last_err = f"mt5返回空: {mt5.last_error()}"
-                continue
-            logger.info("[LIVE] fill=%s retcode=%s order=%s comment=%s", fill_mode, result.retcode, result.order, result.comment)
-            if result.retcode == mt5.TRADE_RETCODE_DONE:
-                return {
-                    "status": "OK",
-                    "retcode": result.retcode,
-                    "order": result.order,
-                    "comment": result.comment,
+        def _send_with(stops_pad_points: int) -> tuple[dict | None, str | None]:
+            # 根据补偿 points 重新计算 stops，专门规避 10016
+            use_sl_points = eff_sl_points + max(0, int(stops_pad_points))
+            use_tp_points = eff_tp_points + max(0, int(stops_pad_points))
+
+            if side.upper() == "BUY":
+                _sl = round(price - use_sl_points * point, digits)
+                _tp = round(price + use_tp_points * point, digits)
+            else:
+                _sl = round(price + use_sl_points * point, digits)
+                _tp = round(price - use_tp_points * point, digits)
+
+            local_last_err = None
+            for fill_mode in filling_candidates:
+                request = {
+                    "action": mt5.TRADE_ACTION_DEAL,
                     "symbol": symbol,
-                    "side": side.upper(),
-                    "lot": lot,
-                    "price": result.price,
+                    "volume": lot,
+                    "type": order_type,
+                    "price": price,
+                    "deviation": deviation,
+                    "magic": magic,
+                    "comment": "bidemo_exness_naked_first",
+                    "type_time": mt5.ORDER_TIME_GTC,
+                    "type_filling": fill_mode,
                 }
-            last_err = f"retcode={result.retcode}, comment={result.comment}, price={result.price}"
+
+                # 1) 先 order_check 预检（裸单）
+                check = mt5.order_check(request)
+                check_ret = getattr(check, "retcode", None) if check is not None else None
+                if check is not None and check_ret not in (None, 0, mt5.TRADE_RETCODE_DONE):
+                    local_last_err = f"order_check retcode={check_ret}, comment={getattr(check, 'comment', '')}"
+                    continue
+
+                # 2) 先裸单成交
+                result = mt5.order_send(request)
+                if result is None:
+                    local_last_err = f"mt5返回空: {mt5.last_error()}"
+                    continue
+                logger.info("[LIVE] fill=%s pad=%s retcode=%s order=%s comment=%s", fill_mode, stops_pad_points, result.retcode, result.order, result.comment)
+                if result.retcode == mt5.TRADE_RETCODE_DONE:
+                    # 3) 裸单成交后再补 SLTP（失败也不影响成交）
+                    pos_ticket = int(result.order)
+                    sreq = {
+                        "action": mt5.TRADE_ACTION_SLTP,
+                        "symbol": symbol,
+                        "position": pos_ticket,
+                        "sl": _sl,
+                        "tp": _tp,
+                    }
+                    sres = mt5.order_send(sreq)
+                    if sres is not None and sres.retcode == mt5.TRADE_RETCODE_DONE:
+                        return ({
+                            "status": "OK",
+                            "retcode": int(result.retcode),
+                            "order": int(result.order),
+                            "comment": "filled-then-sltp",
+                            "symbol": symbol,
+                            "side": side.upper(),
+                            "lot": lot,
+                            "price": result.price,
+                        }, None)
+                    return ({
+                        "status": "OK",
+                        "retcode": int(result.retcode),
+                        "order": int(result.order),
+                        "comment": f"filled-sltp-failed:{(sres.retcode if sres else 'none')}",
+                        "symbol": symbol,
+                        "side": side.upper(),
+                        "lot": lot,
+                        "price": result.price,
+                    }, None)
+
+                local_last_err = f"retcode={result.retcode}, comment={result.comment}, price={result.price}"
+
+            return (None, local_last_err)
+
+        # 第一次：按基础 stops
+        ok_result, last_err = _send_with(0)
+        if ok_result is not None:
+            return ok_result
+
+        # 若是 Invalid stops，再自动放宽 stops 进行二次重试
+        if last_err and "retcode=10016" in last_err:
+            ok_result, last_err2 = _send_with(max(50, min_stop_points))
+            if ok_result is not None:
+                return ok_result
+            if last_err2:
+                last_err = f"{last_err}; retry=>{last_err2}"
 
         raise RuntimeError(f"下单被拒绝: {last_err}")

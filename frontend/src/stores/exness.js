@@ -44,6 +44,7 @@ export const useExnessStore = defineStore('exness', () => {
   const strategies = ref({})
   const strategiesError = ref('')
   const strategyActionLoading = ref('')
+  const strategyLogs = ref({})
 
   // ── 数据加载 ──────────────────────────────────────────────────────
   async function loadAccount() {
@@ -67,7 +68,7 @@ export const useExnessStore = defineStore('exness', () => {
     try {
       const { data } = await api.get('/klines', {
         // 拉取更多历史，支持左右拖动查看更早K线
-        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 1000 },
+        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 50 },
       })
       klines.value = data
     } catch (e) {
@@ -137,7 +138,11 @@ export const useExnessStore = defineStore('exness', () => {
       try {
         const payload = JSON.parse(evt.data)
         if (payload?.type === 'grid_status') {
-          gridStatus.value = payload.data
+          if (gridStatus.value) {
+            Object.assign(gridStatus.value, payload.data)
+          } else {
+            gridStatus.value = payload.data
+          }
         } else if (payload?.type === 'error') {
           gridError.value = payload.message || '实时推送异常'
         }
@@ -199,6 +204,18 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  async function loadStrategyLogs(name, lines = 80) {
+    try {
+      const { data } = await api.get(`/strategies/${name}/logs`, { params: { lines } })
+      strategyLogs.value = {
+        ...strategyLogs.value,
+        [name]: (data?.lines ?? []).join('\n'),
+      }
+    } catch (e) {
+      strategiesError.value = e?.response?.data?.detail ?? e.message
+    }
+  }
+
   async function closePosition(ticket) {
     try {
       await api.post(`/positions/${ticket}/close`)
@@ -247,9 +264,9 @@ export const useExnessStore = defineStore('exness', () => {
     positions, positionsError,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
-    strategies, strategiesError, strategyActionLoading,
+    strategies, strategiesError, strategyActionLoading, strategyLogs,
     loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
-    loadStrategies, startStrategy, stopStrategy,
+    loadStrategies, startStrategy, stopStrategy, loadStrategyLogs,
     startGridPoll, stopGridPoll, startGridWs, stopGridWs,
     closePosition,
     submitOrder, refreshAll,
