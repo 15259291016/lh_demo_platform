@@ -335,6 +335,14 @@ def exness_close_position(ticket: int) -> dict:
         _raise(e, 502, "Exness 平仓失败")
 
 
+@app.post("/api/exness/positions/close-all")
+def exness_close_all(symbol: str = Query(default="XAUUSDm")) -> dict:
+    try:
+        return exn.close_all_by_symbol(symbol)
+    except Exception as e:
+        _raise(e, 502, "Exness 全平失败")
+
+
 @app.get("/api/exness/grid/status")
 def exness_grid_status() -> dict:
     try:

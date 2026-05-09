@@ -8,6 +8,8 @@ import os
 import time
 from datetime import datetime, timezone
 
+from mt5_bridge_client import Mt5BridgeClient
+
 logger = logging.getLogger(__name__)
 
 TIMEFRAME_MAP: dict = {}
@@ -43,6 +45,7 @@ class ExnessService:
         self.cfg = self._load_cfg()
         self.runtime_cfg: dict = {}
         self._connected = False
+        self.bridge = Mt5BridgeClient(root_dir, bridge_root=self.cfg.get("bridge_root"))
 
     # ------------------------------------------------------------------
     # 内部工具
@@ -62,6 +65,10 @@ class ExnessService:
 
     def _active_cfg(self) -> dict:
         return self.runtime_cfg or self.cfg
+
+    def _use_bridge(self) -> bool:
+        cfg = self._active_cfg()
+        return bool(cfg.get("use_ea_bridge", False))
 
     def _ensure_connected(self) -> None:
         self._require_mt5()
@@ -366,6 +373,19 @@ class ExnessService:
         ]
 
     def close_position(self, ticket: int) -> dict:
+        if self._use_bridge():
+            result = self.bridge.close_position(ticket)
+            ok = bool(result.get("ok", False))
+            if not ok:
+                raise RuntimeError(f"EA桥接平仓失败: {result}")
+            return {
+                "status": "OK",
+                "ticket": int(ticket),
+                "retcode": int(result.get("retcode", 0)),
+                "order": int(result.get("order", 0)),
+                "comment": str(result.get("message", "bridge")),
+            }
+
         self._ensure_connected()
 
         # 先精确按 ticket 查，找不到时从全持仓兜底（应对瞬时同步延迟）
@@ -439,6 +459,47 @@ class ExnessService:
             last_err = f"retcode={result.retcode}, comment={result.comment}"
 
         raise RuntimeError(f"平仓被拒绝: {last_err}")
+
+    def close_all_by_symbol(self, symbol: str) -> dict:
+        symbol = (symbol or "").strip()
+        if not symbol:
+            raise ValueError("symbol 不能为空")
+
+        if self._use_bridge():
+            result = self.bridge.close_all_by_symbol(symbol)
+            ok = bool(result.get("ok", False))
+            if not ok:
+                raise RuntimeError(f"EA桥接全平失败: {result}")
+            return {
+                "status": "OK",
+                "symbol": symbol,
+                "retcode": int(result.get("retcode", 0)),
+                "comment": str(result.get("message", "bridge")),
+                "closed_tickets": result.get("closed_tickets", []),
+                "failed_tickets": result.get("failed_tickets", []),
+            }
+
+        self._ensure_connected()
+        positions = mt5.positions_get(symbol=symbol) or []
+        closed = []
+        failed = []
+        for p in positions:
+            try:
+                self.close_position(int(p.ticket))
+                closed.append(int(p.ticket))
+            except Exception as e:
+                failed.append({"ticket": int(p.ticket), "error": str(e)})
+
+        if failed:
+            raise RuntimeError(f"部分持仓平仓失败: {failed}")
+
+        return {
+            "status": "OK",
+            "symbol": symbol,
+            "closed_tickets": closed,
+            "retcode": 0,
+            "comment": f"close_all_by_symbol done: closed={len(closed)}",
+        }
 
     def get_grid_status(self) -> dict:
         """
@@ -586,7 +647,6 @@ class ExnessService:
         }
 
     def place_order(self, symbol: str, side: str, lot: float | None = None, dry_run: bool | None = None) -> dict:
-        self._ensure_connected()
         active = self._active_cfg()
         symbol = symbol or active.get("symbol", "EURUSDm")
         lot = lot if lot is not None else active.get("lot", 0.01)
@@ -595,6 +655,40 @@ class ExnessService:
         tp_points = active.get("tp_points", 600)
         deviation = active.get("deviation", 20)
         magic = active.get("magic", 0)
+
+        if self._use_bridge():
+            if dry_run:
+                return {
+                    "status": "DRY_RUN",
+                    "symbol": symbol,
+                    "side": side.upper(),
+                    "lot": lot,
+                }
+            result = self.bridge.place_order(
+                symbol=symbol,
+                side=side,
+                lot=float(lot),
+                sl_points=int(sl_points),
+                tp_points=int(tp_points),
+                deviation=int(deviation),
+                magic=int(magic),
+                comment="bidemo_ea_bridge",
+            )
+            ok = bool(result.get("ok", False))
+            if not ok:
+                raise RuntimeError(f"EA桥接下单失败: {result}")
+            return {
+                "status": "OK",
+                "retcode": int(result.get("retcode", 0)),
+                "order": int(result.get("order", 0)),
+                "comment": str(result.get("message", "bridge")),
+                "symbol": symbol,
+                "side": side.upper(),
+                "lot": lot,
+                "price": float(result.get("price", 0.0)),
+            }
+
+        self._ensure_connected()
 
         symbol_info = mt5.symbol_info(symbol)
         if symbol_info is None:

@@ -228,6 +228,30 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  async function closeAllBySymbol(symbol = tradeSymbol.value || klinesSymbol.value) {
+    try {
+      const { data } = await api.post('/positions/close-all', null, { params: { symbol } })
+      await loadPositions()
+      await loadAccount()
+      await loadGridStatus()
+
+      const closedTickets = Array.isArray(data?.closed_tickets) ? data.closed_tickets : []
+      const failedTickets = Array.isArray(data?.failed_tickets) ? data.failed_tickets : []
+
+      let msg = `全平完成: symbol=${symbol}, closed=${closedTickets.length}`
+      if (failedTickets.length) {
+        const failedPreview = failedTickets
+          .map((x) => (typeof x === 'object' ? `${x.ticket}:${x.error || 'error'}` : String(x)))
+          .slice(0, 3)
+          .join(', ')
+        msg += `, failed=${failedTickets.length} [${failedPreview}${failedTickets.length > 3 ? ', ...' : ''}]`
+      }
+      tradeResult.value = msg
+    } catch (e) {
+      tradeResult.value = `全平失败: ${e?.response?.data?.detail ?? e.message}`
+    }
+  }
+
   async function submitOrder() {
     tradeResult.value = ''
     tradeSubmitting.value = true
@@ -268,7 +292,7 @@ export const useExnessStore = defineStore('exness', () => {
     loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
     loadStrategies, startStrategy, stopStrategy, loadStrategyLogs,
     startGridPoll, stopGridPoll, startGridWs, stopGridWs,
-    closePosition,
+    closePosition, closeAllBySymbol,
     submitOrder, refreshAll,
   }
 })

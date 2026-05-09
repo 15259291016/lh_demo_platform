@@ -258,6 +258,9 @@
         <button @click="exness.submitOrder" :disabled="exness.tradeSubmitting">
           {{ exness.tradeSubmitting ? '提交中...' : '提交订单' }}
         </button>
+        <button class="close-btn" @click="exness.closeAllBySymbol(exness.tradeSymbol)" :disabled="exness.tradeSubmitting">
+          一键全平该品种
+        </button>
       </div>
       <p v-if="exness.tradeResult" class="result">{{ exness.tradeResult }}</p>
     </section>

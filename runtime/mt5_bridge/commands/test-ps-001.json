@@ -1,0 +1,15 @@
+﻿{
+  "command_id": "test-ps-001",
+  "action": "PLACE_ORDER",
+  "payload": {
+    "symbol": "XAUUSDm",
+    "side": "BUY",
+    "lot": 0.01,
+    "sl_points": 300,
+    "tp_points": 600,
+    "deviation": 20,
+    "magic": 20260326,
+    "comment": "ps_manual_test"
+  },
+  "created_at": 1710000000
+}

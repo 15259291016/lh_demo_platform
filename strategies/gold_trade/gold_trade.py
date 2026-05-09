@@ -78,9 +78,10 @@ class FunConfig:
     volume_mult: float = 1.3
     risk_pct: float = 3.0
     sl_atr_mult: float = 0.8
-    tp1_atr_mult: float = 1.0
-    tp2_atr_mult: float = 2.0
-    tp3_atr_mult: float = 3.5
+    tp1_atr_mult: float = 0.8
+    tp2_atr_mult: float = 1.6
+    tp3_atr_mult: float = 2.8
+    tp3_retrace_points: float = 5.0
     mid_tp_atr_mult: float = 1.5
     mid_tp_close_ratio: float = 0.2
     min_lot: float = 0.01
@@ -291,7 +292,8 @@ def load_config(setting_path: Path) -> tuple:
         sl_atr_mult         = float(raw.get("sl_atr_mult", 0.8)),
         tp1_atr_mult        = float(raw.get("tp1_atr_mult", 1.0)),
         tp2_atr_mult        = float(raw.get("tp2_atr_mult", 2.0)),
-        tp3_atr_mult        = float(raw.get("tp3_atr_mult", 3.5)),
+        tp3_atr_mult        = float(raw.get("tp3_atr_mult", 2.8)),
+        tp3_retrace_points  = float(raw.get("tp3_retrace_points", 5.0)),
         mid_tp_atr_mult     = float(raw.get("mid_tp_atr_mult", 1.5)),
         mid_tp_close_ratio  = float(raw.get("mid_tp_close_ratio", 0.2)),
         min_lot             = float(raw.get("min_lot", 0.01)),
@@ -1121,6 +1123,7 @@ def register_position(cfg: FunConfig, ticket: int, direction: int, entry: float,
         "trail_sl":   sl,
         "atr":        atr,
         "max_float_profit": 0.0,
+        "tp3_reached": False,
         "open_bar_time": datetime.now(),
     }
 
@@ -1222,13 +1225,13 @@ def manage_open_positions(cfg: FunConfig) -> None:
                     st["tp2_hit"] = True
             # TP3 / 移动止损管理（剩余仓位）
             else:
-                if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
-                    # 更新峰值（多单取最高，空单取最低）
-                    if direction == 1:
-                        st["peak_price"] = max(st.get("peak_price", entry), current_price)
-                    else:
-                        st["peak_price"] = min(st.get("peak_price", entry), current_price)
+                # 更新峰值（多单取最高，空单取最低）
+                if direction == 1:
+                    st["peak_price"] = max(st.get("peak_price", entry), current_price)
+                else:
+                    st["peak_price"] = min(st.get("peak_price", entry), current_price)
 
+                if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
                     trail_dist = max(st.get("atr", 0.0) * cfg.trail_atr_mult, cfg.min_trail_points)
                     if direction == 1:
                         st["trail_sl"] = max(st.get("trail_sl", st["sl"]), st["peak_price"] - trail_dist)
@@ -1241,13 +1244,30 @@ def manage_open_positions(cfg: FunConfig) -> None:
                 hit = (direction == 1  and current_price >= st["tp3_price"]) or \
                       (direction == -1 and current_price <= st["tp3_price"])
                 if hit:
-                    gross = _dry_pnl2(entry, st["tp3_price"], direction, lot, 0.2)
-                    fee = calc_trade_fee(cfg, lot, 0.2)
-                    profit = round(gross - fee, 2)
-                    print(f"  [DRY-TP3] ticket={ticket}  TP3={st['tp3_price']:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                    STAT.record(profit, cfg)
-                    _set_retrace_cooldown(cfg, "触发TP3")
-                    to_remove.append(ticket)
+                    if st.get("tp3_reached", False):
+                        gross = _dry_pnl2(entry, st["tp3_price"], direction, lot, 0.2)
+                        fee = calc_trade_fee(cfg, lot, 0.2)
+                        profit = round(gross - fee, 2)
+                        print(f"  [DRY-TP3-二次触发] ticket={ticket}  TP3={st['tp3_price']:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
+                        STAT.record(profit, cfg)
+                        _set_retrace_cooldown(cfg, "触发TP3二次卖出")
+                        to_remove.append(ticket)
+                    else:
+                        st["tp3_reached"] = True
+
+                # 首次达到TP3后，若继续上冲不回撤，则在“从峰值回撤5点”时卖出
+                if st.get("tp3_reached", False):
+                    retrace_hit = (direction == 1 and current_price <= st["peak_price"] - 5.0) or \
+                                  (direction == -1 and current_price >= st["peak_price"] + 5.0)
+                    if retrace_hit:
+                        close_price = st["peak_price"] - 5.0 if direction == 1 else st["peak_price"] + 5.0
+                        gross = _dry_pnl2(entry, close_price, direction, lot, 0.2)
+                        fee = calc_trade_fee(cfg, lot, 0.2)
+                        profit = round(gross - fee, 2)
+                        print(f"  [DRY-TP3-回撤5点卖出] ticket={ticket}  peak={st['peak_price']:.2f}  close={close_price:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
+                        STAT.record(profit, cfg)
+                        _set_retrace_cooldown(cfg, "TP3后回撤5点卖出")
+                        to_remove.append(ticket)
         for t in to_remove:
             _POSITION_STATE.pop(t, None)
         return
@@ -1373,13 +1393,13 @@ def manage_open_positions(cfg: FunConfig) -> None:
 
         # ── TP3 / 峰值回撤保护：处理剩余仓位 ───────────────────────
         else:
-            if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
-                # 更新峰值（多单取最高，空单取最低）
-                if direction == 1:
-                    st["peak_price"] = max(st.get("peak_price", entry), current_price)
-                else:
-                    st["peak_price"] = min(st.get("peak_price", entry), current_price)
+            # 更新峰值（多单取最高，空单取最低）
+            if direction == 1:
+                st["peak_price"] = max(st.get("peak_price", entry), current_price)
+            else:
+                st["peak_price"] = min(st.get("peak_price", entry), current_price)
 
+            if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
                 trail_dist = max(st.get("atr", 0.0) * cfg.trail_atr_mult, cfg.min_trail_points)
                 if direction == 1:
                     new_sl = max(st.get("trail_sl", st["sl"]), st["peak_price"] - trail_dist)
@@ -1405,10 +1425,25 @@ def manage_open_positions(cfg: FunConfig) -> None:
             hit = (direction == 1 and current_price >= st["tp3_price"]) or \
                   (direction == -1 and current_price <= st["tp3_price"])
             if hit:
-                profit = close_position(cfg, pos, "TP3-全平")
-                STAT.record(profit, cfg)
-                _set_retrace_cooldown(cfg, "触发TP3")
-                _POSITION_STATE.pop(pos.ticket, None)
+                if st.get("tp3_reached", False):
+                    profit = close_position(cfg, pos, "TP3-二次触发卖出")
+                    STAT.record(profit, cfg)
+                    _set_retrace_cooldown(cfg, "触发TP3二次卖出")
+                    _POSITION_STATE.pop(pos.ticket, None)
+                    continue
+                else:
+                    st["tp3_reached"] = True
+
+            # 首次达到TP3后，若继续上冲不回撤，则在“从峰值回撤N点”时卖出
+            if st.get("tp3_reached", False):
+                retrace_pts = max(0.1, float(cfg.tp3_retrace_points))
+                retrace_hit = (direction == 1 and current_price <= st["peak_price"] - retrace_pts) or \
+                              (direction == -1 and current_price >= st["peak_price"] + retrace_pts)
+                if retrace_hit:
+                    profit = close_position(cfg, pos, "TP3后回撤5点卖出")
+                    STAT.record(profit, cfg)
+                    _set_retrace_cooldown(cfg, "TP3后回撤5点卖出")
+                    _POSITION_STATE.pop(pos.ticket, None)
 
 
 def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> float:
@@ -1519,7 +1554,8 @@ def run_loop(cfg: FunConfig) -> None:
     print(f"  黄金快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
     print(f"  风险={cfg.risk_pct}%/笔  SL={cfg.sl_atr_mult}ATR  "
-          f"TP1={cfg.tp1_atr_mult}ATR  TP2={cfg.tp2_atr_mult}ATR  TP3={cfg.tp3_atr_mult}ATR")
+          f"TP1={cfg.tp1_atr_mult}ATR  TP2={cfg.tp2_atr_mult}ATR  TP3={cfg.tp3_atr_mult}ATR  "
+          f"TP3回撤卖出={cfg.tp3_retrace_points}点")
     print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     print(f"  回撤保护={cfg.enable_trailing}  TP1后启动={cfg.trail_after_tp1}  距离=max(ATR*{cfg.trail_atr_mult}, {cfg.min_trail_points})")
