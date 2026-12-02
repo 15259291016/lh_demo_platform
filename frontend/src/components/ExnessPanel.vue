@@ -41,13 +41,22 @@
     <section class="card" v-if="strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
       <div class="card-header">
         <h2>策略日志</h2>
-        <button class="refresh-btn" @click="strategyLogsVisible = false">折叠</button>
+        <button class="refresh-btn" @click="closeStrategyLogs">折叠</button>
       </div>
       <div v-for="(txt, name) in exness.strategyLogs" :key="`log-${name}`" style="margin-bottom:10px">
         <div style="font-size:12px;color:#94a3b8;margin-bottom:6px">{{ name }}</div>
         <pre class="strategy-log-box">{{ txt }}</pre>
       </div>
     </section>
+
+    <!-- ══ 单日止盈止损 ══ -->
+    <DailyRiskPanel />
+
+    <!-- ══ 单笔止损止盈 ══ -->
+    <TradeSlTpPanel />
+
+    <!-- ══ 策略盈亏统计 ══ -->
+    <StrategyStats />
 
     <section class="card">
       <div class="card-header">
@@ -78,7 +87,13 @@
       </div>
       <p v-if="exness.gridError" class="error-tip">{{ exness.gridError }}</p>
 
-      <div v-if="gridCollapsed" class="empty-hint" style="margin-top:6px">面板已折叠（点击“展开”查看监控明细）</div>
+      <div v-if="gridCollapsed && exness.gridStatus" class="grid-strip">
+        <span class="strip-item">现价 <b class="mono">{{ exness.gridStatus.current_price }}</b></span>
+        <span class="strip-item">浮动 <b class="mono" :class="exness.gridStatus.floating_pnl > 0 ? 'up' : exness.gridStatus.floating_pnl < 0 ? 'down' : ''">{{ fmtPnl(exness.gridStatus.floating_pnl) }}</b></span>
+        <span class="strip-item">持仓 <b class="mono">{{ exness.gridStatus.position_count }}</b></span>
+        <span class="strip-item">净值 <b class="mono">{{ exness.gridStatus.equity }}</b></span>
+        <span class="strip-item muted">面板已折叠（点击“展开”查看监控明细）</span>
+      </div>
 
       <div v-if="!gridCollapsed && exness.gridStatus" class="grid-dashboard">
         <!-- 顶部核心指标 -->
@@ -158,7 +173,7 @@
         </div>
       </div>
 
-      <div v-else-if="!exness.gridError" class="kline-loading">加载网格状态中…</div>
+      <div v-else-if="!gridCollapsed && !exness.gridError" class="kline-loading">加载网格状态中…</div>
     </section>
 
     <!-- 账户信息 -->
@@ -228,7 +243,11 @@
         <span class="legend-chip rsi">RSI14（超买超卖）</span>
         <span class="legend-chip macd">MACD(12,26,9)（动能）</span>
         <span class="legend-chip boll">BOLL(20,2)（波动区间）</span>
+        <span class="legend-chip trade-buy">▲ B（买入开仓）</span>
+        <span class="legend-chip trade-sell">▼ S（卖出开仓）</span>
+        <span class="legend-chip trade-close">● 平仓盈亏</span>
       </div>
+      <p v-if="exness.tradeMarksError" class="error-tip">{{ exness.tradeMarksError }}</p>
       <p v-if="exness.klinesError" class="error-tip">{{ exness.klinesError }}</p>
       <div v-if="exness.klinesLoading" class="kline-loading">加载中…</div>
       <div class="ohlc-hover" v-if="hoverBar">
@@ -317,13 +336,17 @@ import {
   HistogramSeries,
   LineSeries,
   createChart,
+  createSeriesMarkers,
 } from 'lightweight-charts'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useExnessStore } from '../stores/exness'
+import StrategyStats from './StrategyStats.vue'
+import DailyRiskPanel from './DailyRiskPanel.vue'
+import TradeSlTpPanel from './TradeSlTpPanel.vue'
 
 const exness = useExnessStore()
 const chartEl = ref(null)
-const gridCollapsed = ref(true)
+const gridCollapsed = ref(false)
 const strategyLogsVisible = ref(false)
 const rsiChartEl = ref(null)
 const macdChartEl = ref(null)
@@ -384,6 +407,8 @@ let bollMidSeries = null
 let bollLowSeries = null
 let superTrendSeries = null
 let signalMarkers = []
+let markerPlugin = null        // lightweight-charts v5 的 markers 插件
+let tradeMarkTimer = null      // 成交标记刷新定时器
 
 let rsiChart = null
 let rsiSeries = null
@@ -404,7 +429,15 @@ function initChart() {
     layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
     grid: { vertLines: { color: 'rgba(148,163,184,0.08)' }, horzLines: { color: 'rgba(148,163,184,0.08)' } },
     rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
-    timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true },
+    timeScale: {
+      borderColor: 'rgba(148,163,184,0.2)',
+      timeVisible: true,
+      // 时间戳是本地时区的 bar 时间，默认按 UTC 渲染会差 8 小时
+      tickMarkFormatter: (t) => localHHMM(t),
+    },
+    localization: {
+      timeFormatter: (t) => localFullTime(t),
+    },
     width: chartEl.value.clientWidth,
     height: 320,
   })
@@ -413,6 +446,8 @@ function initChart() {
     borderUpColor: '#22c55e', borderDownColor: '#f43f5e',
     wickUpColor: '#22c55e', wickDownColor: '#f43f5e',
   })
+  // v5 的 marker 必须通过插件创建，series.setMarkers 已不存在
+  markerPlugin = createSeriesMarkers(candleSeries, [])
   volumeSeries = chart.addSeries(HistogramSeries, {
     color: 'rgba(56,189,248,0.25)', priceFormat: { type: 'volume' }, priceScaleId: 'vol',
   })
@@ -470,7 +505,12 @@ function initChart() {
     layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
     grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
     rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
-    timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true },
+    timeScale: {
+      borderColor: 'rgba(148,163,184,0.2)',
+      timeVisible: true,
+      tickMarkFormatter: (t) => localHHMM(t),
+    },
+    localization: { timeFormatter: (t) => localFullTime(t) },
     width: rsiChartEl.value.clientWidth,
     height: 130,
   })
@@ -483,7 +523,12 @@ function initChart() {
     layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
     grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
     rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
-    timeScale: { borderColor: 'rgba(148,163,184,0.2)', timeVisible: true },
+    timeScale: {
+      borderColor: 'rgba(148,163,184,0.2)',
+      timeVisible: true,
+      tickMarkFormatter: (t) => localHHMM(t),
+    },
+    localization: { timeFormatter: (t) => localFullTime(t) },
     width: macdChartEl.value.clientWidth,
     height: 150,
   })
@@ -567,9 +612,7 @@ function applyData() {
         text: k.supertrend_signal,
       }))
 
-    if (candleSeries && typeof candleSeries.setMarkers === 'function') {
-      candleSeries.setMarkers(signalMarkers)
-    }
+    applyTradeMarkers()
 
     rsiSeries?.setData(exness.klines.filter(k => k.rsi14 != null).map(k => ({ time: k.time, value: k.rsi14 })))
     const rsi70 = exness.klines.map(k => ({ time: k.time, value: 70 }))
@@ -648,6 +691,110 @@ function applyData() {
   }
 
   lastKlineTime = last.time
+  applyTradeMarkers()
+}
+
+// ── K 线成交标记：策略开仓 B / 平仓 S ─────────────────────────────
+const TF_SECONDS = {
+  M1: 60, M3: 180, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400,
+}
+
+const _p2 = (n) => String(n).padStart(2, '0')
+
+// bar 的 epoch 是本地时区的整点时间，图表默认按 UTC 渲染，这里统一转本地
+function localHHMM(t) {
+  const d = new Date(t * 1000)
+  return `${_p2(d.getHours())}:${_p2(d.getMinutes())}`
+}
+
+function localFullTime(t) {
+  const d = new Date(t * 1000)
+  return `${d.getFullYear()}-${_p2(d.getMonth() + 1)}-${_p2(d.getDate())} ${_p2(d.getHours())}:${_p2(d.getMinutes())}`
+}
+
+function toEpochSec(str) {
+  if (!str) return null
+  const ms = Date.parse(String(str).replace(' ', 'T'))
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null
+}
+
+function applyTradeMarkers() {
+  if (!markerPlugin || !candleSeries) return
+  const klineTimes = new Set(exness.klines.map((k) => k.time))
+  const step = TF_SECONDS[exness.klinesTimeframe] || 300
+  // 成交时间未必落在 K 线边界上，向下对齐到所属的那根 bar
+  const align = (t) => {
+    if (t == null) return null
+    const snapped = Math.floor(t / step) * step
+    if (klineTimes.has(snapped)) return snapped
+    // 兼容时区/边界误差：找最近一根不晚于它的 K 线
+    let best = null
+    for (const kt of klineTimes) {
+      if (kt <= snapped && (best === null || kt > best)) best = kt
+    }
+    return best
+  }
+
+  const out = []
+  // 1) 超级趋势信号（原有箭头，保留）
+  out.push(...signalMarkers)
+
+  // 2) 策略实际成交
+  for (const tr of exness.tradeMarks) {
+    if (tr.symbol && exness.klinesSymbol && tr.symbol !== exness.klinesSymbol) continue
+    const isBuy = String(tr.side).toUpperCase() === 'BUY'
+    // 手动单用灰色区分，避免和策略信号混淆
+    const isManual = tr.strategy === 'manual'
+    const openColor = isManual ? '#94a3b8' : (isBuy ? '#22c55e' : '#f43f5e')
+
+    const openT = align(toEpochSec(tr.open_time))
+    if (openT != null) {
+      out.push({
+        time: openT,
+        position: isBuy ? 'belowBar' : 'aboveBar',
+        color: openColor,
+        shape: isBuy ? 'arrowUp' : 'arrowDown',
+        text: `${isBuy ? 'B' : 'S'} ${tr.volume}`,
+        size: 1.4,
+      })
+    }
+
+    if (tr.closed && tr.close_time) {
+      const closeT = align(toEpochSec(tr.close_time))
+      if (closeT != null) {
+        const net = Number(tr.net || 0)
+        const win = net >= 0
+        out.push({
+          time: closeT,
+          // 放在开仓箭头的反侧，避免同一根 K 线上两个标记叠在一起
+          position: isBuy ? 'aboveBar' : 'belowBar',
+          color: isManual ? '#94a3b8' : (win ? '#22c55e' : '#f43f5e'),
+          shape: 'circle',
+          text: `${net >= 0 ? '+' : ''}${net.toFixed(2)}`,
+          size: 1,
+        })
+      }
+    }
+  }
+
+  // lightweight-charts 要求按时间升序
+  out.sort((a, b) => a.time - b.time)
+  markerPlugin.setMarkers(out)
+}
+
+function startTradeMarkPoll(intervalMs = 20000) {
+  stopTradeMarkPoll()
+  tradeMarkTimer = setInterval(async () => {
+    await exness.loadTradeMarks()
+    applyTradeMarkers()
+  }, intervalMs)
+}
+
+function stopTradeMarkPoll() {
+  if (tradeMarkTimer) {
+    clearInterval(tradeMarkTimer)
+    tradeMarkTimer = null
+  }
 }
 
 async function changeTimeframe(tf) {
@@ -671,6 +818,14 @@ async function selectExnessSymbol(symbol) {
 async function openStrategyLogs(name) {
   await exness.loadStrategyLogs(name, 120)
   strategyLogsVisible.value = true
+  stopLogsPoll()
+  // 日志跟随刷新，否则点开后就停在那一段，看起来像卡死
+  logsTimer = setInterval(() => { exness.loadStrategyLogs(name, 120) }, 5000)
+}
+
+function closeStrategyLogs() {
+  strategyLogsVisible.value = false
+  stopLogsPoll()
 }
 
 async function jumpToSymbol(symbol) {
@@ -691,6 +846,14 @@ watch(
 )
 
 let klineTimer = null
+let logsTimer = null
+
+function stopLogsPoll() {
+  if (logsTimer) {
+    clearInterval(logsTimer)
+    logsTimer = null
+  }
+}
 
 function startKlinePoll(intervalMs = 1000) {
   stopKlinePoll()
@@ -857,6 +1020,9 @@ function handleScrollForFloatingPositions() {
 onMounted(async () => {
   await exness.refreshAll()
   initChart()
+  await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
+  applyTradeMarkers()
+  startTradeMarkPoll(20000)
   exness.startGridWs() // 实时推送
   startTickWs() // 官方MT5 SDK tick驱动
   startKlinePoll(5000) // 仅做兜底，不参与实时价格展示
@@ -872,6 +1038,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', handleScrollForFloatingPositions)
   stopTickWs()
   stopKlinePoll()
+  stopLogsPoll()
+  stopTradeMarkPoll()
   exness.stopGridWs()
   exness.stopGridPoll()
 })
@@ -928,6 +1096,9 @@ onBeforeUnmount(() => {
 .legend-chip.rsi { border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
 .legend-chip.macd { border-color: rgba(168, 85, 247, 0.5); color: #d8b4fe; }
 .legend-chip.boll { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+.legend-chip.trade-buy { border-color: rgba(34, 197, 94, 0.6); color: #4ade80; }
+.legend-chip.trade-sell { border-color: rgba(244, 63, 94, 0.6); color: #fb7185; }
+.legend-chip.trade-close { border-color: rgba(148, 163, 184, 0.5); color: #cbd5e1; }
 .ohlc-hover {
   display: flex;
   flex-wrap: wrap;
@@ -1029,6 +1200,22 @@ onBeforeUnmount(() => {
 }
 .exness-panel { display: flex; flex-direction: column; gap: 0; }
 .updated-at { font-size: 12px; color: #64748b; }
+.grid-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid #1e293b;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.grid-strip .strip-item { white-space: nowrap; }
+.grid-strip .mono { font-variant-numeric: tabular-nums; }
+.grid-strip .muted { color: #64748b; font-size: 12px; }
 .strategy-log-box {
   margin: 0;
   padding: 10px 12px;

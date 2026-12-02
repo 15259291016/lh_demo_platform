@@ -5,10 +5,16 @@
 import json
 import logging
 import os
+import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from mt5_bridge_client import Mt5BridgeClient
+
+# 单日止盈止损共享模块（与策略进程读同一份配置）
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "strategies" / "common"))
+import daily_risk  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +352,23 @@ class ExnessService:
             "margin_free": round(float(acc.margin_free), 2),
             "profit": round(float(acc.profit), 2),
             "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    def symbol_meta(self, symbol: str) -> dict:
+        """品种合约参数（用于把单笔止损的金额/价差互相换算）。"""
+        self._ensure_connected()
+        info = mt5.symbol_info(symbol)
+        if info is None:
+            raise RuntimeError(f"获取品种信息失败: {symbol} err={mt5.last_error()}")
+        return {
+            "symbol": info.name,
+            "digits": int(info.digits),
+            "point": float(info.point),
+            "trade_tick_value": float(info.trade_tick_value),
+            "trade_tick_size": float(info.trade_tick_size),
+            "trade_stops_level": int(getattr(info, "trade_stops_level", 0) or 0),
+            "volume_min": float(info.volume_min),
+            "volume_step": float(info.volume_step),
         }
 
     def get_positions(self, symbol: str | None = None) -> list[dict]:
@@ -838,3 +861,96 @@ class ExnessService:
                 last_err = f"{last_err}; retry=>{last_err2}"
 
         raise RuntimeError(f"下单被拒绝: {last_err}")
+
+    # ------------------------------------------------------------------
+    # 历史成交
+    # ------------------------------------------------------------------
+
+    def get_deal_history(self, date_from: datetime, date_to: datetime) -> list[dict]:
+        """读取指定时间区间的历史成交明细。
+
+        返回的是「成交分腿」（deal），而非持仓：一个完整回合通常包含
+        一条 entry=0（入场）和一条或多条 entry=1（出场）记录。
+        """
+        self._ensure_connected()
+        deals = mt5.history_deals_get(date_from, date_to)
+        if deals is None:
+            raise RuntimeError(f"读取历史成交失败: {mt5.last_error()}")
+
+        rows: list[dict] = []
+        for d in deals:
+            # 只保留真实买卖成交，过滤入金/出金/信用等余额类记录
+            if d.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+                continue
+            rows.append(
+                {
+                    "ticket": int(d.ticket),
+                    "order": int(d.order),
+                    "position_id": int(d.position_id),
+                    "time": int(d.time),
+                    "type": "BUY" if d.type == mt5.DEAL_TYPE_BUY else "SELL",
+                    "entry": int(d.entry),  # 0=入场 1=出场 2=出入场 3=反向平仓
+                    "volume": float(d.volume),
+                    "price": float(d.price),
+                    "profit": float(d.profit),
+                    "commission": float(d.commission),
+                    "swap": float(d.swap),
+                    "fee": float(getattr(d, "fee", 0.0)),
+                    "symbol": d.symbol,
+                    "magic": int(d.magic),
+                    "comment": d.comment,
+                    "external_id": getattr(d, "external_id", "") or "",
+                }
+            )
+        rows.sort(key=lambda r: (r["time"], r["ticket"]))
+        return rows
+
+    def get_principal(self, lookback_days: int = 365) -> float:
+        """推算本金基准 = 最近一次出入金之后的基准余额。
+
+        该账户历史净入金可能为负（出入金混用），因此不能用净入金直接当本金。
+        """
+        self._ensure_connected()
+        acc = mt5.account_info()
+        if acc is None:
+            raise RuntimeError("读取账户信息失败")
+
+        now = datetime.now()
+        deals = mt5.history_deals_get(now - timedelta(days=lookback_days), now + timedelta(minutes=5)) or []
+        flows: list[dict] = []
+        for d in deals:
+            if d.type == mt5.DEAL_TYPE_BALANCE:
+                flows.append({"kind": "balance", "time": int(d.time), "net": float(d.profit)})
+            elif d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+                flows.append(
+                    {
+                        "kind": "trade",
+                        "time": int(d.time),
+                        "net": float(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)),
+                    }
+                )
+        return daily_risk.principal_from_deals(flows, float(acc.balance))
+
+    def get_today_realized_by_magic(self) -> dict[int, float]:
+        """今日各 magic 的已实现盈亏（仅出场分腿）。"""
+        now = datetime.now()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        deals = self.get_deal_history(start, now + timedelta(minutes=5))
+        out: dict[int, float] = {}
+        for d in deals:
+            if d["entry"] not in (1, 3):
+                continue
+            magic = int(d["magic"])
+            net = d["profit"] + d["commission"] + d["swap"] + d["fee"]
+            out[magic] = round(out.get(magic, 0.0) + net, 2)
+        return out
+
+    def get_floating_by_magic(self) -> dict[int, float]:
+        """各 magic 当前浮动盈亏。"""
+        out: dict[int, float] = {}
+        for p in self.get_positions():
+            magic = int(p["magic"])
+            out[magic] = round(out.get(magic, 0.0) + float(p["profit"]), 2)
+        return out
+
+

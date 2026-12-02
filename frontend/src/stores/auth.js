@@ -6,7 +6,7 @@ const KEY = 'bidemo_auth_v1'
 const api = axios.create({ baseURL: '/api' })
 
 export const useAuthStore = defineStore('auth', () => {
-  const selectedSystem = ref('binance') // binance | exness
+  const selectedSystem = ref('exness') // binance | exness（默认 Exness MT5）
   const binance = ref({ username: '', password: '' })
   const exness = ref({ username: '', password: '', server: '' })
   const loggedIn = ref(false)
@@ -16,7 +16,7 @@ export const useAuthStore = defineStore('auth', () => {
       const raw = localStorage.getItem(KEY)
       if (!raw) return
       const data = JSON.parse(raw)
-      selectedSystem.value = data.selectedSystem || 'binance'
+      selectedSystem.value = data.selectedSystem || 'exness'
       binance.value = { ...(data.binance || binance.value) }
       exness.value = { ...(data.exness || exness.value) }
       loggedIn.value = Boolean(data.loggedIn)
@@ -68,9 +68,31 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  async function loadServerAuth() {
+    try {
+      const { data } = await api.get('/auth/status')
+      const ex = data?.auth?.exness
+      if (ex?.logged_in) {
+        selectedSystem.value = 'exness'
+        exness.value = {
+          ...exness.value,
+          username: String(ex.username || ''),
+          server: String(ex.server || ''),
+        }
+        loggedIn.value = true
+        persist()
+        return true
+      }
+    } catch {
+      // 后端未启动或状态不可用时忽略，回退到手动登录
+    }
+    return false
+  }
+
   function logout() {
     loggedIn.value = false
     persist()
+    api.post('/auth/logout').catch(() => {})
   }
 
   return {
@@ -82,6 +104,7 @@ export const useAuthStore = defineStore('auth', () => {
     loadFromLocal,
     persist,
     login,
+    loadServerAuth,
     logout,
   }
 })

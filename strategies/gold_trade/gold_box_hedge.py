@@ -14,6 +14,7 @@ gold_box_hedge.py
 
 import argparse
 import json
+import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -22,6 +23,10 @@ from typing import Optional, Tuple
 
 import MetaTrader5 as mt5
 import numpy as np
+
+# 单日止盈止损共享模块（与后端共用同一份配置）
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+import daily_risk  # noqa: E402
 
 
 TIMEFRAME_MAP = {
@@ -58,9 +63,7 @@ class BoxHedgeConfig:
     mid_close_ratio: float = 0.10         # 单腿回到中轨附近平仓
     breakout_buffer_atr: float = 0.45     # 箱体突破缓冲
 
-    # 风控
-    max_daily_loss: float = 60.0
-    max_daily_profit: float = 80.0
+    # 风控（单日止盈/止损统一由 runtime/daily_risk.json 维护，见 daily_guard()）
     max_pairs_per_day: int = 10
     cooldown_bars_after_breakout: int = 2
 
@@ -120,8 +123,6 @@ def load_config(setting_path: Path):
         edge_trigger_ratio=float(raw.get("edge_trigger_ratio", 0.18)),
         mid_close_ratio=float(raw.get("mid_close_ratio", 0.10)),
         breakout_buffer_atr=float(raw.get("breakout_buffer_atr", 0.45)),
-        max_daily_loss=float(raw.get("max_daily_loss", 60.0)),
-        max_daily_profit=float(raw.get("max_daily_profit", 80.0)),
         max_pairs_per_day=int(raw.get("max_pairs_per_day", 10)),
         cooldown_bars_after_breakout=int(raw.get("cooldown_bars_after_breakout", 2)),
         deviation=int(raw.get("deviation", 30)),
@@ -357,13 +358,53 @@ def risk_block(cfg: BoxHedgeConfig):
     STAT.new_day_check()
     if STAT.cooldown_until and datetime.now() < STAT.cooldown_until:
         return False, f"cooldown until {STAT.cooldown_until.strftime('%H:%M:%S')}"
-    if STAT.today_profit <= -cfg.max_daily_loss:
-        return False, f"daily loss reached {STAT.today_profit:.2f}"
-    if STAT.today_profit >= cfg.max_daily_profit:
-        return False, f"daily profit reached {STAT.today_profit:.2f}"
+    # 单日止盈止损已改由 daily_risk（前端配置）统一管理，这里不再用固定金额判断
     if STAT.today_pairs >= cfg.max_pairs_per_day:
         return False, f"daily pairs reached {STAT.today_pairs}"
     return True, ""
+
+
+def _today_realized(cfg: BoxHedgeConfig) -> float:
+    """按 MT5 成交历史统计当日已实现盈亏（与看板口径一致）。"""
+    now = datetime.now()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    deals = mt5.history_deals_get(start, now + timedelta(minutes=5)) or []
+    rows = [
+        {
+            "entry": int(d.entry),
+            "magic": int(d.magic),
+            "time": int(d.time),
+            "net": float(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)),
+        }
+        for d in deals
+        if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL)
+    ]
+    total, _ = daily_risk.realized_today(rows, cfg.magic)
+    return total
+
+
+def daily_guard(cfg: BoxHedgeConfig) -> dict:
+    """单日止盈止损：触及阈值即平掉双腿并当日锁单。"""
+    realized = _today_realized(cfg)
+    floating = sum(float(p.profit) for p in get_positions(cfg))
+    entry = daily_risk.get_entry("gold_box_hedge") or {}
+    principal = 0.0
+    res = daily_risk.evaluate("gold_box_hedge", realized=realized, floating=floating, principal=principal)
+    if res["status"] not in ("target", "stop"):
+        return res
+
+    label = "单日止盈" if res["status"] == "target" else "单日止损"
+    print("\n" + "!" * 64)
+    print(f"  [{label}] 触发：{res['reason']}")
+    print(f"  已实现={res['realized']:+.2f}  浮动={res['floating']:+.2f}  合计={res['total']:+.2f}")
+    print("!" * 64)
+    for pos in list(get_positions(cfg)):
+        close_pos(cfg, pos, f"{label}强平", update_stats=False)
+    daily_risk.mark_triggered("gold_box_hedge", res["status"], res["reason"],
+                              res["realized"], res["floating"])
+    print(f"  [强平完成] 今日停止开仓")
+    return res
+
 
 
 def run(cfg: BoxHedgeConfig):
@@ -372,6 +413,17 @@ def run(cfg: BoxHedgeConfig):
     print("#" * 64)
 
     while True:
+        # 单日止盈止损：已触发则当日不再开仓
+        lock = daily_risk.get_lock("gold_box_hedge")
+        if lock:
+            print(f"[风控] 今日已触发单日{'止盈' if lock.get('kind') == 'target' else '止损'}，停止开仓：{lock.get('reason', '')}")
+            time.sleep(max(1.0, cfg.loop_seconds))
+            continue
+        guard = daily_guard(cfg)
+        if guard["status"] in ("target", "stop"):
+            time.sleep(max(1.0, cfg.loop_seconds))
+            continue
+
         can, why = risk_block(cfg)
         if not can:
             print(f"[风控] {why}")

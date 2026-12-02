@@ -1,12 +1,14 @@
 import asyncio
+import json
 import logging
 import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from binance_service import BinanceService
@@ -14,6 +16,10 @@ from exness_service import ExnessService
 from schemas import TradeRequest, TradeResponse
 from schemas_auth import BinanceLoginRequest, ExnessLoginRequest, LoginResponse
 from schemas_exness import ExnessTradeRequest, ExnessTradeResponse
+from stats_service import StrategyStatsService
+
+import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
+import trade_sl_tp  # 单笔止损止盈共享模块
 
 logging.basicConfig(
     level=logging.INFO,
@@ -48,6 +54,9 @@ class StrategyProcessManager:
         self._log_fps: dict[str, object] = {}
         self.log_dir = self.root_dir / "logs"
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        # 进程号落盘：后端重启后仍能识别「策略已在跑」，避免点启动再起一份造成双开仓
+        self._state_path = self.root_dir / "runtime" / "strategy_pids.json"
+        self._pids: dict[str, int] = self._load_pids()
         self._defs = {
             "gold_trade": {
                 "script": self.root_dir / "strategies" / "gold_trade" / "gold_trade.py",
@@ -59,18 +68,60 @@ class StrategyProcessManager:
             },
         }
 
+    # ── 进程号持久化 ────────────────────────────────────────────
+    def _load_pids(self) -> dict[str, int]:
+        try:
+            data = json.loads(self._state_path.read_text(encoding="utf-8"))
+            return {str(k): int(v) for k, v in data.items() if v}
+        except Exception:
+            return {}
+
+    def _save_pids(self) -> None:
+        try:
+            self._state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._pids, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self._state_path)
+        except Exception as e:
+            logger.warning("写入策略进程号失败: %s", e)
+
+    @staticmethod
+    def _pid_alive(pid: int | None) -> bool:
+        """跨平台判断进程是否还活着（不依赖 psutil）。"""
+        if not pid:
+            return False
+        try:
+            if os.name == "nt":
+                out = subprocess.run(
+                    ["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"],
+                    capture_output=True, text=True, timeout=6,
+                ).stdout or ""
+                return str(int(pid)) in out
+            os.kill(int(pid), 0)
+            return True
+        except Exception:
+            return False
+
     def list_status(self) -> dict:
         with self._lock:
             out = {}
             for name, d in self._defs.items():
                 p = self._procs.get(name)
                 running = bool(p and p.poll() is None)
+                pid = p.pid if running else None
+                if not running:
+                    saved = self._pids.get(name)
+                    if self._pid_alive(saved):
+                        running, pid = True, int(saved)
+                    else:
+                        self._pids.pop(name, None)
                 out[name] = {
                     "running": running,
-                    "pid": p.pid if running else None,
+                    "pid": pid,
                     "script": str(d["script"]),
                     "log": str(self.log_dir / f"{name}.log"),
                 }
+            self._save_pids()
             return out
 
     def start(self, name: str) -> dict:
@@ -80,10 +131,19 @@ class StrategyProcessManager:
             p = self._procs.get(name)
             if p and p.poll() is None:
                 return {"name": name, "status": "already_running", "pid": p.pid}
+            # 后端重启前拉起的进程还活着 → 视为已在运行，绝不重复开一份
+            saved = self._pids.get(name)
+            if self._pid_alive(saved):
+                return {"name": name, "status": "already_running", "pid": int(saved)}
             d = self._defs[name]
-            cmd = [sys.executable, str(d["script"]), "--setting", str(self.root_dir / "setting.json")]
+            # -u 关闭子进程 stdout 缓冲，否则日志会卡在 8KB 缓冲区里，
+            # 前端监控看不到实时开平仓记录（进程被终止时缓冲区内容还会丢失）
+            cmd = [sys.executable, "-u", str(d["script"]), "--setting", str(self.root_dir / "setting.json")]
             log_path = self.log_dir / f"{name}.log"
             fp = open(log_path, "a", encoding="utf-8")
+            env = os.environ.copy()
+            env["PYTHONUNBUFFERED"] = "1"
+            env["PYTHONIOENCODING"] = "utf-8"
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(d["cwd"]),
@@ -91,9 +151,12 @@ class StrategyProcessManager:
                 stderr=subprocess.STDOUT,
                 bufsize=1,
                 universal_newlines=True,
+                env=env,
             )
             self._procs[name] = proc
             self._log_fps[name] = fp
+            self._pids[name] = int(proc.pid)
+            self._save_pids()
             return {"name": name, "status": "started", "pid": proc.pid, "log": str(log_path)}
 
     def stop(self, name: str) -> dict:
@@ -102,6 +165,23 @@ class StrategyProcessManager:
         with self._lock:
             p = self._procs.get(name)
             if not p or p.poll() is not None:
+                # 后端重启后接管：按落盘的进程号终止
+                saved = self._pids.get(name)
+                if self._pid_alive(saved):
+                    try:
+                        if os.name == "nt":
+                            subprocess.run(["taskkill", "/PID", str(int(saved)), "/F"],
+                                           capture_output=True, text=True, timeout=10)
+                        else:
+                            os.kill(int(saved), 15)
+                    except Exception as e:
+                        logger.warning("按进程号停止策略失败 %s(%s): %s", name, saved, e)
+                    self._pids.pop(name, None)
+                    self._save_pids()
+                    return {"name": name, "status": "stopped", "pid": None,
+                            "log": str(self.log_dir / f"{name}.log")}
+                self._pids.pop(name, None)
+                self._save_pids()
                 return {"name": name, "status": "not_running", "pid": None}
             p.terminate()
             try:
@@ -121,6 +201,7 @@ class StrategyProcessManager:
 
 
 strategy_mgr = StrategyProcessManager(ROOT_DIR)
+stats_svc = StrategyStatsService(exn, ROOT_DIR)
 
 
 def _raise(e: Exception, status: int = 502, prefix: str = "请求失败") -> None:
@@ -170,6 +251,13 @@ def exness_login(req: ExnessLoginRequest) -> LoginResponse:
 @app.get("/api/auth/status")
 def auth_status() -> dict:
     return {"ok": True, "auth": AUTH_STATE}
+
+
+@app.post("/api/auth/logout")
+def auth_logout() -> dict:
+    AUTH_STATE["binance"] = {"logged_in": False, "username": ""}
+    AUTH_STATE["exness"] = {"logged_in": False, "username": "", "server": ""}
+    return {"ok": True}
 
 
 @app.get("/api/health")
@@ -515,6 +603,265 @@ def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500
         return {"ok": True, "name": name, "running": status[name]["running"], "lines": tail}
     except Exception as e:
         _raise(e, 502, "策略日志读取失败")
+
+
+@app.get("/api/exness/stats/summary")
+def exness_stats_summary(days: int = Query(default=30, ge=1, le=365)) -> dict:
+    """按策略 / 日期聚合的历史盈亏统计。"""
+    try:
+        return stats_svc.summary(days=days)
+    except Exception as e:
+        _raise(e, 502, "策略盈亏统计失败")
+
+
+@app.get("/api/exness/stats/trades")
+def exness_stats_trades(
+    days: int = Query(default=30, ge=1, le=365),
+    strategy: str | None = Query(default=None),
+    side: str | None = Query(default=None),
+    limit: int = Query(default=200, ge=1, le=1000),
+) -> dict:
+    """按条件查询买/卖成交记录。"""
+    try:
+        return stats_svc.trade_list(days=days, strategy=strategy, side=side, limit=limit)
+    except Exception as e:
+        _raise(e, 502, "成交记录查询失败")
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# 单日止盈止损（按策略配置，供前端面板读写）
+# ══════════════════════════════════════════════════════════════════════════
+_PRINCIPAL_CACHE = {"ts": 0.0, "value": 0.0}
+
+
+def _principal_cached(force: bool = False) -> float:
+    now = time.time()
+    if not force and _PRINCIPAL_CACHE["value"] > 0 and now - _PRINCIPAL_CACHE["ts"] < 120:
+        return _PRINCIPAL_CACHE["value"]
+    value = float(exn.get_principal())
+    _PRINCIPAL_CACHE.update({"ts": now, "value": value})
+    return value
+
+
+def _build_daily_risk_view() -> dict:
+    cfg = daily_risk.load_config(force=True)
+    realized_map = exn.get_today_realized_by_magic()
+    floating_map = exn.get_floating_by_magic()
+    magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
+
+    needs_pct = any(str(e.get("mode", "")).lower() == "principal_pct"
+                    for e in cfg["strategies"].values())
+    principal = _principal_cached() if needs_pct else 0.0
+
+    rows = []
+    for name, entry in cfg["strategies"].items():
+        magic = magic_by_name.get(name)
+        realized = realized_map.get(int(magic), 0.0) if magic is not None else 0.0
+        floating = floating_map.get(int(magic), 0.0) if magic is not None else 0.0
+        view = daily_risk.evaluate(name, realized=realized, floating=floating, principal=principal)
+        view["magic"] = magic
+        rows.append(view)
+
+    # 运行状态一并返回，前端可直接显示
+    status = strategy_mgr.list_status()
+    running = {k: bool(v.get("running")) for k, v in status.items()}
+    for row in rows:
+        row["running"] = running.get(row["name"], False)
+
+    return {
+        "ok": True,
+        "today": daily_risk.today_str(),
+        "principal": round(principal, 2),
+        "updated_at": cfg.get("updated_at", ""),
+        "strategies": rows,
+    }
+
+
+@app.get("/api/exness/risk/daily")
+def risk_daily_get() -> dict:
+    """读取各策略的单日止盈止损配置与今日盈亏状态。"""
+    try:
+        return _build_daily_risk_view()
+    except Exception as e:
+        _raise(e, 502, "读取单日止盈止损状态失败")
+
+
+@app.post("/api/exness/risk/daily")
+def risk_daily_save(payload: dict = Body(...)) -> dict:
+    """保存各策略单日止盈止损配置。策略进程下一轮自动读取，无需重启。"""
+    strategies = payload.get("strategies")
+    if not isinstance(strategies, dict) or not strategies:
+        raise HTTPException(status_code=422, detail="strategies 必须是非空对象")
+
+    cleaned: dict[str, dict] = {}
+    for name, patch in strategies.items():
+        if not isinstance(patch, dict):
+            raise HTTPException(status_code=422, detail=f"{name} 配置格式错误")
+        item: dict = {}
+        if "enabled" in patch:
+            item["enabled"] = bool(patch["enabled"])
+        if "mode" in patch:
+            mode = str(patch["mode"]).lower().strip()
+            if mode not in daily_risk.VALID_MODES:
+                raise HTTPException(status_code=422, detail=f"{name} 模式仅支持 usd / principal_pct")
+            item["mode"] = mode
+        for key in ("target", "stop"):
+            if key in patch:
+                try:
+                    item[key] = max(0.0, float(patch[key]))
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail=f"{name}.{key} 必须是数字")
+        cleaned[str(name)] = item
+
+    try:
+        daily_risk.save_config(cleaned)
+        return _build_daily_risk_view()
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise(e, 500, "保存单日止盈止损配置失败")
+
+
+@app.post("/api/exness/risk/daily/resume")
+def risk_daily_resume(name: str = Query(..., description="策略名")) -> dict:
+    """解除策略当日的止盈/止损锁定，允许继续交易。"""
+    cleared = daily_risk.clear_state(name)
+    return {"ok": True, "name": name, "cleared": cleared, "today": daily_risk.today_str()}
+
+
+# ── 单笔（逐笔）止损止盈 ────────────────────────────────────────────────
+def _build_trade_risk_view() -> dict:
+    """各策略单笔止损止盈配置 + 当前每笔持仓的浮盈与触发线对照。"""
+    cfg = trade_sl_tp.load_config(force=True)
+    magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
+
+    try:
+        positions = exn.get_positions()
+    except Exception as e:
+        logger.warning("读取持仓失败，单笔风控视图按无持仓返回: %s", e)
+        positions = []
+
+    meta_cache: dict[str, dict] = {}
+    status = strategy_mgr.list_status()
+    running = {k: bool(v.get("running")) for k, v in status.items()}
+
+    rows = []
+    for name, entry in cfg["strategies"].items():
+        magic = magic_by_name.get(name)
+        my_pos = [p for p in positions
+                  if (magic is None or int(p.get("magic", 0)) == int(magic))]
+        pos_rows = []
+        for p in my_pos:
+            sym = p.get("symbol", "")
+            if sym not in meta_cache:
+                try:
+                    meta_cache[sym] = exn.symbol_meta(sym)
+                except Exception as e:
+                    logger.warning("读取品种参数失败 %s: %s", sym, e)
+                    meta_cache[sym] = {}
+            sm = trade_sl_tp.sym_meta(meta_cache.get(sym, {}))
+            ev = trade_sl_tp.evaluate(entry, float(p.get("profit", 0)), float(p.get("volume", 0)), sm)
+            pos_rows.append({
+                "ticket": p.get("ticket"),
+                "symbol": sym,
+                "type": p.get("type"),
+                "volume": p.get("volume"),
+                "price_open": p.get("price_open"),
+                "price_current": p.get("price_current"),
+                "profit": p.get("profit"),
+                "sl": p.get("sl"),
+                "tp": p.get("tp"),
+                "stop_usd": ev["stop_usd"],
+                "target_usd": ev["target_usd"],
+                "status": ev["status"],
+                "server_protected": bool(float(p.get("sl") or 0) > 0 or float(p.get("tp") or 0) > 0),
+            })
+        item = dict(entry)
+        item["name"] = name
+        item["magic"] = magic
+        item["running"] = running.get(name, False)
+        item["positions"] = pos_rows
+        item["position_count"] = len(pos_rows)
+        # 兜底摘要：把「USD 口径」在 0.01 手、0.1 手下的实际价差算出来，方便判断松紧
+        meta = next(iter(meta_cache.values()), {})
+        if meta:
+            sm = trade_sl_tp.sym_meta(meta)
+            item["stop_price_at_min"] = round(trade_sl_tp.price_distance(entry, meta.get("volume_min", 0.01), sm, "stop"), 4)
+            item["target_price_at_min"] = round(trade_sl_tp.price_distance(entry, meta.get("volume_min", 0.01), sm, "target"), 4)
+        rows.append(item)
+
+    return {
+        "ok": True,
+        "today": daily_risk.today_str(),
+        "updated_at": cfg.get("updated_at", ""),
+        "strategies": rows,
+    }
+
+
+@app.get("/api/exness/risk/trade")
+def risk_trade_get() -> dict:
+    """读取单笔止损止盈配置与当前持仓触发线。"""
+    try:
+        return _build_trade_risk_view()
+    except Exception as e:
+        _raise(e, 502, "读取单笔止损止盈状态失败")
+
+
+@app.post("/api/exness/risk/trade")
+def risk_trade_save(payload: dict = Body(...)) -> dict:
+    """保存单笔止损止盈配置，策略下一轮自动读取。"""
+    strategies = payload.get("strategies")
+    if not isinstance(strategies, dict) or not strategies:
+        raise HTTPException(status_code=422, detail="strategies 必须是非空对象")
+
+    cleaned: dict[str, dict] = {}
+    for name, patch in strategies.items():
+        if not isinstance(patch, dict):
+            raise HTTPException(status_code=422, detail=f"{name} 配置格式错误")
+        item: dict = {}
+        if "enabled" in patch:
+            item["enabled"] = bool(patch["enabled"])
+        if "server_sl_tp" in patch:
+            item["server_sl_tp"] = bool(patch["server_sl_tp"])
+        if "mode" in patch:
+            mode = str(patch["mode"]).lower().strip()
+            if mode not in trade_sl_tp.VALID_MODES:
+                raise HTTPException(status_code=422, detail=f"{name} 口径仅支持 usd / price")
+            item["mode"] = mode
+        for key in ("stop", "target"):
+            if key in patch:
+                try:
+                    item[key] = max(0.0, float(patch[key]))
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail=f"{name}.{key} 必须是数字")
+        cleaned[str(name)] = item
+
+    try:
+        trade_sl_tp.save_config(cleaned)
+        return _build_trade_risk_view()
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise(e, 500, "保存单笔止损止盈配置失败")
+
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    """启动时用 setting.json 中的 Exness 账号自动登录，打开页面即进入 Exness 看板。"""
+    cfg = exn.cfg or {}
+    login = str(cfg.get("login") or "").strip()
+    password = str(cfg.get("password") or "").strip()
+    server = str(cfg.get("server") or "").strip()
+    if not (login and password and server):
+        logger.info("EXNESS 未配置账号密码，跳过自动登录")
+        return
+    try:
+        exn.apply_runtime_login(login=login, password=password, server=server)
+        AUTH_STATE["exness"] = {"logged_in": True, "username": login, "server": server}
+        logger.info("Exness 自动登录成功: login=%s server=%s", login, server)
+    except Exception as e:
+        logger.warning("Exness 自动登录失败: %s", e)
 
 
 @app.on_event("shutdown")

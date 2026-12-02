@@ -40,3 +40,8 @@ desktop.ini
 # ── 日志 ──
 *.log
 logs/
+
+# ── 运行时瞬时状态（进程号、当日风控锁定等，不应进版本库）──
+runtime/daily_risk_state.json
+runtime/strategy_pids.json
+runtime/setting.json.bak_*

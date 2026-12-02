@@ -102,7 +102,7 @@ import { useMarketStore } from './stores/market'
 import { useTradeStore } from './stores/trade'
 
 const auth = useAuthStore()
-const platform = ref('binance')
+const platform = ref('exness')
 const market = useMarketStore()
 const account = useAccountStore()
 const trade = useTradeStore()
@@ -166,8 +166,10 @@ watch(
 
 onMounted(async () => {
   auth.loadFromLocal()
-  if (!auth.loggedIn) return
+  // 后端已用 setting.json 中的 Exness 账号自动登录时，直接进入 Exness 看板
+  await auth.loadServerAuth()
   platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
+  if (!auth.loggedIn) return
   if (platform.value === 'binance') {
     await refreshBinance()
     account.connect()

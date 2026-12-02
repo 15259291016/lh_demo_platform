@@ -1,0 +1,111 @@
+import axios from 'axios'
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+
+const api = axios.create({ baseURL: '/api/exness' })
+
+export const useDailyRiskStore = defineStore('dailyRisk', () => {
+  const view = ref(null)
+  const error = ref('')
+  const loading = ref(false)
+  const saving = ref(false)
+
+  // 本地编辑态：{ name: { enabled, mode, target, stop } }
+  const draft = ref({})
+
+  function syncDraft() {
+    const next = {}
+    for (const s of view.value?.strategies || []) {
+      next[s.name] = {
+        enabled: !!s.enabled,
+        mode: s.mode || 'usd',
+        target: Number(s.target ?? 0),
+        stop: Number(s.stop ?? 0),
+      }
+    }
+    draft.value = next
+  }
+
+  function row(name) {
+    return (view.value?.strategies || []).find((s) => s.name === name) || null
+  }
+
+  async function load(silent = false) {
+    if (!silent) loading.value = true
+    error.value = ''
+    try {
+      const { data } = await api.get('/risk/daily')
+      view.value = data
+      if (!saving.value) syncDraft()
+    } catch (e) {
+      error.value = e?.response?.data?.detail ?? e.message
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function save() {
+    saving.value = true
+    error.value = ''
+    try {
+      const { data } = await api.post('/risk/daily', { strategies: draft.value })
+      view.value = data
+      syncDraft()
+      return true
+    } catch (e) {
+      error.value = e?.response?.data?.detail ?? e.message
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+
+  async function resume(name) {
+    error.value = ''
+    try {
+      await api.post('/risk/daily/resume', null, { params: { name } })
+      await load()
+    } catch (e) {
+      error.value = e?.response?.data?.detail ?? e.message
+    }
+  }
+
+  // 按当前模式把输入值换算成 USD（用于界面提示）
+  function toUsd(name, key) {
+    const d = draft.value[name]
+    if (!d) return 0
+    const raw = Number(d[key] || 0)
+    if (d.mode === 'principal_pct') {
+      const principal = Number(view.value?.principal || 0)
+      return principal > 0 ? +(principal * raw / 100).toFixed(2) : 0
+    }
+    return +raw.toFixed(2)
+  }
+
+  const dirty = computed(() => {
+    const rows = view.value?.strategies || []
+    if (!rows.length) return false
+    return rows.some((s) => {
+      const d = draft.value[s.name]
+      if (!d) return false
+      return d.enabled !== !!s.enabled
+        || d.mode !== (s.mode || 'usd')
+        || Number(d.target) !== Number(s.target ?? 0)
+        || Number(d.stop) !== Number(s.stop ?? 0)
+    })
+  })
+
+  return {
+    view,
+    draft,
+    error,
+    loading,
+    saving,
+    dirty,
+    load,
+    save,
+    resume,
+    row,
+    toUsd,
+  }
+})

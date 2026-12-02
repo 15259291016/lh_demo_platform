@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""单日止盈止损统一风控模块（策略进程与后端共用）
+=========================================================
+
+设计要点
+--------
+1. 参数只在前端界面维护，落盘到 ``runtime/daily_risk.json``。
+   策略每轮读取（按 mtime 缓存），界面上改完无需重启策略即可生效。
+2. 判定口径：当日「已实现盈亏 + 当前浮动盈亏」。
+   已实现按 MT5 成交历史（出场分腿）统计，浮动取该策略当前持仓的 profit 之和。
+3. 触发后由策略自行市价强平，并写入 ``runtime/daily_risk_state.json``
+   做当日锁定；次日 0 点依据日期自动失效。
+4. 本模块不做任何下单动作，只负责「配置 + 判定 + 状态记录」，
+   平仓由各策略用自己的下单通道完成（保证下单参数与策略一致）。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import datetime
+from typing import Any, Iterable
+
+# ── 路径 ────────────────────────────────────────────────────────────────
+# 本文件位于 <root>/strategies/common/daily_risk.py
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+RUNTIME_DIR = os.path.join(_ROOT, "runtime")
+CONFIG_PATH = os.path.join(RUNTIME_DIR, "daily_risk.json")
+STATE_PATH = os.path.join(RUNTIME_DIR, "daily_risk_state.json")
+
+# ── 默认策略清单 ────────────────────────────────────────────────────────
+# enabled 默认关闭以外的策略不受影响；金额单位 USD，mode 支持 usd / principal_pct
+DEFAULT_STRATEGIES: dict[str, dict] = {
+    "gold_trade": {
+        "label": "黄金快攻",
+        "section": "EXNESS_FUN",
+        "enabled": True,
+        "mode": "usd",
+        "target": 45.0,
+        "stop": 100.0,
+    },
+    "gold_box_hedge": {
+        "label": "箱体对冲",
+        "section": "EXNESS_HEDGE_BOX",
+        "enabled": True,
+        "mode": "usd",
+        "target": 80.0,
+        "stop": 60.0,
+    },
+}
+
+VALID_MODES = ("usd", "principal_pct")
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 通用工具
+# ══════════════════════════════════════════════════════════════════════
+def today_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _now_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ensure_runtime() -> None:
+    os.makedirs(RUNTIME_DIR, exist_ok=True)
+
+
+def _atomic_write(path: str, payload: dict) -> None:
+    """先写临时文件再替换，避免读写竞争读到半截文件。"""
+    _ensure_runtime()
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp_dr_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _num(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _read_json(path: str) -> dict | None:
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 配置
+# ══════════════════════════════════════════════════════════════════════
+_CFG_CACHE: dict[str, Any] = {"sig": None, "data": None}
+
+
+def _normalize_entry(name: str, raw: dict | None, fallback: dict | None = None) -> dict:
+    src = raw if isinstance(raw, dict) else {}
+    base = fallback if isinstance(fallback, dict) else {}
+    mode = str(src.get("mode", base.get("mode", "usd"))).lower().strip()
+    if mode not in VALID_MODES:
+        mode = "usd"
+    return {
+        "label": str(src.get("label", base.get("label", name))),
+        "section": str(src.get("section", base.get("section", ""))),
+        "enabled": bool(src.get("enabled", base.get("enabled", False))),
+        "mode": mode,
+        "target": max(0.0, _num(src.get("target", base.get("target", 0.0)))),
+        "stop": max(0.0, _num(src.get("stop", base.get("stop", 0.0)))),
+    }
+
+
+def default_config() -> dict:
+    return {
+        "version": 1,
+        "updated_at": "",
+        "strategies": {k: dict(v) for k, v in DEFAULT_STRATEGIES.items()},
+    }
+
+
+def load_config(force: bool = False) -> dict:
+    """读取配置。文件不存在时返回默认值（不自动落盘，避免覆盖用户设置）。"""
+    try:
+        st = os.stat(CONFIG_PATH)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        sig = None
+
+    if not force and _CFG_CACHE["sig"] == sig and _CFG_CACHE["data"] is not None:
+        return _CFG_CACHE["data"]
+
+    raw = _read_json(CONFIG_PATH) or {}
+    strategies_raw = raw.get("strategies")
+    if not isinstance(strategies_raw, dict):
+        strategies_raw = {}
+
+    names = list(DEFAULT_STRATEGIES.keys())
+    for extra in strategies_raw.keys():
+        if extra not in names:
+            names.append(extra)
+
+    strategies = {
+        name: _normalize_entry(name, strategies_raw.get(name), DEFAULT_STRATEGIES.get(name))
+        for name in names
+    }
+
+    data = {
+        "version": int(_num(raw.get("version", 1), 1)),
+        "updated_at": str(raw.get("updated_at", "") or ""),
+        "strategies": strategies,
+    }
+    _CFG_CACHE["sig"] = sig
+    _CFG_CACHE["data"] = data
+    return data
+
+
+def save_config(entries: dict[str, dict]) -> dict:
+    """保存配置（前端调用）。entries: {name: {enabled, mode, target, stop}}"""
+    current = load_config(force=True)
+    merged = {k: dict(v) for k, v in current["strategies"].items()}
+
+    for name, patch in (entries or {}).items():
+        if not isinstance(patch, dict):
+            continue
+        base = merged.get(name) or DEFAULT_STRATEGIES.get(name) or {"label": name}
+        merged[name] = _normalize_entry(name, {**base, **patch}, base)
+
+    payload = {
+        "version": int(current.get("version", 1)),
+        "updated_at": _now_str(),
+        "strategies": merged,
+    }
+    _atomic_write(CONFIG_PATH, payload)
+    load_config(force=True)
+    return payload
+
+
+def get_entry(name: str) -> dict | None:
+    return load_config().get("strategies", {}).get(name)
+
+
+def resolve_amount(entry: dict, principal: float, key: str) -> float:
+    """把配置项换算成 USD 金额。principal_pct 模式下基准取不到则返回 0（视为未设限）。"""
+    value = max(0.0, _num(entry.get(key, 0.0)))
+    if str(entry.get("mode", "usd")).lower() == "principal_pct":
+        if principal <= 0 or value <= 0:
+            return 0.0
+        return round(principal * value / 100.0, 2)
+    return round(value, 2)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 本金基准
+# ══════════════════════════════════════════════════════════════════════
+def principal_from_deals(deals: Iterable[dict], current_balance: float) -> float:
+    """推算本金基准：最近一次入金/出金之后的基准余额。
+
+    deals 每项需含 {kind: "balance"|"trade", time: int, net: float}。
+    该账户历史净入金可能为负（出入金混用），因此不能用净入金直接当本金。
+    """
+    balance_flows: list[dict] = []
+    trade_times: list[tuple[int, float]] = []
+    for d in deals or []:
+        kind = str(d.get("kind", "trade"))
+        if kind == "balance":
+            balance_flows.append(d)
+        else:
+            trade_times.append((int(_num(d.get("time", 0))), _num(d.get("net", 0.0))))
+
+    if not balance_flows:
+        return round(max(0.0, _num(current_balance)), 2)
+
+    last = max(balance_flows, key=lambda d: int(_num(d.get("time", 0))))
+    last_time = int(_num(last.get("time", 0)))
+    after = sum(net for ts, net in trade_times if ts >= last_time)
+    base = _num(current_balance) - after
+    if base <= 0:
+        return round(max(0.0, _num(current_balance)), 2)
+    return round(base, 2)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 判定
+# ══════════════════════════════════════════════════════════════════════
+def evaluate(
+    name: str,
+    realized: float = 0.0,
+    floating: float = 0.0,
+    principal: float = 0.0,
+) -> dict:
+    """计算某策略当日状态。纯函数，不访问 MT5。
+
+    status: disabled / ok / target / stop
+    """
+    entry = get_entry(name) or _normalize_entry(name, None, DEFAULT_STRATEGIES.get(name))
+    target_usd = resolve_amount(entry, principal, "target")
+    stop_usd = resolve_amount(entry, principal, "stop")
+    total = round(_num(realized) + _num(floating), 2)
+
+    status = "ok"
+    reason = ""
+    if not entry.get("enabled", False):
+        status = "disabled"
+        reason = "未启用单日止盈止损"
+    else:
+        # 止损优先判定：同一轮同时满足时按风险侧处理
+        if stop_usd > 0 and total <= -stop_usd:
+            status = "stop"
+            reason = f"触及单日止损 {stop_usd:.2f} USD（今日 {total:+.2f}）"
+        elif target_usd > 0 and total >= target_usd:
+            status = "target"
+            reason = f"达到单日止盈 {target_usd:.2f} USD（今日 {total:+.2f}）"
+
+    lock = get_lock(name)
+    return {
+        "name": name,
+        "label": entry.get("label", name),
+        "section": entry.get("section", ""),
+        "enabled": bool(entry.get("enabled", False)),
+        "mode": entry.get("mode", "usd"),
+        "target": _num(entry.get("target", 0.0)),
+        "stop": _num(entry.get("stop", 0.0)),
+        "target_usd": target_usd,
+        "stop_usd": stop_usd,
+        "realized": round(_num(realized), 2),
+        "floating": round(_num(floating), 2),
+        "total": total,
+        "status": status,
+        "reason": lock.get("reason", "") if lock else reason,
+        "locked": bool(lock),
+        "locked_at": lock.get("at", "") if lock else "",
+        "locked_kind": lock.get("kind", "") if lock else "",
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 当日锁定状态
+# ══════════════════════════════════════════════════════════════════════
+def load_state() -> dict:
+    data = _read_json(STATE_PATH) or {}
+    return data if isinstance(data, dict) else {}
+
+
+def get_lock(name: str) -> dict | None:
+    """返回今日生效的锁定记录；跨日自动失效。"""
+    row = load_state().get(name)
+    if not isinstance(row, dict):
+        return None
+    if str(row.get("date", "")) != today_str():
+        return None
+    if not row.get("triggered"):
+        return None
+    return row
+
+
+def mark_triggered(name: str, kind: str, reason: str, realized: float, floating: float) -> dict:
+    state = load_state()
+    row = {
+        "date": today_str(),
+        "triggered": True,
+        "kind": kind,
+        "reason": reason,
+        "realized": round(_num(realized), 2),
+        "floating": round(_num(floating), 2),
+        "total": round(_num(realized) + _num(floating), 2),
+        "at": _now_str(),
+    }
+    state[name] = row
+    # 清理历史日期残留，避免文件无限增长
+    keep = {k: v for k, v in state.items()
+            if isinstance(v, dict) and str(v.get("date", "")) == today_str()}
+    _atomic_write(STATE_PATH, keep)
+    return row
+
+
+def clear_state(name: str) -> bool:
+    """解除当日锁定（界面「恢复交易」按钮）。"""
+    state = load_state()
+    if name not in state:
+        return False
+    state.pop(name, None)
+    _atomic_write(STATE_PATH, state)
+    return True
+
+
+def clear_all_states() -> None:
+    _atomic_write(STATE_PATH, {})
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 成交聚合（供策略侧算当日已实现）
+# ══════════════════════════════════════════════════════════════════════
+def realized_today(deals: Iterable[dict], magic: int, day: str | None = None) -> tuple[float, int]:
+    """按出场分腿统计当日已实现盈亏。
+
+    deals 每项需含 {entry: int, magic: int, time: int, net: float}
+    返回 (净盈亏, 平仓笔数)
+    """
+    day = day or today_str()
+    total = 0.0
+    count = 0
+    for d in deals or []:
+        if int(_num(d.get("magic", -1), -1)) != int(magic):
+            continue
+        if int(_num(d.get("entry", 0))) not in (1, 3):
+            continue
+        ts = int(_num(d.get("time", 0)))
+        if not ts:
+            continue
+        if datetime.fromtimestamp(ts).strftime("%Y-%m-%d") != day:
+            continue
+        total += _num(d.get("net", 0.0))
+        count += 1
+    return round(total, 2), count

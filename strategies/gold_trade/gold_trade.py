@@ -43,6 +43,7 @@ trade_fun.py — 黄金小资金快速增长策略
 
 import argparse
 import json
+import sys
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -52,6 +53,11 @@ from typing import Optional
 
 import MetaTrader5 as mt5
 import numpy as np
+
+# 单日止盈止损共享模块（与后端共用同一份配置）
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+import daily_risk  # noqa: E402
+import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -92,27 +98,13 @@ class FunConfig:
     momentum_mult: float = 1.5
     max_momentum_mult: float = 3.0
     lot_boost_mult: float = 1.5
-    enable_trailing: bool = True
-    trail_after_tp1: bool = True
-    trail_atr_mult: float = 1.2
-    min_trail_points: float = 1.5
-    enable_profit_retrace_exit: bool = True
-    retrace_after_tp1: bool = True
-    retrace_start_usd: float = 8.0
-    retrace_drawdown_usd: float = 4.0
-    retrace_min_lock_usd: float = 3.0
-    retrace_cooldown_bars: int = 1
+    close_cooldown_bars: int = 1   # 外部/人工平仓、反向信号平仓后的开仓冷却（按K线根数）
     pos_usage_low: float = 0.20
     pos_usage_high: float = 0.40
     pos_mult_low_usage: float = 1.2
     pos_mult_mid_usage: float = 1.0
     pos_mult_high_usage: float = 0.7
-    max_daily_loss: float = 15.0
-    max_daily_profit: float = 45.0
-    daily_loss_limit_mode: str = "fixed_usd"      # fixed_usd | equity_pct
-    daily_loss_limit_pct: float = 10.0
-    daily_profit_target_mode: str = "fixed_usd"   # fixed_usd | equity_pct
-    daily_profit_target_pct: float = 20.0
+    # 单日止盈/止损不再放在这里：统一由 runtime/daily_risk.json（前端「单日止盈止损」面板）维护
     max_daily_trades: int = 10
     deviation: int = 30
     magic: int = 20260328
@@ -191,7 +183,7 @@ class TradeStat:
     today_loss_count: int = 0
     cycle_count: int = 0
     current_mult: float = 1.0
-    retrace_cooldown_until: Optional[datetime] = None
+    cooldown_until: Optional[datetime] = None
 
     def check_new_day(self) -> None:
         today = date.today()
@@ -283,8 +275,8 @@ def load_config(setting_path: Path) -> tuple:
         ema_slow            = int(raw.get("ema_slow", 21)),
         htf_ema             = int(raw.get("htf_ema", 50)),
         rsi_period          = int(raw.get("rsi_period", 14)),
-        rsi_ob              = float(raw.get("rsi_ob", 65.0)),
-        rsi_os              = float(raw.get("rsi_os", 35.0)),
+        rsi_ob              = float(raw.get("rsi_ob", 80.0)),   # 与 FunConfig 声明保持一致
+        rsi_os              = float(raw.get("rsi_os", 20.0)),
         atr_period          = int(raw.get("atr_period", 14)),
         breakout_bars       = int(raw.get("breakout_bars", 10)),
         volume_mult         = float(raw.get("volume_mult", 1.3)),
@@ -304,27 +296,13 @@ def load_config(setting_path: Path) -> tuple:
         momentum_mult       = float(raw.get("momentum_mult", 1.5)),
         max_momentum_mult   = float(raw.get("max_momentum_mult", 3.0)),
         lot_boost_mult      = float(raw.get("lot_boost_mult", 1.5)),
-        enable_trailing     = bool(raw.get("enable_trailing", True)),
-        trail_after_tp1     = bool(raw.get("trail_after_tp1", True)),
-        trail_atr_mult      = float(raw.get("trail_atr_mult", 1.2)),
-        min_trail_points    = float(raw.get("min_trail_points", 1.5)),
-        enable_profit_retrace_exit = bool(raw.get("enable_profit_retrace_exit", True)),
-        retrace_after_tp1   = bool(raw.get("retrace_after_tp1", True)),
-        retrace_start_usd   = float(raw.get("retrace_start_usd", 8.0)),
-        retrace_drawdown_usd= float(raw.get("retrace_drawdown_usd", 4.0)),
-        retrace_min_lock_usd= float(raw.get("retrace_min_lock_usd", 3.0)),
-        retrace_cooldown_bars = int(raw.get("retrace_cooldown_bars", 1)),
+        close_cooldown_bars = int(raw.get("close_cooldown_bars",
+                                          raw.get("retrace_cooldown_bars", 1))),
         pos_usage_low       = float(raw.get("pos_usage_low", 0.20)),
         pos_usage_high      = float(raw.get("pos_usage_high", 0.40)),
         pos_mult_low_usage  = float(raw.get("pos_mult_low_usage", 1.2)),
         pos_mult_mid_usage  = float(raw.get("pos_mult_mid_usage", 1.0)),
         pos_mult_high_usage = float(raw.get("pos_mult_high_usage", 0.7)),
-        max_daily_loss      = float(raw.get("max_daily_loss", 15.0)),
-        max_daily_profit    = float(raw.get("max_daily_profit", 45.0)),
-        daily_loss_limit_mode   = str(raw.get("daily_loss_limit_mode", "equity_pct")),
-        daily_loss_limit_pct    = float(raw.get("daily_loss_limit_pct", 10.0)),
-        daily_profit_target_mode = str(raw.get("daily_profit_target_mode", "fixed_usd")),
-        daily_profit_target_pct  = float(raw.get("daily_profit_target_pct", 20.0)),
         max_daily_trades    = int(raw.get("max_daily_trades", 10)),
         deviation           = int(raw.get("deviation", 30)),
         magic               = int(raw.get("magic", 20260328)),
@@ -458,7 +436,8 @@ def calc_rsi(closes: np.ndarray, period: int) -> np.ndarray:
     for i in range(period + 1, len(closes)):
         avg_gain[i] = (avg_gain[i - 1] * (period - 1) + gain[i - 1]) / period
         avg_loss[i] = (avg_loss[i - 1] * (period - 1) + loss[i - 1]) / period
-    rs = np.where(avg_loss == 0, 100.0, avg_gain / avg_loss)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rs = np.where(avg_loss == 0, 100.0, avg_gain / avg_loss)
     rsi = 100 - (100 / (1 + rs))
     rsi[:period] = 50.0
     return rsi
@@ -997,7 +976,13 @@ def close_all_positions(cfg: FunConfig, reason: str = "manual-stop") -> float:
 def send_order(cfg: FunConfig, direction: int, lot: float,
                entry: float, sl: float, tp: float,
                comment: str = "TF1") -> Optional[int]:
-    """发送市价单，返回 ticket 或 None"""
+    """发送市价单，返回 ticket 或 None。
+
+    sl/tp 入参只作为手数换算的风险距离参考，不直接写入订单。
+    服务器端止损/止盈改由「单笔止盈止损」配置（runtime/trade_sl_tp.json）决定：
+    开启且 server_sl_tp=true 时，按下单成交价换算成价格距离挂到单子上，
+    这样策略进程断线/崩溃时券商侧仍有保护；关闭则不挂（由本地轮询判定）。
+    """
     sym_info = get_symbol_info(cfg.symbol)
     if sym_info is None:
         return None
@@ -1008,14 +993,19 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         return None
     exec_price = price.ask if direction == 1 else price.bid
 
+    # 单笔止损/止盈 → 服务器端价格
+    _sltp = trade_sl_tp.get_entry("gold_trade")
+    _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, direction, exec_price,
+                                                 float(lot), sym_info)
+
     request = {
         "action":    mt5.TRADE_ACTION_DEAL,
         "symbol":    cfg.symbol,
         "volume":    float(lot),
         "type":      order_type,
         "price":     exec_price,
-        "sl":        float(sl),
-        "tp":        float(tp),
+        "sl":        float(_srv_sl),
+        "tp":        float(_srv_tp),
         "deviation": cfg.deviation,
         "magic":     cfg.magic,
         "comment":   comment,
@@ -1023,10 +1013,13 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         "type_filling": mt5.ORDER_FILLING_IOC,
     }
 
+    _limit_txt = (f"止损={_srv_sl:.2f} 止盈={_srv_tp:.2f}" if (_srv_sl or _srv_tp)
+                  else "无服务器止损/止盈")
+
     if cfg.dry_run:
         dir_str = "BUY " if direction == 1 else "SELL"
         print(f"  [DRY] {dir_str} {lot}手  entry={exec_price:.2f}  "
-              f"SL={sl:.2f}  TP={tp:.2f}  ({comment})")
+              f"{_limit_txt}  ({comment})")
         return 999999
 
     result = mt5.order_send(request)
@@ -1034,7 +1027,7 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         code = result.retcode if result else -1
         print(f"  [下单失败] retcode={code}")
         return None
-    print(f"  [下单成功] ticket={result.order}  {lot}手  entry={result.price:.2f}")
+    print(f"  [下单成功] ticket={result.order}  {lot}手  entry={result.price:.2f}  {_limit_txt}")
     return result.order
 
 
@@ -1102,6 +1095,13 @@ def modify_sl(cfg: FunConfig, pos, new_sl: float) -> bool:
 #             "tp2_price": float, "tp3_price": float, "sl": float,
 #             "direction": int, "entry": float, "lot": float}
 _POSITION_STATE: dict = {}
+# 模拟持仓心跳时间戳（模块级，供 manage_open_positions 使用）
+_DRY_HB: dict = {"last": 0.0}
+# 真实持仓心跳时间戳
+_LIVE_HB: dict = {"last": 0.0}
+_LIVE_HB_INTERVAL: float = 15.0
+_CLOSING: dict = {}          # ticket -> 最近一次发平仓的时间，防重复下单
+_SLTP_PATCH: dict = {}       # ticket -> 最近一次补挂服务器止损的时间，防刷单
 
 
 def register_position(cfg: FunConfig, ticket: int, direction: int, entry: float, lot: float,
@@ -1128,322 +1128,259 @@ def register_position(cfg: FunConfig, ticket: int, direction: int, entry: float,
     }
 
 
+def recover_position_states(cfg: FunConfig) -> int:
+    """进程重启后接管本策略已有的持仓，避免持仓失去止盈/追踪管理。
+
+    说明：重启前的三档止盈进度无法还原，这里按当前价与理论价位的关系
+    保守推定（已经走过的档位直接标记为已触发，不会在重启瞬间强行市价平仓），
+    剩余的止损/止盈仍由服务器端 SL/TP 兜底。
+    """
+    if cfg.dry_run:
+        return 0
+    positions = get_positions(cfg)
+    if not positions:
+        return 0
+
+    rates = get_rates(cfg.symbol, cfg.timeframe, max(cfg.bars, 80))
+    atr_arr = calc_atr(rates, cfg.atr_period) if rates is not None else None
+    atr_now = float(atr_arr[-1]) if atr_arr is not None and len(atr_arr) else 1.0
+    if not (atr_now > 0):
+        atr_now = 1.0
+
+    tick = mt5.symbol_info_tick(cfg.symbol)
+    cur = (tick.bid + tick.ask) / 2 if tick is not None else 0.0
+
+    restored = 0
+    for p in positions:
+        if p.ticket in _POSITION_STATE:
+            continue
+        direction = 1 if p.type == mt5.ORDER_TYPE_BUY else -1
+        entry = float(p.price_open)
+        tp1 = round(entry + direction * atr_now * cfg.tp1_atr_mult, 2)
+        tp2 = round(entry + direction * atr_now * cfg.tp2_atr_mult, 2)
+        tp3 = round(entry + direction * atr_now * cfg.tp3_atr_mult, 2)
+        sl = float(p.sl) if p.sl else round(entry - direction * atr_now * cfg.sl_atr_mult, 2)
+
+        register_position(cfg, int(p.ticket), direction, entry, float(p.volume),
+                          tp1=tp1, tp2=tp2, tp3=tp3, sl=sl, atr=atr_now)
+
+        st = _POSITION_STATE[int(p.ticket)]
+        if cur > 0:
+            passed1 = (cur >= tp1) if direction == 1 else (cur <= tp1)
+            passed2 = (cur >= tp2) if direction == 1 else (cur <= tp2)
+            st["tp1_hit"] = bool(passed1)
+            st["tp2_hit"] = bool(passed1 and passed2)
+            st["peak_price"] = max(entry, cur) if direction == 1 else min(entry, cur)
+
+        restored += 1
+        print(f"  [恢复] 接管持仓 ticket={p.ticket} {'BUY' if direction == 1 else 'SELL'} "
+              f"vol={p.volume} entry={entry:.2f} 现价={cur:.2f} "
+              f"浮盈={float(p.profit):+.2f}（服务器止损由单笔风控补挂）")
+    return restored
+
+
 def _set_retrace_cooldown(cfg: FunConfig, reason: str, bars: Optional[int] = None) -> None:
     """触发开仓冷却（按当前周期K线根数）。"""
     tf_mins = timeframe_minutes(cfg.timeframe)
-    cooldown_bars = cfg.retrace_cooldown_bars if bars is None else int(bars)
+    cooldown_bars = cfg.close_cooldown_bars if bars is None else int(bars)
     cooldown_secs = max(0, cooldown_bars) * tf_mins * 60
     if cooldown_secs <= 0:
-        STAT.retrace_cooldown_until = None
+        STAT.cooldown_until = None
         print(f"  [冷却] {reason}，不启用额外冷却")
         return
-    STAT.retrace_cooldown_until = datetime.now() + timedelta(seconds=cooldown_secs)
-    print(f"  [冷却] {reason}，暂停开仓至 {STAT.retrace_cooldown_until.strftime('%H:%M:%S')}")
+    STAT.cooldown_until = datetime.now() + timedelta(seconds=cooldown_secs)
+    print(f"  [冷却] {reason}，暂停开仓至 {STAT.cooldown_until.strftime('%H:%M:%S')}")
+
+
+def _ensure_server_levels(cfg: FunConfig, pos, entry: dict, sym_info) -> bool:
+    """给「开了单笔风控但服务器端没有止损位」的存量仓补挂一次 SL/TP。
+
+    只处理 sl 与 tp 都为 0 的仓位（说明从未挂过），人工设过保护的不动；
+    每张票 30 秒最多尝试一次，避免券商拒单时刷日志。
+    返回是否真的补挂成功（调用方据此刷新持仓快照）。
+    """
+    if cfg.dry_run or sym_info is None:
+        return False
+    if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
+        return False
+    now = time.time()
+    if now - float(_SLTP_PATCH.get(pos.ticket, 0.0)) < 30.0:
+        return False
+    _SLTP_PATCH[pos.ticket] = now
+
+    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+    sl, tp = trade_sl_tp.server_levels(entry, direction, float(pos.price_open),
+                                       float(pos.volume), sym_info)
+    if not sl and not tp:
+        return False
+    req = {
+        "action":   mt5.TRADE_ACTION_SLTP,
+        "symbol":   cfg.symbol,
+        "position": int(pos.ticket),
+        "sl":       float(sl),
+        "tp":       float(tp),
+        "magic":    cfg.magic,
+    }
+    res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        code = getattr(res, "retcode", -1)
+        print(f"  [单笔风控] 补挂服务器止损失败 ticket={pos.ticket} retcode={code}")
+        return False
+    print(f"  [单笔风控] 已为存量仓补挂止损 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+    return True
 
 
 def manage_open_positions(cfg: FunConfig) -> None:
-    """逐笔检查持仓，执行分批止盈和保本移位"""
+    """持仓巡检。
 
-    # ── DRY模式：MT5无真实持仓，用内存状态模拟止盈/止损触发 ──────
+    负责四件事：
+      1. 单笔止损止盈：某一笔自身浮盈触线 → 只平这一笔（runtime/trade_sl_tp.json）
+      2. 持仓心跳：每 15 秒输出一次浮盈与止损位，避免长时间静默
+      3. 方向反转平仓：信号层面的离场，可用 enable_reverse_exit 关闭
+      4. 持仓消失对账：服务器/人工平仓后把已实现盈亏并入当日统计
+
+    整体强平仍由单日止盈止损统一管理，见 check_daily_target_stop()。
+    """
+
+    # ── DRY 模式：无真实持仓，仅输出心跳 ─────────────────────────
     if cfg.dry_run:
         if not _POSITION_STATE:
             return
         tick = mt5.symbol_info_tick(cfg.symbol)
         if tick is None:
             return
-        current_price = (tick.bid + tick.ask) / 2
+        price = (tick.bid + tick.ask) / 2.0
+        sym = get_symbol_info(cfg.symbol)
+        tick_value = sym.trade_tick_value if sym else 1.0
+        tick_size = sym.trade_tick_size if sym else 0.01
 
-        # 获取合约参数用于精确盈亏计算
-        sym_info = get_symbol_info(cfg.symbol)
-        tick_value = sym_info.trade_tick_value if sym_info else 1.0
-        tick_size  = sym_info.trade_tick_size  if sym_info else 0.01
-
-        def _dry_pnl2(entry: float, close_price: float,
-                      direction: int, lot: float, ratio: float = 1.0) -> float:
-            """entry→close_price 方向性盈亏，ratio为平仓比例"""
-            if tick_size <= 0:
-                return 0.0
-            diff  = (close_price - entry) * direction   # 正=盈利方向
-            ticks = diff / tick_size
-            return round(ticks * tick_value * lot * ratio, 2)
-
-        to_remove = []
-        for ticket, st in list(_POSITION_STATE.items()):
-            direction = st["direction"]
-            entry     = st["entry"]
-            lot       = st["lot"]
-            # 止损触发
-            sl_hit = (direction == 1  and current_price <= st["sl"]) or \
-                     (direction == -1 and current_price >= st["sl"])
-            if sl_hit:
-                gross = _dry_pnl2(entry, st["sl"], direction, lot)
-                fee = calc_trade_fee(cfg, lot, 1.0)
-                loss = round(gross - fee, 2)
-                print(f"  [DRY止损] ticket={ticket}  SL={st['sl']:.2f}  "
-                      f"价格={current_price:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={loss:+.2f}")
-                STAT.record(loss, cfg)
-                _set_retrace_cooldown(cfg, "触发止损")
-                to_remove.append(ticket)
-                continue
-            # TP1
-            if not st["tp1_hit"]:
-                hit = (direction == 1  and current_price >= st["tp1_price"]) or \
-                      (direction == -1 and current_price <= st["tp1_price"])
-                if hit:
-                    gross = _dry_pnl2(entry, st["tp1_price"], direction, lot, 0.4)
-                    fee = calc_trade_fee(cfg, lot, 0.4)
-                    profit = round(gross - fee, 2)
-                    print(f"  [DRY-TP1] ticket={ticket}  TP1={st['tp1_price']:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                    STAT.record(profit, cfg)
-                    st["tp1_hit"] = True
-                    st["sl"] = entry   # 移保本
-                    print(f"  [DRY保本] ticket={ticket}  SL移至={entry:.2f}")
-            # TP2
-            elif not st["tp2_hit"]:
-                # 中段减仓：先在1.5ATR附近减仓，后续再看TP2
-                if not st.get("mid_tp_hit", False):
-                    mid_hit = (direction == 1 and current_price >= st["mid_tp_price"]) or \
-                              (direction == -1 and current_price <= st["mid_tp_price"])
-                    if mid_hit:
-                        ratio = max(0.0, min(cfg.mid_tp_close_ratio, 0.5))
-                        gross = _dry_pnl2(entry, st["mid_tp_price"], direction, lot, ratio)
-                        fee = calc_trade_fee(cfg, lot, ratio)
-                        profit = round(gross - fee, 2)
-                        print(f"  [DRY-MID] ticket={ticket}  MID={st['mid_tp_price']:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                        STAT.record(profit, cfg)
-                        st["mid_tp_hit"] = True
-
-                hit = (direction == 1  and current_price >= st["tp2_price"]) or \
-                      (direction == -1 and current_price <= st["tp2_price"])
-                if hit:
-                    tp2_ratio = 0.2 if st.get("mid_tp_hit", False) else 0.4
-                    gross = _dry_pnl2(entry, st["tp2_price"], direction, lot, tp2_ratio)
-                    fee = calc_trade_fee(cfg, lot, tp2_ratio)
-                    profit = round(gross - fee, 2)
-                    print(f"  [DRY-TP2] ticket={ticket}  TP2={st['tp2_price']:.2f}  比例={tp2_ratio:.1f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                    STAT.record(profit, cfg)
-                    st["tp2_hit"] = True
-            # TP3 / 移动止损管理（剩余仓位）
-            else:
-                # 更新峰值（多单取最高，空单取最低）
-                if direction == 1:
-                    st["peak_price"] = max(st.get("peak_price", entry), current_price)
-                else:
-                    st["peak_price"] = min(st.get("peak_price", entry), current_price)
-
-                if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
-                    trail_dist = max(st.get("atr", 0.0) * cfg.trail_atr_mult, cfg.min_trail_points)
-                    if direction == 1:
-                        st["trail_sl"] = max(st.get("trail_sl", st["sl"]), st["peak_price"] - trail_dist)
-                    else:
-                        st["trail_sl"] = min(st.get("trail_sl", st["sl"]), st["peak_price"] + trail_dist)
-
-                    # 仅移动止损，不做“回撤止盈”主动平仓
-                    st["sl"] = st["trail_sl"]
-
-                hit = (direction == 1  and current_price >= st["tp3_price"]) or \
-                      (direction == -1 and current_price <= st["tp3_price"])
-                if hit:
-                    if st.get("tp3_reached", False):
-                        gross = _dry_pnl2(entry, st["tp3_price"], direction, lot, 0.2)
-                        fee = calc_trade_fee(cfg, lot, 0.2)
-                        profit = round(gross - fee, 2)
-                        print(f"  [DRY-TP3-二次触发] ticket={ticket}  TP3={st['tp3_price']:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                        STAT.record(profit, cfg)
-                        _set_retrace_cooldown(cfg, "触发TP3二次卖出")
-                        to_remove.append(ticket)
-                    else:
-                        st["tp3_reached"] = True
-
-                # 首次达到TP3后，若继续上冲不回撤，则在“从峰值回撤5点”时卖出
-                if st.get("tp3_reached", False):
-                    retrace_hit = (direction == 1 and current_price <= st["peak_price"] - 5.0) or \
-                                  (direction == -1 and current_price >= st["peak_price"] + 5.0)
-                    if retrace_hit:
-                        close_price = st["peak_price"] - 5.0 if direction == 1 else st["peak_price"] + 5.0
-                        gross = _dry_pnl2(entry, close_price, direction, lot, 0.2)
-                        fee = calc_trade_fee(cfg, lot, 0.2)
-                        profit = round(gross - fee, 2)
-                        print(f"  [DRY-TP3-回撤5点卖出] ticket={ticket}  peak={st['peak_price']:.2f}  close={close_price:.2f}  毛利={gross:+.2f}  费用={fee:.2f}  净利={profit:+.2f}")
-                        STAT.record(profit, cfg)
-                        _set_retrace_cooldown(cfg, "TP3后回撤5点卖出")
-                        to_remove.append(ticket)
-        for t in to_remove:
-            _POSITION_STATE.pop(t, None)
+        _hb_now = time.time()
+        if _hb_now - _DRY_HB["last"] >= 15.0:
+            _DRY_HB["last"] = _hb_now
+            for _tk, _st in list(_POSITION_STATE.items()):
+                if tick_size <= 0:
+                    continue
+                ticks = (price - _st["entry"]) * _st["direction"] / tick_size
+                _f = round(ticks * tick_value * _st["lot"], 2)
+                print(f"  [DRY持仓] ticket={_tk} 价格={price:.2f} 开仓={_st['entry']:.2f} "
+                      f"手数={_st['lot']} 浮盈≈{_f:+.2f} "
+                      f"| 今日已实现={STAT.today_profit:+.2f}")
         return
 
-    # ── 真实模式 ─────────────────────────────────────────────────
-    prev_state_keys = set(_POSITION_STATE.keys())
+    # ── 真实模式 ────────────────────────────────────────────────
     positions = get_positions(cfg)
     if not positions:
-        if prev_state_keys:
+        if _POSITION_STATE:
+            # 持仓全部消失：服务器/人工平仓，必须对账，否则日风控额度会被重置
+            try:
+                sync_today_from_history(cfg, force=True)
+                print(f"  [对账] 持仓已全部离场，今日已实现 {STAT.today_profit:+.2f} USD")
+            except Exception as exc:
+                print(f"  [对账] 读取成交历史失败: {exc}")
             _set_retrace_cooldown(cfg, "检测到外部/人工平仓")
         _POSITION_STATE.clear()
         return
 
     tick = mt5.symbol_info_tick(cfg.symbol)
-    if tick is None:
+    current_price = ((tick.bid + tick.ask) / 2.0) if tick is not None else 0.0
+
+    # ── 单笔止损止盈（只平这一笔，其它仓不动）──────────────────
+    _sltp = trade_sl_tp.get_entry("gold_trade")
+    _patched = False
+    if bool(_sltp.get("enabled")):
+        _sym_now = get_symbol_info(cfg.symbol)
+        _closed_any = False
+        for pos in list(positions):
+            # 刚发过平仓请求的票，等持仓列表刷新，别重复下单
+            if time.time() - float(_CLOSING.get(pos.ticket, 0.0)) < 5.0:
+                continue
+            # 存量仓没挂服务器止损（例如刚把 server_sl_tp 打开）→ 补挂一次
+            if _ensure_server_levels(cfg, pos, _sltp, _sym_now):
+                _patched = True
+            _res = trade_sl_tp.evaluate(_sltp, float(pos.profit), float(pos.volume), _sym_now)
+            if _res["status"] not in ("stop", "target"):
+                continue
+            _kind_txt = "止损" if _res["status"] == "stop" else "止盈"
+            print(f"  [单笔{_kind_txt}] ticket={pos.ticket} {_res['reason']}")
+            _CLOSING[pos.ticket] = time.time()
+            _profit = close_position(cfg, pos, f"单笔{_kind_txt}")
+            STAT.record(_profit, cfg)
+            _POSITION_STATE.pop(pos.ticket, None)
+            _closed_any = True
+            if _res["status"] == "stop":
+                _set_retrace_cooldown(cfg, "单笔止损触发", bars=cfg.close_cooldown_bars)
+        if _closed_any:
+            positions = get_positions(cfg)
+            if not positions:
+                _POSITION_STATE.clear()
+                print(f"  [单笔风控] 持仓已清空，今日已实现 {STAT.today_profit:+.2f} USD")
+                return
+
+    # 补挂成功后重取一次，心跳才能显示真实止损价
+    if _patched:
+        positions = get_positions(cfg) or positions
+
+    # ── 持仓心跳 ────────────────────────────────────────────────
+    _hb_now = time.time()
+    if _hb_now - _LIVE_HB["last"] >= _LIVE_HB_INTERVAL:
+        _LIVE_HB["last"] = _hb_now
+        for pos in positions:
+            dir_txt = "BUY" if pos.type == mt5.ORDER_TYPE_BUY else "SELL"
+            _sl_txt = f"{float(pos.sl):.2f}" if float(pos.sl or 0) > 0 else "无（仅本地判定）"
+            print(f"  [持仓] {dir_txt} {pos.volume}手 ticket={pos.ticket} "
+                  f"开仓={float(pos.price_open):.2f} 现价={current_price:.2f} "
+                  f"浮盈={float(pos.profit):+.2f} 止损={_sl_txt} "
+                  f"| 今日已实现={STAT.today_profit:+.2f}")
+
+    # ── 方向反转平仓（信号离场，非固定止损）────────────────────
+    if not cfg.enable_reverse_exit:
         return
-    current_price = (tick.bid + tick.ask) / 2
-
-    sym_info = get_symbol_info(cfg.symbol)
-    tick_value = sym_info.trade_tick_value if sym_info else 1.0
-    tick_size = sym_info.trade_tick_size if sym_info else 0.01
-
-    def _float_profit(entry: float, price: float, direction: int, lot: float, ratio: float = 1.0) -> float:
-        if tick_size <= 0:
-            return 0.0
-        diff = (price - entry) * direction
-        ticks = diff / tick_size
-        return float(ticks * tick_value * lot * ratio)
 
     rev_rates = get_rates(cfg.symbol, cfg.timeframe, max(cfg.bars, 80))
-    rev_closes = rev_rates["close"] if rev_rates is not None else None
-    rev_opens = rev_rates["open"] if rev_rates is not None else None
-    rev_fast = calc_ema(rev_closes, cfg.ema_fast) if rev_closes is not None else None
-    rev_slow = calc_ema(rev_closes, cfg.ema_slow) if rev_closes is not None else None
-    rev_rsi = calc_rsi(rev_closes, cfg.rsi_period) if rev_closes is not None else None
-    rev_atr = calc_atr(rev_rates, cfg.atr_period) if rev_rates is not None else None
+    if rev_rates is None:
+        return
+    rev_closes = rev_rates["close"]
+    rev_opens = rev_rates["open"]
+    if rev_closes is None or len(rev_closes) < 6:
+        return
+    rev_fast = calc_ema(rev_closes, cfg.ema_fast)
+    rev_slow = calc_ema(rev_closes, cfg.ema_slow)
+    rev_rsi = calc_rsi(rev_closes, cfg.rsi_period)
+    rev_atr = calc_atr(rev_rates, cfg.atr_period)
 
-    # 注意：部分平仓后部分券商可能重映射ticket，按ticket差集会误判人工平仓。
-    # 这里不再按ticket差集触发冷却；仅在“持仓全部消失”时判定外部/人工平仓。
+    tf_secs = timeframe_minutes(cfg.timeframe) * 60
+    min_hold_secs = max(1, cfg.reverse_min_hold_bars) * tf_secs
 
     for pos in positions:
-        st = _POSITION_STATE.get(pos.ticket)
-        if st is None:
+        direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+        hold_secs = time.time() - float(pos.time)
+        if hold_secs < min_hold_secs:
             continue
 
-        direction = st["direction"]
-        entry     = st["entry"]
+        close_p = rev_closes[-2]
+        open_p = rev_opens[-2] if rev_opens is not None else close_p
+        body = abs(close_p - open_p)
+        atr_now = max(1e-8, rev_atr[-2])
+        rsi_now = rev_rsi[-2]
+        fast_now = rev_fast[-2]
+        slow_now = rev_slow[-2]
 
-        # 方向反转平仓（多条件评分降噪）
-        if cfg.enable_reverse_exit and rev_closes is not None and len(rev_closes) >= 6:
-            hold_secs = (datetime.now() - st.get("open_bar_time", datetime.now())).total_seconds()
-            tf_secs = timeframe_minutes(cfg.timeframe) * 60
-            min_hold_secs = max(1, cfg.reverse_min_hold_bars) * tf_secs
-            if hold_secs >= min_hold_secs and rev_fast is not None and rev_slow is not None and rev_rsi is not None and rev_atr is not None:
-                close_p = rev_closes[-2]
-                open_p = rev_opens[-2] if rev_opens is not None else close_p
-                body = abs(close_p - open_p)
-                atr_now = max(1e-8, rev_atr[-2])
-                rsi_now = rev_rsi[-2]
-                fast_now = rev_fast[-2]
-                slow_now = rev_slow[-2]
+        # 结构反转
+        struct_rev = (direction == 1 and close_p < slow_now and fast_now < slow_now) or \
+                     (direction == -1 and close_p > slow_now and fast_now > slow_now)
+        # 动量反转
+        momentum_rev = (direction == 1 and rsi_now <= cfg.reverse_rsi_long_exit) or \
+                       (direction == -1 and rsi_now >= cfg.reverse_rsi_short_exit)
+        # 波动确认
+        vol_rev = body >= atr_now * cfg.reverse_body_atr_mult
 
-                # 结构反转
-                struct_rev = (direction == 1 and close_p < slow_now and fast_now < slow_now) or \
-                             (direction == -1 and close_p > slow_now and fast_now > slow_now)
-                # 动量反转
-                momentum_rev = (direction == 1 and rsi_now <= cfg.reverse_rsi_long_exit) or \
-                               (direction == -1 and rsi_now >= cfg.reverse_rsi_short_exit)
-                # 波动确认
-                vol_rev = body >= atr_now * cfg.reverse_body_atr_mult
-
-                score = int(struct_rev) + int(momentum_rev) + int(vol_rev)
-                cur_profit = _float_profit(entry, current_price, direction, pos.volume, 1.0)
-                need_score = cfg.reverse_score_loss if cur_profit < 0 else cfg.reverse_score_profit
-                if score >= need_score:
-                    profit = close_position(cfg, pos, f"方向反转平仓 score={score}")
-                    STAT.record(profit, cfg)
-                    _set_retrace_cooldown(cfg, "触发方向反转平仓", bars=cfg.reverse_cooldown_bars)
-                    _POSITION_STATE.pop(pos.ticket, None)
-                    continue
-
-        # ── TP1 触发：平40%仓，SL移至保本 ──────────────────────────
-        if not st["tp1_hit"]:
-            hit = (direction == 1 and current_price >= st["tp1_price"]) or \
-                  (direction == -1 and current_price <= st["tp1_price"])
-            if hit:
-                close_vol = round(st["lot"] * 0.4, 2)
-                close_vol = max(close_vol, cfg.min_lot)
-                close_vol = min(close_vol, pos.volume)
-                p = _partial_close(cfg, pos, close_vol, "TP1-40%")
-                STAT.record(p, cfg)
-                st["tp1_hit"] = True
-                breakeven_sl = entry
-                if modify_sl(cfg, pos, breakeven_sl):
-                    st["sl"] = breakeven_sl
-                    print(f"  [保本] ticket={pos.ticket}  SL移至={breakeven_sl:.2f}")
-
-        # ── TP2 阶段：先处理中段减仓，再触发TP2 ──────────────────
-        elif not st["tp2_hit"]:
-            if not st.get("mid_tp_hit", False):
-                mid_hit = (direction == 1 and current_price >= st["mid_tp_price"]) or \
-                          (direction == -1 and current_price <= st["mid_tp_price"])
-                if mid_hit:
-                    close_vol = round(st["lot"] * max(0.0, min(cfg.mid_tp_close_ratio, 0.5)), 2)
-                    close_vol = max(close_vol, cfg.min_lot)
-                    close_vol = min(close_vol, pos.volume)
-                    p = _partial_close(cfg, pos, close_vol, "MID-动态减仓")
-                    STAT.record(p, cfg)
-                    st["mid_tp_hit"] = True
-                    print(f"  [MID] ticket={pos.ticket}  价格={current_price:.2f}  vol={close_vol}")
-
-            hit = (direction == 1 and current_price >= st["tp2_price"]) or \
-                  (direction == -1 and current_price <= st["tp2_price"])
-            if hit:
-                tp2_ratio = 0.2 if st.get("mid_tp_hit", False) else 0.4
-                close_vol = round(st["lot"] * tp2_ratio, 2)
-                close_vol = max(close_vol, cfg.min_lot)
-                close_vol = min(close_vol, pos.volume)
-                p = _partial_close(cfg, pos, close_vol, f"TP2-{int(tp2_ratio*100)}%")
-                STAT.record(p, cfg)
-                st["tp2_hit"] = True
-                print(f"  [TP2] ticket={pos.ticket}  价格={current_price:.2f}  vol={close_vol}")
-
-        # ── TP3 / 峰值回撤保护：处理剩余仓位 ───────────────────────
-        else:
-            # 更新峰值（多单取最高，空单取最低）
-            if direction == 1:
-                st["peak_price"] = max(st.get("peak_price", entry), current_price)
-            else:
-                st["peak_price"] = min(st.get("peak_price", entry), current_price)
-
-            if cfg.enable_trailing and (not cfg.trail_after_tp1 or st["tp1_hit"]):
-                trail_dist = max(st.get("atr", 0.0) * cfg.trail_atr_mult, cfg.min_trail_points)
-                if direction == 1:
-                    new_sl = max(st.get("trail_sl", st["sl"]), st["peak_price"] - trail_dist)
-                    can_update = new_sl > st.get("trail_sl", st["sl"]) + 1e-8
-                    trail_hit = current_price <= st.get("trail_sl", st["sl"])
-                else:
-                    new_sl = min(st.get("trail_sl", st["sl"]), st["peak_price"] + trail_dist)
-                    can_update = new_sl < st.get("trail_sl", st["sl"]) - 1e-8
-                    trail_hit = current_price >= st.get("trail_sl", st["sl"])
-
-                if can_update and modify_sl(cfg, pos, new_sl):
-                    st["trail_sl"] = new_sl
-                    st["sl"] = new_sl
-                    print(f"  [回撤保护] ticket={pos.ticket}  trail_sl={new_sl:.2f}")
-
-                if trail_hit:
-                    profit = close_position(cfg, pos, "回撤止盈")
-                    STAT.record(profit, cfg)
-                    _set_retrace_cooldown(cfg, "触发回撤止盈")
-                    _POSITION_STATE.pop(pos.ticket, None)
-                    continue
-
-            hit = (direction == 1 and current_price >= st["tp3_price"]) or \
-                  (direction == -1 and current_price <= st["tp3_price"])
-            if hit:
-                if st.get("tp3_reached", False):
-                    profit = close_position(cfg, pos, "TP3-二次触发卖出")
-                    STAT.record(profit, cfg)
-                    _set_retrace_cooldown(cfg, "触发TP3二次卖出")
-                    _POSITION_STATE.pop(pos.ticket, None)
-                    continue
-                else:
-                    st["tp3_reached"] = True
-
-            # 首次达到TP3后，若继续上冲不回撤，则在“从峰值回撤N点”时卖出
-            if st.get("tp3_reached", False):
-                retrace_pts = max(0.1, float(cfg.tp3_retrace_points))
-                retrace_hit = (direction == 1 and current_price <= st["peak_price"] - retrace_pts) or \
-                              (direction == -1 and current_price >= st["peak_price"] + retrace_pts)
-                if retrace_hit:
-                    profit = close_position(cfg, pos, "TP3后回撤5点卖出")
-                    STAT.record(profit, cfg)
-                    _set_retrace_cooldown(cfg, "TP3后回撤5点卖出")
-                    _POSITION_STATE.pop(pos.ticket, None)
+        score = int(struct_rev) + int(momentum_rev) + int(vol_rev)
+        need_score = cfg.reverse_score_loss if float(pos.profit) < 0 else cfg.reverse_score_profit
+        if score >= need_score:
+            profit = close_position(cfg, pos, f"方向反转平仓 score={score}")
+            STAT.record(profit, cfg)
+            _set_retrace_cooldown(cfg, "触发方向反转平仓", bars=cfg.reverse_cooldown_bars)
+            _POSITION_STATE.pop(pos.ticket, None)
 
 
 def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> float:
@@ -1489,36 +1426,276 @@ def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> float:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 成交对账（日风控的可信数据源）
+# ════════════════════════════════════════════════════════════════════════════
+# 服务器端止盈/止损、人工平仓、EA 平仓都不会经过本进程的 STAT.record，
+# 若只看内存计数，日亏损上限/日盈利目标会永远按「今天没亏」来判断而失效。
+# 因此真实模式下统一用 MT5 成交历史（history_deals_get）反算今日已实现盈亏。
+
+_DAY_SYNC: dict = {"ts": 0.0}
+_DAY_SYNC_INTERVAL: float = 10.0   # 普通对账最小间隔（秒）；force=True 时忽略
+
+
+def _deal_net(d) -> float:
+    """单条成交的净额 = 盈亏 + 手续费 + 库存费 + 其他费用。"""
+    return (float(getattr(d, "profit", 0.0) or 0.0)
+            + float(getattr(d, "commission", 0.0) or 0.0)
+            + float(getattr(d, "swap", 0.0) or 0.0)
+            + float(getattr(d, "fee", 0.0) or 0.0))
+
+
+def get_strategy_rounds(cfg: FunConfig, days_back: int = 10) -> Optional[list]:
+    """按 position_id 聚合本策略成交，返回回合列表（升序）。
+
+    每项: {position_id, net, closed, open_date, close_date, close_ts}
+    - net 只在 fully closed（出场量 >= 入场量）时才是已实现盈亏
+    - 与 backend/stats_service.py 的算法保持一致，保证看板与风控口径相同
+    - 读取失败返回 None（区分于「确实没有成交」的空列表）
+    """
+    now = datetime.now()
+    deals = mt5.history_deals_get(now - timedelta(days=days_back), now + timedelta(minutes=5))
+    if deals is None:
+        return None
+    if len(deals) == 0:
+        return []
+
+    grouped: dict = {}
+    for d in deals:
+        # 过滤入金/出金/信用等余额类记录
+        if int(getattr(d, "type", -1)) not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
+            continue
+        if int(getattr(d, "magic", 0) or 0) != int(cfg.magic):
+            continue
+        grouped.setdefault(int(d.position_id), []).append(d)
+
+    rounds = []
+    for pid, rows in grouped.items():
+        ins  = [r for r in rows if int(r.entry) in (0, 2)]   # 入场 / 反向入场
+        outs = [r for r in rows if int(r.entry) in (1, 3)]   # 出场 / 反向平仓
+        if not ins and not outs:
+            continue
+
+        in_vol  = sum(float(r.volume) for r in ins)
+        out_vol = sum(float(r.volume) for r in outs)
+        closed = bool(outs) and (in_vol <= 0 or out_vol + 1e-9 >= in_vol)
+
+        open_ts  = min(int(r.time) for r in ins) if ins else min(int(r.time) for r in rows)
+        close_ts = max(int(r.time) for r in outs) if outs else None
+
+        rounds.append({
+            "position_id": pid,
+            "net": round(sum(_deal_net(r) for r in rows), 2) if closed else 0.0,
+            "closed": closed,
+            "open_date": date.fromtimestamp(open_ts),
+            "close_date": date.fromtimestamp(close_ts) if close_ts else None,
+            "close_ts": close_ts or 0,
+        })
+
+    rounds.sort(key=lambda r: (r["close_ts"], r["position_id"]))
+    return rounds
+
+
+_PRINCIPAL_CACHE: dict = {"ts": 0.0, "value": 0.0, "source": ""}
+_PRINCIPAL_TTL: float = 300.0   # 本金基线缓存 5 分钟
+
+
+def get_principal(cfg: FunConfig, force: bool = False) -> float:
+    """本金基准（用于「按本金比例」的日风控）。
+
+    为什么不用净值：净值会随浮亏/已实现盈亏即时变化，按净值百分比算上限
+    会「越亏上限越小」，等于变相放大风险。本金在一轮资金周期内是固定的。
+
+    优先级：
+      1. 最近一次入金/出金发生后的基准余额
+         = 当前余额 - 该时点之后的全部交易净额
+      2. 当前余额（兜底）
+    """
+    now_ts = time.time()
+    if (not force and _PRINCIPAL_CACHE["value"] > 0
+            and now_ts - _PRINCIPAL_CACHE["ts"] < _PRINCIPAL_TTL):
+        return float(_PRINCIPAL_CACHE["value"])
+
+    ai = mt5.account_info()
+    balance = float(ai.balance) if ai else 0.0
+    value = 0.0
+    source = "balance"
+
+    try:
+        deals = mt5.history_deals_get(datetime(2015, 1, 1),
+                                      datetime.now() + timedelta(days=1))
+        if deals:
+            bal_deals = [d for d in deals if int(getattr(d, "type", -1)) == mt5.DEAL_TYPE_BALANCE]
+            if bal_deals:
+                last_ts = max(int(d.time) for d in bal_deals)
+                after = sum(_deal_net(d) for d in deals
+                            if int(getattr(d, "type", -1)) != mt5.DEAL_TYPE_BALANCE
+                            and int(d.time) > last_ts)
+                value = round(balance - after, 2)
+                source = "last_deposit"
+            else:
+                trade_net = sum(_deal_net(d) for d in deals
+                                if int(getattr(d, "type", -1)) != mt5.DEAL_TYPE_BALANCE)
+                value = round(balance - trade_net, 2)
+                source = "since_inception"
+    except Exception as exc:
+        print(f"  [本金] 读取入金记录失败，回退当前余额: {exc}")
+
+    if value <= 0:
+        value = balance
+        source = "balance"
+
+    _PRINCIPAL_CACHE.update({"ts": now_ts, "value": value, "source": source})
+    return value
+
+
+def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
+    """用 MT5 成交历史校准今日已实现盈亏、胜负笔数、连胜连亏与今日开仓数。
+
+    dry_run 模式没有真实成交，直接返回内存统计。
+    返回 {"today_net", "wins", "losses", "opened", "synced"}
+    """
+    STAT.check_new_day()
+    idle = {
+        "today_net": STAT.today_profit,
+        "wins": STAT.today_win_count,
+        "losses": STAT.today_loss_count,
+        "opened": STAT.today_trades,
+        "synced": False,
+    }
+    if cfg.dry_run:
+        return idle
+
+    now_ts = time.time()
+    if not force and now_ts - _DAY_SYNC["ts"] < _DAY_SYNC_INTERVAL:
+        return idle
+
+    try:
+        rounds = get_strategy_rounds(cfg)
+    except Exception as exc:
+        print(f"  [对账] 读取成交历史失败: {exc}")
+        return idle
+
+    if rounds is None:
+        print("  [对账] 读取成交历史失败（返回 None），沿用内存统计")
+        return idle
+
+    # 保护：历史为空但内存里已有今日盈亏/成交，说明数据未就绪或读取异常，
+    # 此时若用 0 覆盖，会把已亏损额度「洗白」导致日上限失效。
+    if not rounds and (abs(STAT.today_profit) > 0.01 or STAT.today_trades > 0):
+        print("  [对账] 成交历史返回空，但内存已有今日记录，本次跳过覆盖")
+        return idle
+
+    _DAY_SYNC["ts"] = now_ts
+    today = date.today()
+
+    today_closed = [r for r in rounds if r["closed"] and r["close_date"] == today]
+    today_net = round(sum(r["net"] for r in today_closed), 2)
+    wins   = sum(1 for r in today_closed if r["net"] > 0.01)
+    losses = sum(1 for r in today_closed if r["net"] < -0.01)
+    opened = sum(1 for r in rounds if r["open_date"] == today)
+
+    prev_net = STAT.today_profit
+    STAT.today_profit = today_net
+    STAT.today_win_count = wins
+    STAT.today_loss_count = losses
+    if opened > 0:
+        STAT.today_trades = opened
+
+    # 连胜/连亏按最近回合重算（影响仓位倍数与复利触发）
+    win_streak = loss_streak = 0
+    for r in reversed([x for x in rounds if x["closed"]]):
+        if r["net"] > 0.01:
+            if loss_streak:
+                break
+            win_streak += 1
+        elif r["net"] < -0.01:
+            if win_streak:
+                break
+            loss_streak += 1
+        else:
+            break
+    STAT.win_streak = win_streak
+    STAT.loss_streak = loss_streak
+    if loss_streak >= 2 and STAT.current_mult > 1.0:
+        STAT.current_mult = 1.0
+        print(f"  [对账] 连亏{loss_streak}笔，仓位倍数重置为 1.0x")
+
+    if abs(today_net - prev_net) >= 0.01:
+        print(f"  [对账] 今日已实现盈亏 {prev_net:+.2f} -> {today_net:+.2f} USD"
+              f"（已平仓 {len(today_closed)} 笔：盈{wins}/亏{losses}）")
+
+    return {
+        "today_net": today_net,
+        "wins": wins,
+        "losses": losses,
+        "opened": opened,
+        "synced": True,
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 每日风控检查
 # ════════════════════════════════════════════════════════════════════════════
 
+def _today_status(cfg: FunConfig) -> dict:
+    """汇总当前策略今日盈亏并判定是否触及单日止盈/止损（不执行平仓）。"""
+    realized = float(STAT.today_profit)
+    if cfg.dry_run:
+        floating = 0.0
+    else:
+        floating = sum(float(p.profit) for p in get_positions(cfg))
+
+    entry = daily_risk.get_entry("gold_trade") or {}
+    principal = 0.0
+    if str(entry.get("mode", "")).lower() == "principal_pct":
+        principal = get_principal(cfg)
+    return daily_risk.evaluate(
+        "gold_trade", realized=realized, floating=floating, principal=principal
+    )
+
+
+def check_daily_target_stop(cfg: FunConfig) -> dict:
+    """单日止盈止损：触及阈值即市价强平并当日锁单。返回判定结果。"""
+    res = _today_status(cfg)
+    if res["status"] not in ("target", "stop"):
+        return res
+
+    kind = res["status"]
+    label = "单日止盈" if kind == "target" else "单日止损"
+    print("\n" + "!" * 64)
+    print(f"  [{label}] 触发：{res['reason']}")
+    print(f"  已实现={res['realized']:+.2f}  浮动={res['floating']:+.2f}  合计={res['total']:+.2f}")
+    print("!" * 64)
+
+    closed = close_all_positions(cfg, f"{label}强平")
+    daily_risk.mark_triggered("gold_trade", kind, res["reason"], res["realized"], res["floating"])
+    print(f"  [强平完成] 本次平仓盈亏合计={closed:+.2f}，今日停止开仓")
+    return res
+
+
 def daily_risk_check(cfg: FunConfig) -> tuple:
-    """
-    返回 (can_trade: bool, reason: str)
+    """返回 (can_trade: bool, reason: str)
+
+    单日止盈止损的配置由前端界面维护（runtime/daily_risk.json），
+    策略每轮读取，改完即时生效，无需重启。
     """
     STAT.check_new_day()
-    if STAT.retrace_cooldown_until is not None and datetime.now() < STAT.retrace_cooldown_until:
-        return False, f"浮盈回撤后冷却中，至 {STAT.retrace_cooldown_until.strftime('%H:%M:%S')}"
+    # 真实模式先对账：服务器/人工平仓不会走 STAT.record
+    sync_today_from_history(cfg)
 
-    loss_mode = str(getattr(cfg, "daily_loss_limit_mode", "fixed_usd")).lower().strip()
-    if loss_mode == "equity_pct":
-        equity = get_equity()
-        loss_limit = equity * cfg.daily_loss_limit_pct / 100.0 if equity > 0 else cfg.max_daily_loss
-        if STAT.today_profit <= -loss_limit:
-            return False, f"日亏损上限 {cfg.daily_loss_limit_pct:.1f}%（{loss_limit:.2f} USD）已触发"
-    else:
-        if STAT.today_profit <= -cfg.max_daily_loss:
-            return False, f"日亏损上限 {cfg.max_daily_loss} USD 已触发"
+    # 当日已触发过止盈或止损：直接停止（次日 0 点按日期自动解除）
+    lock = daily_risk.get_lock("gold_trade")
+    if lock:
+        kind_txt = "止盈" if lock.get("kind") == "target" else "止损"
+        return False, f"今日已触发单日{kind_txt}（{lock.get('at', '')}）：{lock.get('reason', '')}"
 
-    mode = str(getattr(cfg, "daily_profit_target_mode", "fixed_usd")).lower().strip()
-    if mode == "equity_pct":
-        equity = get_equity()
-        target = equity * cfg.daily_profit_target_pct / 100.0 if equity > 0 else cfg.max_daily_profit
-        if STAT.today_profit >= target:
-            return False, f"日盈利目标 {cfg.daily_profit_target_pct:.1f}%（{target:.2f} USD）已达到"
-    else:
-        if STAT.today_profit >= cfg.max_daily_profit:
-            return False, f"日盈利目标 {cfg.max_daily_profit} USD 已达到"
+    # 触及阈值则强平并锁单
+    res = check_daily_target_stop(cfg)
+    if res["status"] in ("target", "stop"):
+        return False, res["reason"]
+
+    if STAT.cooldown_until is not None and datetime.now() < STAT.cooldown_until:
+        return False, f"平仓冷却中，至 {STAT.cooldown_until.strftime('%H:%M:%S')}"
 
     if STAT.today_trades >= cfg.max_daily_trades:
         return False, f"日交易次数上限 {cfg.max_daily_trades} 已达到"
@@ -1553,20 +1730,31 @@ def run_loop(cfg: FunConfig) -> None:
     print("\n" + "▓" * 55)
     print(f"  黄金快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
-    print(f"  风险={cfg.risk_pct}%/笔  SL={cfg.sl_atr_mult}ATR  "
-          f"TP1={cfg.tp1_atr_mult}ATR  TP2={cfg.tp2_atr_mult}ATR  TP3={cfg.tp3_atr_mult}ATR  "
-          f"TP3回撤卖出={cfg.tp3_retrace_points}点")
+    print(f"  风险={cfg.risk_pct}%/笔（仅用于手数换算，不挂服务器止损）")
     print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
-    print(f"  回撤保护={cfg.enable_trailing}  TP1后启动={cfg.trail_after_tp1}  距离=max(ATR*{cfg.trail_atr_mult}, {cfg.min_trail_points})")
-    print(f"  浮盈回撤锁利={cfg.enable_profit_retrace_exit}  启动={cfg.retrace_start_usd}USD  回撤={cfg.retrace_drawdown_usd}USD  最低锁利={cfg.retrace_min_lock_usd}USD")
-    loss_part = (f"日亏损上限=净值{cfg.daily_loss_limit_pct}%"
-                 if str(cfg.daily_loss_limit_mode).lower().strip() == "equity_pct"
-                 else f"日亏损上限={cfg.max_daily_loss}")
-    profit_part = (f"日盈利目标=净值{cfg.daily_profit_target_pct}%"
-                   if str(cfg.daily_profit_target_mode).lower().strip() == "equity_pct"
-                   else f"日盈利目标={cfg.max_daily_profit}")
-    print(f"  {loss_part}  {profit_part}")
+    _sl_entry = trade_sl_tp.get_entry("gold_trade")
+    print(f"  {trade_sl_tp.describe(_sl_entry)}")
+    print(f"  出场顺序：单笔止损止盈 → 单日止损止盈（强平全部）→ 反向信号")
+
+    _dr = daily_risk.get_entry("gold_trade") or {}
+    _dr_mode = str(_dr.get("mode", "usd")).lower().strip()
+    _principal = get_principal(cfg) if _dr_mode == "principal_pct" else 0.0
+    if _dr_mode == "principal_pct" and _principal > 0:
+        print(f"  本金基准={_principal:.2f} USD（单日止盈止损按此比例计算）")
+    _t_usd = daily_risk.resolve_amount(_dr, _principal, "target")
+    _s_usd = daily_risk.resolve_amount(_dr, _principal, "stop")
+    if _dr.get("enabled", False):
+        if _dr_mode == "principal_pct":
+            print(f"  单日止盈={_t_usd:.2f} USD（本金{_dr.get('target')}%）  "
+                  f"单日止损={_s_usd:.2f} USD（本金{_dr.get('stop')}%）")
+        else:
+            print(f"  单日止盈={_t_usd:.2f} USD  单日止损={_s_usd:.2f} USD")
+    else:
+        print("  单日止盈止损=未启用")
+    _lock = daily_risk.get_lock("gold_trade")
+    if _lock:
+        print(f"  [锁定] 今日已触发：{_lock.get('reason', '')}（次日自动解除，或在前端点恢复交易）")
     print(f"  轮询间隔: 寻信号={cfg.fast_seconds}s  持仓中={cfg.loop_seconds}s  HTF缓存={cfg.htf_cache_seconds}s")
     print(f"  DRY_RUN={cfg.dry_run}")
     print("▓" * 55 + "\n")
@@ -1674,11 +1862,11 @@ def run_loop(cfg: FunConfig) -> None:
             equity  = get_equity()
             print(f"\n[{datetime.now().strftime('%H:%M:%S')}] "
                   f"★ 信号! {dir_str}  entry={entry:.2f}  "
-                  f"SL={sl:.2f}  TP1={tp1:.2f}  TP2={tp2:.2f}  TP3={tp3:.2f}")
+                  f"（参考距离={abs(entry - sl):.2f}，不下止损单）")
             print(f"  ATR={atr:.2f}  手数={lot}  净值={equity:.2f}  "
                   f"连胜倍率={STAT.current_mult:.1f}x")
 
-            ticket = send_order(cfg, direction, lot, entry, sl, tp2, "FUN")
+            ticket = send_order(cfg, direction, lot, entry, sl, 0.0, "FUN")
             if ticket is not None:
                 pos_ticket = _resolve_position_ticket(cfg, ticket, direction, entry)
                 register_position(cfg, pos_ticket, direction, entry, lot,
@@ -1735,6 +1923,30 @@ def main() -> None:
 
     login, password, server, mt5_path, cfg = load_config(setting_path)
     connect_mt5(login, password, server, mt5_path)
+
+    # 启动即对账：重启后今日已发生的盈亏必须继承，否则日风控额度被重置
+    if not cfg.dry_run:
+        try:
+            boot = sync_today_from_history(cfg, force=True)
+            print(f"[风控] 启动对账完成：今日已实现盈亏 {boot['today_net']:+.2f} USD，"
+                  f"今日开仓 {boot['opened']} 笔")
+        except Exception as exc:
+            print(f"[风控] 启动对账失败（不影响运行）: {exc}")
+
+    # 重启后接管已有持仓，便于心跳监控与反向信号平仓
+    try:
+        n = recover_position_states(cfg)
+        if n:
+            print(f"[恢复] 已接管 {n} 个持仓")
+    except Exception as exc:
+        print(f"[恢复] 接管持仓失败（不影响运行）: {exc}")
+
+    # 当日止盈/止损已触发过的，重启后仍保持停止状态
+    _lock = daily_risk.get_lock("gold_trade")
+    if _lock:
+        kind_txt = "止盈" if _lock.get("kind") == "target" else "止损"
+        print(f"[风控] 今日已触发单日{kind_txt}，保持停止交易：{_lock.get('reason', '')}")
+        print("[风控] 如需继续交易，请在前端「单日止盈止损」面板点『恢复交易』")
 
     try:
         run_loop(cfg)

@@ -100,6 +100,22 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  // 策略成交记录（用于 K 线图上的 B/S 标记）
+  const tradeMarks = ref([])
+  const tradeMarksError = ref('')
+
+  async function loadTradeMarks(days = 3) {
+    tradeMarksError.value = ''
+    try {
+      const { data } = await api.get('/stats/trades', {
+        params: { days, limit: 500 },
+      })
+      tradeMarks.value = data?.trades || []
+    } catch (e) {
+      tradeMarksError.value = e?.response?.data?.detail ?? e.message
+    }
+  }
+
   async function loadGridStatus() {
     gridError.value = ''
     gridLoading.value = true
@@ -286,6 +302,7 @@ export const useExnessStore = defineStore('exness', () => {
     klines, klinesError, klinesLoading, klinesSymbol, klinesTimeframe,
     signal, signalError,
     positions, positionsError,
+    tradeMarks, tradeMarksError, loadTradeMarks,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
     strategies, strategiesError, strategyActionLoading, strategyLogs,
