@@ -620,10 +620,13 @@ def exness_stats_trades(
     strategy: str | None = Query(default=None),
     side: str | None = Query(default=None),
     limit: int = Query(default=200, ge=1, le=1000),
+    refresh: bool = Query(default=False),
 ) -> dict:
-    """按条件查询买/卖成交记录。"""
+    """按条件查询买/卖成交记录。refresh=true 时跳过 15s 缓存（刚成交后立即取）。"""
     try:
-        return stats_svc.trade_list(days=days, strategy=strategy, side=side, limit=limit)
+        return stats_svc.trade_list(
+            days=days, strategy=strategy, side=side, limit=limit, force=refresh
+        )
     except Exception as e:
         _raise(e, 502, "成交记录查询失败")
 

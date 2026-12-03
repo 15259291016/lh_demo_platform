@@ -1,5 +1,5 @@
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'with-shell': auth.loggedIn }">
     <template v-if="!auth.loggedIn">
       <section class="card login-card">
         <h1>量化交易平台登录</h1>
@@ -43,52 +43,94 @@
     </template>
 
     <template v-else>
-      <header class="topbar">
-        <h1>量化交易看板</h1>
-        <div class="top-actions">
-          <div class="platform-tabs">
-            <button :class="{ active: platform === 'binance' }" @click="switchPlatform('binance')">Binance</button>
-            <button :class="{ active: platform === 'exness' }" @click="switchPlatform('exness')">Exness MT5</button>
+      <!-- ── 左侧菜单 ─────────────────────────────────────────── -->
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-dot" />
+          <div>
+            <b>量化交易看板</b>
+            <em>{{ platform === 'exness' ? 'Exness MT5' : 'Binance' }}</em>
           </div>
-
-          <template v-if="platform === 'binance'">
-            <label class="mode-select">
-              连接模式
-              <select v-model="market.mode" @change="onModeChange">
-                <option value="testnet">测试网 Testnet</option>
-                <option value="mainnet">主网 Mainnet</option>
-              </select>
-            </label>
-            <button class="refresh-btn" @click="refreshBinance">刷新数据</button>
-          </template>
-
-          <template v-else>
-            <button class="refresh-btn" @click="exness.refreshAll">刷新数据</button>
-          </template>
-
-          <button class="refresh-btn" @click="logout">退出登录</button>
         </div>
-      </header>
 
-      <template v-if="platform === 'binance'">
-        <section class="grid">
-          <AccountCard />
-          <ProfitCard />
-        </section>
-        <KlineChart />
-        <TradePanel />
-        <TradesTable />
-      </template>
+        <nav class="nav">
+          <button
+            v-for="m in menus"
+            :key="m.key"
+            class="nav-item"
+            :class="{ active: page === m.key }"
+            @click="go(m.key)"
+          >
+            <span class="nav-ico">{{ m.icon }}</span>
+            <span class="nav-label">{{ m.label }}</span>
+            <span v-if="m.key === 'trade' && exness.positions?.length" class="nav-badge">
+              {{ exness.positions.length }}
+            </span>
+            <span v-else-if="m.key === 'strategy' && runningCount" class="nav-badge run">
+              {{ runningCount }}
+            </span>
+          </button>
+        </nav>
 
-      <template v-else>
-        <ExnessPanel />
-      </template>
+        <div class="sidebar-foot">
+          <div class="platform-tabs full">
+            <button :class="{ active: platform === 'binance' }" @click="switchPlatform('binance')">Binance</button>
+            <button :class="{ active: platform === 'exness' }" @click="switchPlatform('exness')">Exness</button>
+          </div>
+          <button class="nav-item ghost" @click="logout">
+            <span class="nav-ico">⏻</span><span class="nav-label">退出登录</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- ── 右侧内容 ─────────────────────────────────────────── -->
+      <main class="content">
+        <header class="content-head">
+          <div class="head-title">
+            <h1>{{ currentMenu.label }}</h1>
+            <p class="sub">{{ currentMenu.desc }}</p>
+          </div>
+          <div class="head-actions">
+            <template v-if="platform === 'exness'">
+              <span v-if="exness.account" class="pill">
+                余额 <b>{{ exness.account.balance }}</b>
+                <span class="dot">·</span>净值 <b>{{ exness.account.equity }}</b>
+              </span>
+              <button class="refresh-btn" @click="exness.refreshAll">刷新数据</button>
+            </template>
+            <template v-else>
+              <label class="mode-select">
+                连接模式
+                <select v-model="market.mode" @change="onModeChange">
+                  <option value="testnet">测试网 Testnet</option>
+                  <option value="mainnet">主网 Mainnet</option>
+                </select>
+              </label>
+              <button class="refresh-btn" @click="refreshBinance">刷新数据</button>
+            </template>
+          </div>
+        </header>
+
+        <template v-if="platform === 'exness'">
+          <ExnessPanel :section="page" />
+        </template>
+
+        <template v-else>
+          <section class="grid">
+            <AccountCard />
+            <ProfitCard />
+          </section>
+          <KlineChart />
+          <TradePanel />
+          <TradesTable />
+        </template>
+      </main>
     </template>
   </div>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AccountCard from './components/AccountCard.vue'
 import ExnessPanel from './components/ExnessPanel.vue'
 import KlineChart from './components/KlineChart.vue'
@@ -109,6 +151,31 @@ const trade = useTradeStore()
 const exness = useExnessStore()
 const loginError = ref('')
 
+const exnessMenus = [
+  { key: 'overview', label: '总览', icon: '◎', desc: '账户余额、净值与仓位概况' },
+  { key: 'market', label: '行情', icon: '▤', desc: 'K 线、指标与买卖信号' },
+  { key: 'trade', label: '交易', icon: '⇄', desc: '手动下单与持仓管理' },
+  { key: 'risk', label: '风控', icon: '⛨', desc: '单日 / 单笔止盈止损' },
+  { key: 'strategy', label: '策略', icon: '⚙', desc: '策略启停、盈亏统计与运行日志' },
+]
+const binanceMenus = [
+  { key: 'binance', label: '币安看板', icon: '◎', desc: '账户、行情与现货交易' },
+]
+
+const menus = computed(() => (platform.value === 'exness' ? exnessMenus : binanceMenus))
+const page = ref(localStorage.getItem('dash_page') || 'overview')
+const currentMenu = computed(
+  () => menus.value.find((m) => m.key === page.value) || menus.value[0],
+)
+const runningCount = computed(
+  () => Object.values(exness.strategies || {}).filter((s) => s && s.running).length,
+)
+
+function go(key) {
+  page.value = key
+  localStorage.setItem('dash_page', key)
+}
+
 function selectSystem(system) {
   auth.selectedSystem = system
   auth.persist()
@@ -122,6 +189,7 @@ async function doLogin() {
     return
   }
   platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
+  go(platform.value === 'exness' ? page.value : 'binance')
 }
 
 function logout() {
@@ -148,6 +216,7 @@ async function onModeChange() {
 
 function switchPlatform(p) {
   platform.value = p
+  go(p === 'exness' ? (localStorage.getItem('dash_page') || 'overview') : 'binance')
 }
 
 watch(
@@ -170,12 +239,14 @@ onMounted(async () => {
   await auth.loadServerAuth()
   platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
   if (!auth.loggedIn) return
-  if (platform.value === 'binance') {
+  if (platform.value === 'exness') {
+    if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'
+    await exness.refreshAll()
+  } else {
+    page.value = 'binance'
     await refreshBinance()
     account.connect()
     market.startPricePoll()
-  } else {
-    await exness.refreshAll()
   }
 })
 

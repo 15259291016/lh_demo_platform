@@ -2,7 +2,7 @@
   <div class="exness-panel">
 
     <!-- ══ 黄金策略控制面板 ══ -->
-    <section class="card">
+    <section class="card" v-if="section === 'strategy'">
       <div class="card-header">
         <h2>黄金策略控制</h2>
         <button class="refresh-btn" @click="exness.loadStrategies">刷新状态</button>
@@ -38,7 +38,7 @@
       </table>
     </section>
 
-    <section class="card" v-if="strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
+    <section class="card" v-if="section === 'strategy' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
       <div class="card-header">
         <h2>策略日志</h2>
         <button class="refresh-btn" @click="closeStrategyLogs">折叠</button>
@@ -50,14 +50,15 @@
     </section>
 
     <!-- ══ 单日止盈止损 ══ -->
-    <DailyRiskPanel />
+    <DailyRiskPanel v-if="section === 'risk'" />
 
     <!-- ══ 单笔止损止盈 ══ -->
-    <TradeSlTpPanel />
+    <TradeSlTpPanel v-if="section === 'risk'" />
 
     <!-- ══ 策略盈亏统计 ══ -->
-    <StrategyStats />
+    <StrategyStats v-if="section === 'strategy'" />
 
+    <div v-show="section === 'market'">
     <section class="card">
       <div class="card-header">
         <h2>Exness 热门品种</h2>
@@ -74,9 +75,10 @@
         </button>
       </div>
     </section>
+    </div>
 
     <!-- ══ 网格策略监控面板 ══ -->
-    <section class="card grid-monitor">
+    <section class="card grid-monitor" v-if="section === 'overview'">
       <div class="card-header">
         <h2>⚡ 顺势网格策略监控</h2>
         <div style="display:flex;gap:8px;align-items:center">
@@ -177,7 +179,7 @@
     </section>
 
     <!-- 账户信息 -->
-    <section class="card">
+    <section class="card" v-if="section === 'overview'">
       <div class="card-header">
         <h2>Exness MT5 账户</h2>
         <button class="refresh-btn" @click="exness.refreshAll">刷新</button>
@@ -207,6 +209,7 @@
       </div>
     </section>
 
+    <div v-show="section === 'market'">
     <!-- 信号 + 品种选择 -->
     <section class="card">
       <div class="card-header">
@@ -289,9 +292,10 @@
         <div ref="dcChartEl" class="indicator-container" />
       </div>
     </section>
+    </div>
 
     <!-- 下单面板 -->
-    <section class="card trade-panel">
+    <section class="card trade-panel" v-if="section === 'trade'">
       <h2>手动下单</h2>
       <div class="trade-form">
         <label>品种<input v-model="exness.tradeSymbol" type="text" /></label>
@@ -313,7 +317,7 @@
     </section>
 
     <!-- 持仓列表 -->
-    <section class="card">
+    <section class="card" v-if="section === 'trade'">
       <h2>当前持仓</h2>
       <p v-if="exness.positionsError" class="error-tip">{{ exness.positionsError }}</p>
       <div class="positions-scroll-box">
@@ -341,8 +345,44 @@
       </div>
     </section>
 
+    <!-- 成交记录（策略实际买卖） -->
+    <section class="card" v-if="section === 'trade'">
+      <div class="card-header">
+        <h2>成交记录</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="updated-at">开平仓后自动刷新</span>
+          <button class="refresh-btn" @click="reloadTradeMarks">刷新</button>
+        </div>
+      </div>
+      <p v-if="exness.tradeMarksError" class="error-tip">{{ exness.tradeMarksError }}</p>
+      <div class="trades-scroll-box">
+        <table>
+          <thead>
+            <tr><th>开仓</th><th>平仓</th><th>策略</th><th>方向</th><th>手数</th><th>开仓价</th><th>平仓价</th><th>净盈亏</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="t in recentTrades" :key="t.position_id || `${t.open_time}-${t.close_time}`">
+              <td class="mono">{{ fmtHM(t.open_time) }}</td>
+              <td class="mono">{{ t.closed ? fmtHM(t.close_time) : '持仓中' }}</td>
+              <td><span class="tag-strategy">{{ t.strategy || '手动' }}</span></td>
+              <td :class="String(t.side).toUpperCase() === 'BUY' ? 'up' : 'down'">{{ t.side }}</td>
+              <td class="mono">{{ t.volume }}</td>
+              <td class="mono">{{ fmtNum(t.open_price) }}</td>
+              <td class="mono">{{ t.closed ? fmtNum(t.close_price) : fmtNum(t.current_price) }}</td>
+              <td class="mono" :class="Number(t.net) >= 0 ? 'up' : 'down'">
+                {{ t.closed ? fmtPnl(t.net) : '—' }}
+              </td>
+            </tr>
+            <tr v-if="!recentTrades.length">
+              <td colspan="8" style="text-align:center;color:#94a3b8">暂无成交记录</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- 右侧悬浮持仓框：未滚动到底部时显示 -->
-    <aside v-if="showFloatingPositions && exness.positions.length" class="positions-float">
+    <aside v-if="section === 'trade' && showFloatingPositions && exness.positions.length" class="positions-float">
       <div class="float-title">当前持仓（{{ exness.positions.length }}）</div>
       <div class="float-list">
         <div v-for="p in exness.positions.slice(0, 8)" :key="`float-${p.ticket}`" class="float-item">
@@ -366,11 +406,16 @@ import {
   createChart,
   createSeriesMarkers,
 } from 'lightweight-charts'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
+
+const props = defineProps({
+  // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
+  section: { type: String, default: 'overview' },
+})
 
 const exness = useExnessStore()
 const chartEl = ref(null)
@@ -430,6 +475,18 @@ const dcSignals = computed(() => {
     sells: tail(sells),
   }
 })
+
+// 成交记录表：按开仓时间倒序，只展示最近 30 笔
+const recentTrades = computed(() => {
+  const arr = [...(exness.tradeMarks || [])]
+  arr.sort((a, b) => String(b.open_time || '').localeCompare(String(a.open_time || '')))
+  return arr.slice(0, 30)
+})
+
+async function reloadTradeMarks() {
+  await exness.loadTradeMarks(3, true)
+  applyTradeMarkers()
+}
 
 // 各指标当前多空状态（取最后一根 bar），让用户不必去图上找历史标记
 const indicatorState = computed(() => {
@@ -513,6 +570,10 @@ function fmtNum(v) {
   if (v == null || Number.isNaN(Number(v))) return '--'
   return Number(v).toFixed(2)
 }
+// "2026-12-03 08:41:01" → "08:41"
+function fmtHM(s) {
+  return s ? String(s).slice(11, 16) : '--'
+}
 function fmtAmplitude(high, low, open) {
   const h = Number(high)
   const l = Number(low)
@@ -572,7 +633,8 @@ function initChart() {
       timeFormatter: (t) => localFullTime(t),
     },
     width: chartEl.value.clientWidth,
-    height: 320,
+    // 行情页独占一屏，主图跟着窗口高度走，避免小图上挤 200 根 K 线
+    height: Math.max(360, Math.min(620, Math.round(window.innerHeight * 0.47))),
   })
   candleSeries = chart.addSeries(CandlestickSeries, {
     upColor: '#22c55e', downColor: '#f43f5e',
@@ -1035,10 +1097,29 @@ function startTradeMarkPoll(intervalMs = 20000) {
   }, intervalMs)
 }
 
+// 持仓变化（开仓/平仓）时立刻刷新成交记录，不必等 20 秒轮询
+let posSig = ''
+let markRefreshTimer = null
+function onPositionsChanged(list) {
+  const sig = list.map((p) => `${p.ticket}:${p.volume}`).sort().join(',')
+  if (sig === posSig) return
+  posSig = sig
+  if (markRefreshTimer) return
+  markRefreshTimer = setTimeout(async () => {
+    markRefreshTimer = null
+    await exness.loadTradeMarks(3, true)   // 跳过后端缓存，立刻拿到新成交
+    applyTradeMarkers()
+  }, 600)
+}
+
 function stopTradeMarkPoll() {
   if (tradeMarkTimer) {
     clearInterval(tradeMarkTimer)
     tradeMarkTimer = null
+  }
+  if (markRefreshTimer) {
+    clearTimeout(markRefreshTimer)
+    markRefreshTimer = null
   }
 }
 
@@ -1210,6 +1291,7 @@ function startTickWs() {
 
       if (Array.isArray(payload.positions)) {
         exness.positions = payload.positions
+        onPositionsChanged(payload.positions)
 
         // 持仓浮盈/总盈亏实时同步到下方总览卡片（原地更新，避免整块闪烁）
         const floating = payload.positions.reduce((s, p) => s + Number(p?.profit || 0), 0)
@@ -1267,7 +1349,9 @@ function handleScrollForFloatingPositions() {
 
 onMounted(async () => {
   await exness.refreshAll()
-  initChart()
+  // 图表只在「行情」页初始化：其他页面 K 线容器是隐藏的，宽度为 0，
+  // 直接建图会得到 0 宽的画布
+  if (props.section === 'market') initChart()
   await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
   applyTradeMarkers()
   startTradeMarkPoll(20000)
@@ -1278,6 +1362,25 @@ onMounted(async () => {
   handleScrollForFloatingPositions()
   window.addEventListener('scroll', handleScrollForFloatingPositions, { passive: true })
 })
+
+// 切到行情页时才建图；已经建过则重新铺满视图（隐藏时容器宽度为 0，尺寸会失真）
+watch(
+  () => props.section,
+  async (s) => {
+    if (s !== 'market') return
+    await nextTick()
+    if (!chart) {
+      initChart()
+      applyTradeMarkers()
+    } else {
+      chart.applyOptions({ width: chartEl.value?.clientWidth || 0 })
+      rsiChart?.applyOptions({ width: rsiChartEl.value?.clientWidth || 0 })
+      macdChart?.applyOptions({ width: macdChartEl.value?.clientWidth || 0 })
+      dcChart?.applyOptions({ width: dcChartEl.value?.clientWidth || 0 })
+      resetView()
+    }
+  },
+)
 
 onBeforeUnmount(() => {
   if (chart) { chart.remove(); chart = null }
@@ -1407,6 +1510,26 @@ onBeforeUnmount(() => {
   overflow: auto;
   border: 1px solid rgba(148,163,184,0.2);
   border-radius: 10px;
+}
+
+.trades-scroll-box {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid rgba(148,163,184,0.2);
+  border-radius: 10px;
+}
+
+.trades-scroll-box table { margin: 0; }
+.trades-scroll-box .mono { font-variant-numeric: tabular-nums; }
+
+.tag-strategy {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #93c5fd;
+  border: 1px solid rgba(56,189,248,0.3);
+  background: rgba(8,47,73,0.45);
 }
 
 .positions-scroll-box table {

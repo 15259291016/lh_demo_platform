@@ -104,11 +104,12 @@ export const useExnessStore = defineStore('exness', () => {
   const tradeMarks = ref([])
   const tradeMarksError = ref('')
 
-  async function loadTradeMarks(days = 3) {
+  async function loadTradeMarks(days = 3, force = false) {
     tradeMarksError.value = ''
     try {
       const { data } = await api.get('/stats/trades', {
-        params: { days, limit: 500 },
+        // force=true 绕过后端 15s 缓存：刚开/平仓后要立刻看到记录
+        params: { days, limit: 500, ...(force ? { refresh: 1 } : {}) },
       })
       tradeMarks.value = data?.trades || []
     } catch (e) {

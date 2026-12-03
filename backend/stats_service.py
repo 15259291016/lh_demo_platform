@@ -144,7 +144,7 @@ class StrategyStatsService:
 
         return {"trades": trades, "from": date_from, "to": date_to}
 
-    def _load(self, days: int) -> dict:
+    def _load(self, days: int, force: bool = False) -> dict:
         days = max(1, min(int(days), 365))
         date_to = datetime.now().replace(hour=23, minute=59, second=59, microsecond=0)
         date_from = (date_to - timedelta(days=days - 1)).replace(
@@ -155,7 +155,9 @@ class StrategyStatsService:
         now = _time.time()
         with self._lock:
             hit = self._cache.get(key)
-            if hit and now - hit[0] < self._cache_ttl:
+            # force=True 时跳过缓存：刚开/平仓后前端要立刻看到新记录，
+            # 不能等 15 秒 TTL 过期
+            if hit and not force and now - hit[0] < self._cache_ttl:
                 return hit[1]
 
         built = self._build(date_from, date_to)
@@ -243,8 +245,9 @@ class StrategyStatsService:
         strategy: str | None = None,
         side: str | None = None,
         limit: int = 200,
+        force: bool = False,
     ) -> dict:
-        data = self._load(days)
+        data = self._load(days, force=force)
         rows = data["trades"]
 
         if strategy:
