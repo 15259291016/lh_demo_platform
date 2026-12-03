@@ -105,7 +105,7 @@ class FunConfig:
     pos_mult_mid_usage: float = 1.0
     pos_mult_high_usage: float = 0.7
     # 单日止盈/止损不再放在这里：统一由 runtime/daily_risk.json（前端「单日止盈止损」面板）维护
-    max_daily_trades: int = 10
+    # 日交易次数上限已移除：出场只由单日止盈止损 / 单笔止损止盈 / 反向信号控制
     deviation: int = 30
     magic: int = 20260328
     loop_seconds: float = 10.0   # 持仓中/风控停机时的轮询间隔（秒）
@@ -303,7 +303,6 @@ def load_config(setting_path: Path) -> tuple:
         pos_mult_low_usage  = float(raw.get("pos_mult_low_usage", 1.2)),
         pos_mult_mid_usage  = float(raw.get("pos_mult_mid_usage", 1.0)),
         pos_mult_high_usage = float(raw.get("pos_mult_high_usage", 0.7)),
-        max_daily_trades    = int(raw.get("max_daily_trades", 10)),
         deviation           = int(raw.get("deviation", 30)),
         magic               = int(raw.get("magic", 20260328)),
         loop_seconds        = float(raw.get("loop_seconds", 10.0)),
@@ -1697,8 +1696,6 @@ def daily_risk_check(cfg: FunConfig) -> tuple:
     if STAT.cooldown_until is not None and datetime.now() < STAT.cooldown_until:
         return False, f"平仓冷却中，至 {STAT.cooldown_until.strftime('%H:%M:%S')}"
 
-    if STAT.today_trades >= cfg.max_daily_trades:
-        return False, f"日交易次数上限 {cfg.max_daily_trades} 已达到"
     return True, ""
 
 
