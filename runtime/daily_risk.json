@@ -17,6 +17,14 @@
       "mode": "usd",
       "target": 80.0,
       "stop": 60.0
+    },
+    "gold_donchian": {
+      "label": "唐奇安严格突破",
+      "section": "EXNESS_DONCHIAN",
+      "enabled": false,
+      "mode": "usd",
+      "target": 0.0,
+      "stop": 0.0
     }
   }
 }

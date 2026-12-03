@@ -12,7 +12,7 @@
         <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
         <tbody>
           <tr v-for="(s, name) in exness.strategies" :key="name">
-            <td>{{ name }}</td>
+            <td>{{ strategyLabel(name) }}<span class="name-sub">{{ name }}</span></td>
             <td :class="s.running ? 'up' : 'down'">{{ s.running ? '运行中' : '已停止' }}</td>
             <td>{{ s.pid || '-' }}</td>
             <td style="display:flex;gap:8px">
@@ -57,6 +57,9 @@
 
     <!-- ══ 手数设置（自动 / 自定义） ══ -->
     <LotModePanel v-if="section === 'risk'" />
+
+    <!-- ══ 严格唐奇安策略配置 ══ -->
+    <DonchianPanel v-if="section === 'strategy'" />
 
     <!-- ══ 策略盈亏统计 ══ -->
     <StrategyStats v-if="section === 'strategy'" />
@@ -399,6 +402,7 @@
             <option value="">全部策略</option>
             <option value="gold_trade">黄金快攻</option>
             <option value="gold_box_hedge">箱体对冲</option>
+            <option value="gold_donchian">唐奇安严格突破</option>
             <option value="手动">手动</option>
           </select>
           <span class="updated-at">开平仓后自动刷新</span>
@@ -469,7 +473,9 @@ import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
 import LotModePanel from './LotModePanel.vue'
+import DonchianPanel from './DonchianPanel.vue'
 import OverviewSummary from './OverviewSummary.vue'
+import { strategyLabel } from '../utils/strategyLabels'
 
 const props = defineProps({
   // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
@@ -1778,6 +1784,7 @@ onBeforeUnmount(() => {
 .legend-chip.off { opacity: 0.32; text-decoration: line-through; }
 .legend-chip.clickable { cursor: pointer; }
 .legend-chip.clickable:hover { filter: brightness(1.25); }
+.name-sub { display: block; font-size: 11px; color: #64748b; margin-top: 2px; }
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {

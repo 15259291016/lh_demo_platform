@@ -27,6 +27,15 @@
     "dry_run": true
   },
 
+  "EXNESS_DONCHIAN": {
+    "symbol": "XAUUSDm",
+    "timeframe": "M5",
+    "magic": 20260410,
+    "deviation": 30,
+    "loop_seconds": 1.0,
+    "dry_run": true
+  },
+
   "EXNESS_CAUSAL": {
     "symbol": "XAUUSDm",
     "timeframe": "M15",

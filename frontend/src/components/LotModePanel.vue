@@ -76,8 +76,11 @@
             <template v-if="s.name === 'gold_trade'">
               {{ lot.draft[s.name]?.mode === 'auto' ? `按风险 ${lot.view.risk_pct}% 自动换算` : '每笔固定，忽略风险比例与复利' }}
             </template>
-            <template v-else>
+            <template v-else-if="s.name === 'gold_box_hedge'">
               该策略只支持固定手数（双臂各按此手数建仓）
+            </template>
+            <template v-else>
+              该策略只支持固定手数，每笔按此手数建仓
             </template>
           </td>
         </tr>

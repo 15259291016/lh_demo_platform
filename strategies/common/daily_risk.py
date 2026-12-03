@@ -49,6 +49,15 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 80.0,
         "stop": 60.0,
     },
+    # 严格唐奇安策略默认不加账户级止盈止损，避免任何非唐奇安的提前出场。
+    "gold_donchian": {
+        "label": "唐奇安严格突破",
+        "section": "EXNESS_DONCHIAN",
+        "enabled": False,
+        "mode": "usd",
+        "target": 0.0,
+        "stop": 0.0,
+    },
 }
 
 VALID_MODES = ("usd", "principal_pct")

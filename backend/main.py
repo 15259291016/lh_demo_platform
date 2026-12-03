@@ -22,6 +22,7 @@ from stats_service import StrategyStatsService
 import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
 import trade_sl_tp  # 单笔止损止盈共享模块
 import lot_size  # 手数模式（自动 / 自定义）共享模块
+import donchian_config  # 严格唐奇安策略独立配置
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,6 +67,10 @@ class StrategyProcessManager:
             },
             "gold_box_hedge": {
                 "script": self.root_dir / "strategies" / "gold_trade" / "gold_box_hedge.py",
+                "cwd": self.root_dir / "strategies" / "gold_trade",
+            },
+            "gold_donchian": {
+                "script": self.root_dir / "strategies" / "gold_trade" / "gold_donchian.py",
                 "cwd": self.root_dir / "strategies" / "gold_trade",
             },
         }
@@ -227,6 +232,10 @@ class StrategyProcessManager:
     def _discover_pids(self) -> dict[str, int]:
         """扫描 python 进程命令行，找出正在跑的策略脚本（pid 文件丢失时认领用）。"""
         out: dict[str, int] = {}
+        script_names = [
+            (name, Path(d["script"]).name.lower())
+            for name, d in self._defs.items()
+        ]
         try:
             import psutil
 
@@ -239,10 +248,10 @@ class StrategyProcessManager:
                     low = cl.lower()
                     if " -c " in low or ' -c "' in low:
                         continue
-                    if low.rstrip().endswith("gold_box_hedge.py") or "gold_box_hedge.py --setting" in low:
-                        out["gold_box_hedge"] = int(info["pid"])
-                    elif low.rstrip().endswith("gold_trade.py") or "gold_trade.py --setting" in low:
-                        out["gold_trade"] = int(info["pid"])
+                    for name, fname in script_names:
+                        if fname in low:
+                            out[name] = int(info["pid"])
+                            break
                 except Exception:
                     continue
             return out
@@ -281,10 +290,10 @@ class StrategyProcessManager:
             pid = item.get("ProcessId")
             if not low or not pid or " -c " in low or ' -c "' in low:
                 continue
-            if low.rstrip().endswith("gold_box_hedge.py") or "gold_box_hedge.py --setting" in low:
-                out["gold_box_hedge"] = int(pid)
-            elif low.rstrip().endswith("gold_trade.py") or "gold_trade.py --setting" in low:
-                out["gold_trade"] = int(pid)
+            for name, fname in script_names:
+                if fname in low:
+                    out[name] = int(pid)
+                    break
         return out
 
     @staticmethod
@@ -1020,6 +1029,42 @@ def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500
         _raise(e, 502, "策略日志读取失败")
 
 
+@app.get("/api/exness/donchian/config")
+def donchian_get() -> dict:
+    """读取严格唐奇安策略的独立配置（默认模拟，不发送真实订单）。"""
+    try:
+        cfg = donchian_config.load_config()
+        status = strategy_mgr.list_status().get("gold_donchian", {})
+        return {"ok": True, "config": cfg, "running": bool(status.get("running"))}
+    except Exception as e:
+        _raise(e, 502, "读取唐奇安策略配置失败")
+
+
+@app.post("/api/exness/donchian/config")
+def donchian_save(payload: dict = Body(...)) -> dict:
+    """保存配置；真实下单需停止策略并显式二次确认。"""
+    current = donchian_config.load_config(force=True)
+    if "dry_run" in payload:
+        requested = bool(payload["dry_run"])
+        running = bool(strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
+        if running and requested != bool(current["dry_run"]):
+            raise HTTPException(
+                status_code=422,
+                detail="请先停止唐奇安策略，再切换模拟/真实下单，避免运行中热切换造成意外成交",
+            )
+        if not requested and bool(current["dry_run"]) and not (
+            payload.get("allow_live") is True
+            and str(payload.get("live_confirmation") or "").strip().upper() == "LIVE"
+        ):
+            raise HTTPException(status_code=422, detail="启用真实下单需要明确二次确认")
+    try:
+        cfg = donchian_config.save_config(payload)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    running = bool(strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
+    return {"ok": True, "config": cfg, "running": running}
+
+
 @app.get("/api/exness/stats/summary")
 def exness_stats_summary(days: int = Query(default=30, ge=1, le=365)) -> dict:
     """按策略 / 日期聚合的历史盈亏统计。"""
@@ -1394,7 +1439,7 @@ def on_startup() -> None:
 @app.on_event("shutdown")
 def on_shutdown() -> None:
     # 尽量优雅停止子策略
-    for n in ["gold_trade", "gold_box_hedge"]:
+    for n in list(strategy_mgr._defs):
         try:
             strategy_mgr.stop(n)
         except Exception:

@@ -35,6 +35,12 @@ STRATEGY_SPEC: dict[str, dict] = {
         "fixed_lot": 0.01,
         "supports_auto": False,
     },
+    "gold_donchian": {
+        "label": "唐奇安严格突破",
+        "mode": "fixed",
+        "fixed_lot": 0.01,
+        "supports_auto": False,
+    },
 }
 
 _CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}

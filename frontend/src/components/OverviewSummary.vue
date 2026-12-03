@@ -72,6 +72,7 @@
 import axios from 'axios'
 import { computed, onMounted, ref } from 'vue'
 import { useExnessStore } from '../stores/exness'
+import { strategyLabel } from '../utils/strategyLabels'
 
 const api = axios.create({ baseURL: '/api/exness' })
 const exness = useExnessStore()
@@ -104,7 +105,7 @@ const strategyRows = computed(() => {
     const stale = s.running && s.stale
     return {
       name,
-      label: name === 'gold_trade' ? '黄金快攻' : name === 'gold_box_hedge' ? '箱体对冲' : name,
+      label: strategyLabel(name),
       badge: !s.running ? '已停止' : stale ? '无响应' : '运行中',
       badgeClass: !s.running ? 'badge-stop' : stale ? 'badge-warn' : 'badge-ok',
       lastSignal: (s.last_signal_at || '').slice(11, 19),

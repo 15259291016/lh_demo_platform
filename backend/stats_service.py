@@ -21,6 +21,7 @@ from typing import Any
 SECTION_TO_STRATEGY = {
     "EXNESS_FUN": "gold_trade",
     "EXNESS_HEDGE_BOX": "gold_box_hedge",
+    "EXNESS_DONCHIAN": "gold_donchian",
     "EXNESS_CAUSAL": "causal_law",
     "EXNESS_GRID": "grid",
 }

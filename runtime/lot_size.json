@@ -9,6 +9,10 @@
     "gold_box_hedge": {
       "mode": "fixed",
       "fixed_lot": 0.01
+    },
+    "gold_donchian": {
+      "mode": "fixed",
+      "fixed_lot": 0.01
     }
   }
 }

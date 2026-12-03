@@ -193,6 +193,7 @@ const rangeOptions = ref([7, 30, 90])
 const LABELS = {
   gold_trade: '黄金快攻',
   gold_box_hedge: '箱体对冲',
+  gold_donchian: '唐奇安严格突破',
   causal_law: '因果律',
   grid: '顺势网格',
   manual: '手动下单',

@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""gold_donchian.py — 严格执行唐奇安通道的独立黄金策略。
+
+唯一信号来源
+------------
+1. 只使用已收盘 K 线：MT5 rates 的倒数第二根；倒数第一根是未收盘K线，不参与判定。
+2. 上轨 = 信号K线之前 N 根已收盘K线的最高价最大值；下轨同理取最低价最小值。
+3. 信号K线收盘价 > 上轨 → 做多；收盘价 < 下轨 → 做空；其余不动。
+4. 同向突破不重复开仓；反向突破先平仓，再按同一信号反手。
+5. 没有 EMA / RSI / MACD / ATR / 成交量 / 箱体 / 时段 / 冷却 / 固定止盈止损等过滤或出场。
+   唯一例外是用户在「单日止盈止损」里主动启用的账户级风控；默认关闭。
+
+安全约定
+--------
+* 默认 dry_run=True，只维护虚拟持仓并打印信号，绝不发送真实订单。
+* 切真实下单必须在前端二次确认，且策略处于停止状态；后端会拒绝运行中切换。
+* 策略启动或参数变更后，跳过当前已收盘K线，不追溯历史信号，避免启动瞬间补单。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Optional
+
+import MetaTrader5 as mt5
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+import daily_risk  # noqa: E402
+import donchian_config  # noqa: E402
+import lot_size  # noqa: E402
+
+STRATEGY_NAME = "gold_donchian"
+STATE_PATH = Path(__file__).resolve().parents[2] / "runtime" / "donchian_state.json"
+
+TIMEFRAME_MAP = {
+    "M1": mt5.TIMEFRAME_M1,
+    "M5": mt5.TIMEFRAME_M5,
+    "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30,
+    "H1": mt5.TIMEFRAME_H1,
+    "H4": mt5.TIMEFRAME_H4,
+    "D1": mt5.TIMEFRAME_D1,
+}
+
+
+def log(msg: str) -> None:
+    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 纯计算部分：可脱离 MT5 单测，保证严格口径
+# ══════════════════════════════════════════════════════════════════════
+def donchian_signal(rates: Any, period: int) -> Optional[dict]:
+    """从 MT5 rates 计算唐奇安信号。
+
+    rates[-1] = 当前未收盘K线，rates[-2] = 最新已收盘K线。
+    通道只取信号K线之前的 period 根，避免把突破当根的高/低计入通道。
+    """
+    if rates is None or len(rates) < period + 3:
+        return None
+    highs = np.asarray(rates["high"], dtype=float)
+    lows = np.asarray(rates["low"], dtype=float)
+    closes = np.asarray(rates["close"], dtype=float)
+    if len(closes) < period + 3:
+        return None
+
+    window = slice(-(period + 2), -2)
+    upper = float(np.max(highs[window]))
+    lower = float(np.min(lows[window]))
+    close = float(closes[-2])
+    if not np.isfinite(upper) or not np.isfinite(lower) or not np.isfinite(close):
+        return None
+
+    sig = 1 if close > upper else (-1 if close < lower else 0)
+    return {
+        "bar_time": int(rates[-2]["time"]),
+        "close": close,
+        "upper": upper,
+        "lower": lower,
+        "signal": sig,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 配置、状态与 MT5
+# ══════════════════════════════════════════════════════════════════════
+def load_credentials(setting_path: Path) -> tuple[int, str, str, str, int]:
+    with setting_path.open("r", encoding="utf-8") as f:
+        data = json.load(f)
+    ex = data.get("EXNESS", {})
+    section = data.get("EXNESS_DONCHIAN", {})
+    cfg = donchian_config.load_config(force=True)
+    return (
+        int(ex.get("login", 0)),
+        str(ex.get("password", "")),
+        str(ex.get("server", "")),
+        str(ex.get("path", "")),
+        int(section.get("magic", cfg["magic"])),
+    )
+
+
+def connect_mt5(login: int, password: str, server: str, path: str) -> None:
+    if not mt5.initialize(path=path):
+        raise RuntimeError(f"MT5 初始化失败: {mt5.last_error()}")
+    if not mt5.login(login, password=password, server=server):
+        err = mt5.last_error()
+        mt5.shutdown()
+        raise RuntimeError(f"MT5 登录失败: {err}")
+    info = mt5.account_info()
+    log(f"[MT5] 已连接 账户={info.login} 净值={info.equity:.2f}")
+
+
+def get_rates(symbol: str, timeframe: str, bars: int) -> Any:
+    tf = TIMEFRAME_MAP.get(str(timeframe).upper())
+    if tf is None:
+        return None
+    return mt5.copy_rates_from_pos(symbol, tf, 0, bars)
+
+
+def load_virtual_state() -> dict:
+    try:
+        if STATE_PATH.exists():
+            data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {"position": None}
+
+
+def save_virtual_state(state: dict) -> None:
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        log(f"[状态] 写入虚拟持仓失败: {exc}")
+
+
+def get_positions(cfg: dict, magic: int) -> list:
+    rows = mt5.positions_get(symbol=cfg["symbol"])
+    if rows is None:
+        return []
+    return [p for p in rows if int(p.magic) == int(magic)]
+
+
+def current_side(cfg: dict, magic: int, virtual_state: dict) -> int:
+    if cfg["dry_run"]:
+        pos = virtual_state.get("position")
+        return int(pos.get("side", 0)) if isinstance(pos, dict) else 0
+    positions = get_positions(cfg, magic)
+    if not positions:
+        return 0
+    # 多仓位是异常状态，按最早一笔的方向接管，其余由 enforce_one_position 清掉
+    p = sorted(positions, key=lambda x: int(x.time))[0]
+    return 1 if int(p.type) == mt5.POSITION_TYPE_BUY else -1
+
+
+def normalize_volume(symbol: str, volume: float) -> Optional[float]:
+    info = mt5.symbol_info(symbol)
+    if info is None:
+        return None
+    step = float(getattr(info, "volume_step", 0) or 0.01)
+    vmin = float(getattr(info, "volume_min", 0) or 0.01)
+    vmax = float(getattr(info, "volume_max", 0) or 100.0)
+    if step <= 0:
+        step = 0.01
+    out = round(max(vmin, min(float(volume), vmax)) / step) * step
+    return round(out, 8)
+
+
+def resolve_volume(cfg: dict) -> Optional[float]:
+    entry = lot_size.get_entry(STRATEGY_NAME)
+    fallback = float(entry.get("fixed_lot") or 0.01)
+    if entry.get("mode") == "fixed":
+        return normalize_volume(cfg["symbol"], fallback)
+    # 新策略只支持固定手数；异常配置也不回落为 auto
+    return normalize_volume(cfg["symbol"], fallback)
+
+
+def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason: str) -> bool:
+    volume = resolve_volume(cfg)
+    if not volume:
+        log(f"[下单失败] 手数无效 symbol={cfg['symbol']}")
+        return False
+    tick = mt5.symbol_info_tick(cfg["symbol"])
+    if tick is None:
+        log("[下单失败] 无法读取最新报价")
+        return False
+    price = float(tick.ask if side == 1 else tick.bid)
+
+    if cfg["dry_run"]:
+        virtual_state["position"] = {
+            "side": side,
+            "price": price,
+            "volume": volume,
+            "opened_at": datetime.now().isoformat(timespec="seconds"),
+            "reason": reason,
+        }
+        save_virtual_state(virtual_state)
+        log(f"[DRY开仓] {'BUY' if side == 1 else 'SELL'} {volume}手 @ {price:.2f} ({reason})")
+        return True
+
+    req = {
+        "action": mt5.TRADE_ACTION_DEAL,
+        "symbol": cfg["symbol"],
+        "volume": volume,
+        "type": mt5.ORDER_TYPE_BUY if side == 1 else mt5.ORDER_TYPE_SELL,
+        "price": price,
+        "deviation": int(cfg["deviation"]),
+        "magic": int(magic),
+        "comment": reason[:27],
+        "type_time": mt5.ORDER_TIME_GTC,
+        "type_filling": mt5.ORDER_FILLING_IOC,
+        # 严格唐奇安：不挂 SL/TP，不由固定金额或追踪止损提前出场
+    }
+    r = mt5.order_send(req)
+    if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+        log(f"[下单失败] ret={r.retcode if r else 'None'} comment={getattr(r, 'comment', '') if r else ''}")
+        return False
+    log(f"[下单成功] {'BUY' if side == 1 else 'SELL'} ticket={int(r.order)} {volume}手 @ {price:.2f} ({reason})")
+    return True
+
+
+def close_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason: str) -> bool:
+    if cfg["dry_run"]:
+        pos = virtual_state.get("position") or {}
+        log(f"[DRY平仓] {'BUY' if side == 1 else 'SELL'} @ 开仓价 {float(pos.get('price', 0)):.2f} ({reason})")
+        virtual_state["position"] = None
+        save_virtual_state(virtual_state)
+        return True
+
+    positions = [p for p in get_positions(cfg, magic)
+                 if (1 if int(p.type) == mt5.POSITION_TYPE_BUY else -1) == side]
+    if not positions:
+        return True
+    ok = True
+    for pos in positions:
+        tick = mt5.symbol_info_tick(cfg["symbol"])
+        if tick is None:
+            ok = False
+            continue
+        price = float(tick.bid if side == 1 else tick.ask)
+        req = {
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": cfg["symbol"],
+            "volume": float(pos.volume),
+            "type": mt5.ORDER_TYPE_SELL if side == 1 else mt5.ORDER_TYPE_BUY,
+            "position": int(pos.ticket),
+            "price": price,
+            "deviation": int(cfg["deviation"]),
+            "magic": int(magic),
+            "comment": reason[:27],
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": mt5.ORDER_FILLING_IOC,
+        }
+        r = mt5.order_send(req)
+        if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+            log(f"[平仓失败] ticket={pos.ticket} ret={r.retcode if r else 'None'}")
+            ok = False
+        else:
+            log(f"[平仓成功] ticket={pos.ticket} ({reason})")
+    return ok
+
+
+def enforce_one_position(cfg: dict, magic: int, side: int) -> bool:
+    """只保留一笔仓位；这不是信号过滤，是异常仓位清理。"""
+    if cfg["dry_run"]:
+        return True
+    positions = get_positions(cfg, magic)
+    if len(positions) <= 1:
+        return True
+    keep = sorted(positions, key=lambda x: int(x.time))[0]
+    ok = True
+    for pos in positions:
+        if int(pos.ticket) == int(keep.ticket):
+            continue
+        pos_side = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+        tick = mt5.symbol_info_tick(cfg["symbol"])
+        if tick is None:
+            ok = False
+            continue
+        price = float(tick.bid if pos_side == 1 else tick.ask)
+        req = {
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": cfg["symbol"],
+            "volume": float(pos.volume),
+            "type": mt5.ORDER_TYPE_SELL if pos_side == 1 else mt5.ORDER_TYPE_BUY,
+            "position": int(pos.ticket),
+            "price": price,
+            "deviation": int(cfg["deviation"]),
+            "magic": int(magic),
+            "comment": "DONCHIAN-DUP-CLOSE",
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": mt5.ORDER_FILLING_IOC,
+        }
+        r = mt5.order_send(req)
+        if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+            ok = False
+    log(f"[异常清理] 发现 {len(positions)} 笔同策略持仓，保留 ticket={keep.ticket}")
+    return ok
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 可选账户级风控：默认关闭，不改变唐奇安信号口径
+# ══════════════════════════════════════════════════════════════════════
+def _today_realized(magic: int) -> float:
+    now = datetime.now()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    deals = mt5.history_deals_get(start, now + timedelta(minutes=5)) or []
+    rows = [
+        {
+            "entry": int(d.entry),
+            "magic": int(d.magic),
+            "time": int(d.time),
+            "net": float(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)),
+        }
+        for d in deals
+        if d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL)
+    ]
+    total, _ = daily_risk.realized_today(rows, int(magic))
+    return total
+
+
+def daily_guard(cfg: dict, magic: int, virtual_state: dict) -> bool:
+    """返回 True 表示当日锁定，应停止开仓。"""
+    lock = daily_risk.get_lock(STRATEGY_NAME)
+    if lock:
+        return True
+    realized = _today_realized(magic)
+    floating = sum(float(p.profit) for p in get_positions(cfg, magic)) if not cfg["dry_run"] else 0.0
+    principal = 0.0
+    try:
+        acc = mt5.account_info()
+        if acc is not None:
+            principal = float(acc.balance or 0.0)
+    except Exception:
+        principal = 0.0
+    res = daily_risk.evaluate(STRATEGY_NAME, realized=realized, floating=floating, principal=principal)
+    if res["status"] not in ("target", "stop"):
+        return False
+    label = "单日止盈" if res["status"] == "target" else "单日止损"
+    log(f"★ 信号 [{label}] {res['reason']}；强平并停止当日开仓")
+    side = current_side(cfg, magic, virtual_state)
+    if side:
+        close_position(cfg, magic, side, virtual_state, label)
+    daily_risk.mark_triggered(STRATEGY_NAME, res["status"], res["reason"], res["realized"], res["floating"])
+    return True
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 主循环
+# ══════════════════════════════════════════════════════════════════════
+def run(magic: int) -> None:
+    cfg = donchian_config.load_config(force=True)
+    virtual_state = load_virtual_state()
+    last_bar_key = ""
+    last_cfg_sig = None
+    last_heartbeat = 0.0
+    last_error_log = 0.0
+
+    log("#" * 64)
+    log(f"  唐奇安严格突破策略已启动  品种={cfg['symbol']} 周期={cfg['timeframe']} N={cfg['donchian_period']} DRY={cfg['dry_run']}")
+    log("  规则：已收盘K线突破前N根通道 → 同向持有 / 反向平仓并反手；无任何其他指标过滤")
+    log("  安全：默认模拟，不追溯启动前的历史信号；真实下单需停止策略后二次确认")
+    log("#" * 64)
+
+    while True:
+        cfg = donchian_config.load_config()
+        cfg_sig = (cfg["symbol"], cfg["timeframe"], int(cfg["donchian_period"]), bool(cfg["dry_run"]))
+        if cfg_sig != last_cfg_sig:
+            if last_cfg_sig is not None:
+                log(f"[配置热生效] {cfg['symbol']} {cfg['timeframe']} N={cfg['donchian_period']} DRY={cfg['dry_run']}；跳过当前K线")
+            last_cfg_sig = cfg_sig
+            last_bar_key = ""  # 启动/改参数后的第一根只观察，不补历史单
+
+        period = int(cfg["donchian_period"])
+        bars = max(period + 50, 80)
+        rates = get_rates(cfg["symbol"], cfg["timeframe"], bars)
+        if rates is None or len(rates) < period + 3:
+            now = time.time()
+            if now - last_error_log >= 60:
+                log(f"[等待] K线不足或读取失败 bars={0 if rates is None else len(rates)} 需要≥{period + 3}")
+                last_error_log = now
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+
+        info = donchian_signal(rates, period)
+        if info is None:
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+
+        bar_key = f"{cfg['symbol']}|{cfg['timeframe']}|{info['bar_time']}"
+        if not last_bar_key:
+            last_bar_key = bar_key
+            log(f"[启动] 当前已收盘K线 {info['bar_time']} 只作基准，等待下一根收盘再执行")
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+        if bar_key == last_bar_key:
+            now = time.time()
+            if now - last_heartbeat >= 60:
+                side_now = current_side(cfg, magic, virtual_state)
+                log(f"[心跳] 等待新收盘K线 上轨={info['upper']:.2f} 下轨={info['lower']:.2f} 持仓={'多' if side_now == 1 else '空' if side_now == -1 else '无'}")
+                last_heartbeat = now
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+
+        last_bar_key = bar_key
+        direction = int(info["signal"])
+        side_text = "多" if direction == 1 else "空" if direction == -1 else "无"
+        log(
+            f"★ 信号 新收盘K线 {info['bar_time']} 收盘={info['close']:.2f} "
+            f"上轨={info['upper']:.2f} 下轨={info['lower']:.2f} 方向={side_text}"
+        )
+
+        if daily_guard(cfg, magic, virtual_state):
+            log("[风控] 当日已锁定，按账户级风控停止开仓（唐奇安信号仍正常记录）")
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+
+        side = current_side(cfg, magic, virtual_state)
+        if not enforce_one_position(cfg, magic, side):
+            log("[异常清理] 多余仓位未全部平掉，本根K线不执行新信号")
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
+
+        if direction == 0:
+            log("[执行] 收盘未突破，保持原仓位；不设置固定止盈止损或中轨离场")
+        elif side == direction:
+            log(f"[执行] 已持有{'多' if side == 1 else '空'}仓，同向信号不重复开仓")
+        elif side != 0 and side != direction:
+            if close_position(cfg, magic, side, virtual_state, "DONCHIAN-REVERSE"):
+                open_position(cfg, magic, direction, virtual_state, "DONCHIAN-BREAKOUT")
+            else:
+                log("[执行] 反向平仓失败，本根K线不反手")
+        else:
+            open_position(cfg, magic, direction, virtual_state, "DONCHIAN-BREAKOUT")
+
+        time.sleep(max(0.2, float(cfg["loop_seconds"])))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--setting", default="setting.json")
+    args = parser.parse_args()
+    setting_path = Path(args.setting)
+    if not setting_path.exists():
+        setting_path = Path(__file__).resolve().parents[2] / "setting.json"
+    login, password, server, path, magic = load_credentials(setting_path)
+    try:
+        connect_mt5(login, password, server, path)
+        run(magic)
+    except KeyboardInterrupt:
+        log("[stop] user interrupted")
+    finally:
+        mt5.shutdown()
+        log("[MT5] shutdown")
+
+
+if __name__ == "__main__":
+    main()
