@@ -25,7 +25,7 @@
       </p>
       <p class="risk-note">
         手数在「风控 → 手数设置」里按本策略单独配置；当前默认 0.01 手。
-        单日止盈止损默认关闭，启用后才会成为唐奇安以外的账户级强平条件。
+        单日止盈止损在「风控」页按本策略单独配置（下方实时显示启用状态）。
       </p>
     </div>
 
@@ -77,14 +77,19 @@
     <div v-if="view" class="meta-row">
       <span>Magic <b>{{ view.config.magic }}</b></span>
       <span>配置更新 {{ view.config.updated_at || '尚未保存' }}</span>
-      <span>账户级风控：默认关闭</span>
+      <span>
+        单日风控：
+        <b v-if="risk.enabled" class="risk-on">已启用 · 止盈 {{ risk.target }} USD / 止损 {{ risk.stop }} USD</b>
+        <b v-else class="risk-off">关闭</b>
+      </span>
+      <span class="auto-sync-tip">每 15 秒自动同步</span>
     </div>
   </section>
 </template>
 
 <script setup>
 import axios from 'axios'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import { failText, showToast } from '../utils/toast'
 
@@ -97,6 +102,8 @@ const loading = ref(false)
 const timeframes = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1']
 const keys = ['symbol', 'timeframe', 'donchian_period', 'loop_seconds', 'deviation', 'dry_run']
 const draft = ref({})
+const risk = reactive({ enabled: false, target: '', stop: '' })
+let pollTimer = null
 
 const running = computed(() => Boolean(exness.strategies?.gold_donchian?.running))
 const dirty = computed(() => {
@@ -196,7 +203,34 @@ async function save() {
   }
 }
 
-onMounted(() => load())
+async function loadRisk() {
+  try {
+    const { data } = await api.get('/risk/daily')
+    const item = (data.strategies || []).find((s) => s.name === 'gold_donchian')
+    if (item) {
+      risk.enabled = Boolean(item.enabled)
+      risk.target = item.target_usd ?? item.target ?? 0
+      risk.stop = item.stop_usd ?? item.stop ?? 0
+    }
+  } catch {
+    /* 风控状态读取失败不打断面板，保留上次值 */
+  }
+}
+
+onMounted(() => {
+  load()
+  loadRisk()
+  pollTimer = setInterval(() => {
+    if (!saving.value) {
+      load(true)
+      loadRisk()
+    }
+  }, 15000)
+})
+
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
 </script>
 
 <style scoped>
@@ -239,6 +273,9 @@ onMounted(() => load())
 }
 .save-btn:disabled { opacity: 0.6; cursor: wait; }
 .meta-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 11px; color: #64748b; }
+.meta-row .risk-on { color: #fbbf24; font-weight: 600; }
+.meta-row .risk-off { color: #64748b; font-weight: 600; }
+.auto-sync-tip { color: #475569; }
 @media (max-width: 900px) { .config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .config-grid { grid-template-columns: 1fr; } }
 </style>
