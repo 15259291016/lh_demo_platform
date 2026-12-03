@@ -33,10 +33,15 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
   async function load(silent = false) {
     if (!silent) loading.value = true
     error.value = ''
+    // 请求前先记下当前是否「有未保存改动」。
+    // 刷新回来的数据只能用来更新展示（盈亏、锁定状态等），不能无条件重建草稿：
+    // 否则用户正在输入的数字会被静默抹回旧值，dirty 变 false，
+    // 保存按钮回退成「已保存」并置灰点不动 —— 表现就是「改了但保存不了」。
+    const editing = dirty.value
     try {
       const { data } = await api.get('/risk/daily')
       view.value = data
-      if (!saving.value) syncDraft()
+      if (!saving.value && !editing && !dirty.value) syncDraft()
     } catch (e) {
       error.value = e?.response?.data?.detail ?? e.message
     } finally {

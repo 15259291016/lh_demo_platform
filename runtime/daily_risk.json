@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2026-12-02 14:58:16",
+  "updated_at": "2026-12-03 08:18:02",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
       "section": "EXNESS_FUN",
       "enabled": true,
       "mode": "principal_pct",
-      "target": 10.0,
+      "target": 20.0,
       "stop": 20.0
     },
     "gold_box_hedge": {

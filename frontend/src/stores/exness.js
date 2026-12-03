@@ -68,7 +68,7 @@ export const useExnessStore = defineStore('exness', () => {
     try {
       const { data } = await api.get('/klines', {
         // 拉取更多历史，支持左右拖动查看更早K线
-        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 50 },
+        params: { symbol: klinesSymbol.value, timeframe: klinesTimeframe.value, bars: 200 },
       })
       klines.value = data
     } catch (e) {

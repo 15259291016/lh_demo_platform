@@ -236,16 +236,40 @@
 
     <!-- K 线图 -->
     <section class="card">
-      <h2>K 线图（{{ exness.klinesSymbol }} {{ exness.klinesTimeframe }}）</h2>
+      <h2>K 线图（{{ exness.klinesSymbol }} {{ exness.klinesTimeframe }}）
+        <span class="ui-tag">dc3</span>
+        <button class="reset-view" type="button" @click="resetView">全览</button>
+      </h2>
       <div class="indicator-legend">
         <span class="legend-title">黄金常用指标图例：</span>
         <span class="legend-chip ema">EMA20/EMA50（趋势）</span>
         <span class="legend-chip rsi">RSI14（超买超卖）</span>
         <span class="legend-chip macd">MACD(12,26,9)（动能）</span>
         <span class="legend-chip boll">BOLL(20,2)（波动区间）</span>
+        <span class="legend-chip don">唐奇安(20)（区间通道）<b v-if="donValues" class="don-nums">
+          {{ fmtNum(donValues.up) }} / {{ fmtNum(donValues.mid) }} / {{ fmtNum(donValues.low) }}</b></span>
+        <span class="legend-chip don-signal">▲唐多（上破20根最高） / ▼唐空（下破20根最低）</span>
         <span class="legend-chip trade-buy">▲ B（买入开仓）</span>
         <span class="legend-chip trade-sell">▼ S（卖出开仓）</span>
         <span class="legend-chip trade-close">● 平仓盈亏</span>
+        <span class="legend-chip hint">○ 指标买卖提示</span>
+        <em class="legend-note">ST=超级趋势翻转 · EMA=EMA20/50 交叉 · RSI=RSI 上穿30/下穿70 · 唐奇安多/空=收盘上破20根最高（做多）/下破20根最低（做空）</em>
+      </div>
+      <div class="indicator-state" v-if="indicatorState.length">
+        <span class="state-title">指标当前状态：</span>
+        <span v-for="s in indicatorState" :key="s.tag" class="state-chip" :class="s.side">
+          {{ s.tag }} <b>{{ s.text }}</b>
+        </span>
+      </div>
+      <div class="indicator-state dc-list" v-if="dcSignals.totalBuy || dcSignals.totalSell">
+        <span class="state-title">唐奇安信号：</span>
+        <span class="state-chip sell" v-if="dcSignals.totalSell">
+          ▼唐空 <b>{{ dcSignals.sells.join(' · ') }}</b>
+        </span>
+        <span class="state-chip buy" v-if="dcSignals.totalBuy">
+          ▲唐多 <b>{{ dcSignals.buys.join(' · ') }}</b>
+        </span>
+        <em class="sig-note">近 {{ dcSignals.bars }} 根（{{ dcSignals.from }}–{{ dcSignals.to }}）共 {{ dcSignals.totalSell }} 空 / {{ dcSignals.totalBuy }} 多（只列最近 3 个）</em>
       </div>
       <p v-if="exness.tradeMarksError" class="error-tip">{{ exness.tradeMarksError }}</p>
       <p v-if="exness.klinesError" class="error-tip">{{ exness.klinesError }}</p>
@@ -260,6 +284,10 @@
       <div ref="chartEl" class="kline-container" />
       <div ref="rsiChartEl" class="indicator-container" />
       <div ref="macdChartEl" class="indicator-container" />
+      <div class="pane-wrap">
+        <span class="pane-tag">唐奇安多空（上=多 / 下=空）</span>
+        <div ref="dcChartEl" class="indicator-container" />
+      </div>
     </section>
 
     <!-- 下单面板 -->
@@ -338,7 +366,7 @@ import {
   createChart,
   createSeriesMarkers,
 } from 'lightweight-charts'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
@@ -350,6 +378,7 @@ const gridCollapsed = ref(false)
 const strategyLogsVisible = ref(false)
 const rsiChartEl = ref(null)
 const macdChartEl = ref(null)
+const dcChartEl = ref(null)
 const hoverBar = ref(null)
 const showFloatingPositions = ref(true)
 const timeframes = ['M1', 'M3', 'M5', 'M10', 'M15', 'M30', 'H1', 'H4', 'D1']
@@ -367,6 +396,96 @@ const exnessPopularSymbols = [
 ]
 
 // ── 辅助函数 ────────────────────────────────────────────────────────
+// 唐奇安通道当前值（取最后一根有值的 bar）
+const donValues = computed(() => {
+  const arr = exness.klines || []
+  for (let i = arr.length - 1; i >= 0; i -= 1) {
+    const k = arr[i]
+    if (k.donchian_upper != null) {
+      return { up: k.donchian_upper, mid: k.donchian_mid, low: k.donchian_lower, time: k.time }
+    }
+  }
+  return null
+})
+
+// 唐奇安多空信号清单（不依赖图上找）：最多列最近 3 个方向各自的时间
+const dcSignals = computed(() => {
+  const arr = exness.klines || []
+  const buys = []
+  const sells = []
+  for (const k of arr) {
+    const b = k.hints_buy
+    const s = k.hints_sell
+    if (b && String(b).includes('唐奇安')) buys.push(k.time)
+    if (s && String(s).includes('唐奇安')) sells.push(k.time)
+  }
+  const tail = (list) => list.slice(-3).map(clockOf)
+  return {
+    bars: arr.length,
+    from: arr.length ? clockOf(arr[0].time) : '',
+    to: arr.length ? clockOf(arr[arr.length - 1].time) : '',
+    totalBuy: buys.length,
+    totalSell: sells.length,
+    buys: tail(buys),
+    sells: tail(sells),
+  }
+})
+
+// 各指标当前多空状态（取最后一根 bar），让用户不必去图上找历史标记
+const indicatorState = computed(() => {
+  const arr = exness.klines || []
+  const k = arr[arr.length - 1]
+  if (!k) return []
+  const out = []
+  if (k.supertrend_dir != null) {
+    out.push({
+      tag: 'ST',
+      side: k.supertrend_dir === 1 ? 'buy' : 'sell',
+      text: k.supertrend_dir === 1 ? '多头' : '空头',
+    })
+  }
+  if (k.ema20 != null && k.ema50 != null) {
+    out.push({
+      tag: 'EMA20/50',
+      side: k.ema20 > k.ema50 ? 'buy' : 'sell',
+      text: k.ema20 > k.ema50 ? '多头排列' : '空头排列',
+    })
+  }
+  if (k.rsi14 != null) {
+    const r = Number(k.rsi14)
+    out.push({
+      tag: 'RSI14',
+      side: r >= 70 ? 'sell' : r <= 30 ? 'buy' : 'neutral',
+      text: `${r.toFixed(1)}${r >= 70 ? ' 超买' : r <= 30 ? ' 超卖' : ' 中性'}`,
+    })
+  }
+  if (k.close != null && k.donchian_upper != null && k.donchian_lower != null) {
+    const d = k.donchian_dir == null ? 0 : Number(k.donchian_dir)
+    // 顺带把"上一次反向信号"的时间带上，多空两边都出现过时一眼可见，
+    // 不用在图上一根根找（早盘的空信号容易淹没在均线里）
+    let lastOpp = null
+    if (d !== 0) {
+      const wantSell = d > 0
+      for (let i = exness.klines.length - 1; i >= 0; i--) {
+        const kk = exness.klines[i]
+        const h = wantSell ? kk.hints_sell : kk.hints_buy
+        if (h && String(h).includes('唐奇安')) { lastOpp = kk.time; break }
+      }
+    }
+    const oppTxt = lastOpp ? ` · 上次${d > 0 ? '空' : '多'} ${clockOf(lastOpp)}` : ''
+    out.push({
+      tag: '唐奇安',
+      side: d > 0 ? 'buy' : d < 0 ? 'sell' : 'neutral',
+      text: (d > 0
+        ? `做多 · 平仓线 ${fmtNum(k.donchian_mid)}`
+        : d < 0
+          ? `做空 · 平仓线 ${fmtNum(k.donchian_mid)}`
+          : '空仓（区间内）') + oppTxt,
+    })
+  }
+  return out
+})
+
 function fmtPnl(v) {
   if (v == null) return '--'
   const s = v >= 0 ? '+' : ''
@@ -382,6 +501,13 @@ function trendIcon(t) {
 function fmtTime(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+}
+// 秒级时间戳 → HH:MM
+function clockOf(sec) {
+  if (sec == null) return ''
+  return new Date(Number(sec) * 1000).toLocaleTimeString('zh-CN', {
+    hour12: false, hour: '2-digit', minute: '2-digit',
+  })
 }
 function fmtNum(v) {
   if (v == null || Number.isNaN(Number(v))) return '--'
@@ -405,6 +531,9 @@ let ema50Series = null
 let bollUpSeries = null
 let bollMidSeries = null
 let bollLowSeries = null
+let donUpSeries = null
+let donMidSeries = null
+let donLowSeries = null
 let superTrendSeries = null
 let signalMarkers = []
 let markerPlugin = null        // lightweight-charts v5 的 markers 插件
@@ -420,8 +549,12 @@ let macdSeries = null
 let macdSignalSeries = null
 let macdHistSeries = null
 
+let dcChart = null
+let dcSeries = null
+
 let lastKlineTime = null
 let fullLoaded = false
+let renderedCount = 0
 
 function initChart() {
   if (chart) { chart.remove(); chart = null }
@@ -500,6 +633,33 @@ function initChart() {
     priceLineVisible: false,
   })
 
+  // 唐奇安通道(20)：上/下轨 = 近 20 根的最高/最低，中轨为中值
+  // 用 2px 亮粉，避免深色底上 1px 半透明虚线几乎看不见
+  donUpSeries = chart.addSeries(LineSeries, {
+    color: '#f472b6',
+    lineWidth: 2,
+    lineStyle: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: true,
+    priceLineVisible: false,
+  })
+  donMidSeries = chart.addSeries(LineSeries, {
+    color: 'rgba(244,114,182,0.6)',
+    lineWidth: 1,
+    lineStyle: 1,
+    crosshairMarkerVisible: false,
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
+  donLowSeries = chart.addSeries(LineSeries, {
+    color: '#f472b6',
+    lineWidth: 2,
+    lineStyle: 2,
+    crosshairMarkerVisible: false,
+    lastValueVisible: true,
+    priceLineVisible: false,
+  })
+
   // RSI 子图
   rsiChart = createChart(rsiChartEl.value, {
     layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
@@ -535,6 +695,26 @@ function initChart() {
   macdHistSeries = macdChart.addSeries(HistogramSeries, { priceFormat: { type: 'price', precision: 3, minMove: 0.001 } })
   macdSeries = macdChart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
   macdSignalSeries = macdChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 2, lastValueVisible: false, priceLineVisible: false })
+
+  // 唐奇安多空状态子图：+1 绿柱=多头状态，-1 红柱=空头状态
+  dcChart = createChart(dcChartEl.value, {
+    layout: { background: { type: ColorType.Solid, color: '#0b1220' }, textColor: '#94a3b8' },
+    grid: { vertLines: { color: 'rgba(148,163,184,0.06)' }, horzLines: { color: 'rgba(148,163,184,0.06)' } },
+    rightPriceScale: { borderColor: 'rgba(148,163,184,0.2)' },
+    timeScale: {
+      borderColor: 'rgba(148,163,184,0.2)',
+      timeVisible: true,
+      tickMarkFormatter: (t) => localHHMM(t),
+    },
+    localization: { timeFormatter: (t) => localFullTime(t) },
+    width: dcChartEl.value.clientWidth,
+    height: 90,
+  })
+  dcSeries = dcChart.addSeries(HistogramSeries, {
+    priceFormat: { type: 'price', precision: 0, minMove: 1 },
+    lastValueVisible: false,
+    priceLineVisible: false,
+  })
 
   chart.subscribeCrosshairMove((param) => {
     if (!param || !param.point) {
@@ -576,14 +756,28 @@ function initChart() {
     chart?.applyOptions({ width: chartEl.value.clientWidth })
     rsiChart?.applyOptions({ width: rsiChartEl.value.clientWidth })
     macdChart?.applyOptions({ width: macdChartEl.value.clientWidth })
+    dcChart?.applyOptions({ width: dcChartEl.value.clientWidth })
   })
   ro.observe(chartEl.value)
+}
+
+// 手动把三张图恢复到"显示全部 K 线"，拖远/缩放后可以一键回来
+function resetView() {
+  chart?.timeScale().fitContent()
+  rsiChart?.timeScale().fitContent()
+  macdChart?.timeScale().fitContent()
+  dcChart?.timeScale().fitContent()
 }
 
 function applyData() {
   if (!candleSeries || !exness.klines.length) return
 
   const last = exness.klines[exness.klines.length - 1]
+  // 根数变化（例如把请求从 50 根改成 200 根）必须整表重画 + fitContent，
+  // 否则增量 update 只补最新一根，图还停在旧的 50 根视窗里 —— 会漏掉左侧信号
+  if (renderedCount !== exness.klines.length) {
+    fullLoaded = false
+  }
   if (!fullLoaded || lastKlineTime === null) {
     candleSeries.setData(exness.klines.map(k => ({ time: k.time, open: k.open, high: k.high, low: k.low, close: k.close })))
     volumeSeries.setData(exness.klines.map(k => ({
@@ -596,21 +790,18 @@ function applyData() {
     bollUpSeries?.setData(exness.klines.filter(k => k.boll_upper != null).map(k => ({ time: k.time, value: k.boll_upper })))
     bollMidSeries?.setData(exness.klines.filter(k => k.boll_mid != null).map(k => ({ time: k.time, value: k.boll_mid })))
     bollLowSeries?.setData(exness.klines.filter(k => k.boll_lower != null).map(k => ({ time: k.time, value: k.boll_lower })))
+    donUpSeries?.setData(exness.klines.filter(k => k.donchian_upper != null).map(k => ({ time: k.time, value: k.donchian_upper })))
+    donMidSeries?.setData(exness.klines.filter(k => k.donchian_mid != null).map(k => ({ time: k.time, value: k.donchian_mid })))
+    donLowSeries?.setData(exness.klines.filter(k => k.donchian_lower != null).map(k => ({ time: k.time, value: k.donchian_lower })))
     superTrendSeries?.setData(exness.klines.filter(k => k.supertrend != null).map(k => ({
       time: k.time,
       value: k.supertrend,
       color: k.supertrend_dir === 1 ? '#22c55e' : '#f43f5e',
     })))
 
-    signalMarkers = exness.klines
-      .filter(k => k.supertrend_signal === 'BUY' || k.supertrend_signal === 'SELL')
-      .map(k => ({
-        time: k.time,
-        position: k.supertrend_signal === 'BUY' ? 'belowBar' : 'aboveBar',
-        color: k.supertrend_signal === 'BUY' ? '#22c55e' : '#f43f5e',
-        shape: k.supertrend_signal === 'BUY' ? 'arrowUp' : 'arrowDown',
-        text: k.supertrend_signal,
-      }))
+    // 指标买卖提示改由后端 hints_buy / hints_sell 提供，在 applyTradeMarkers 里
+    // 与成交标记按 bar 合并，避免同一根 K 线上多个标记互相遮挡
+    signalMarkers = []
 
     applyTradeMarkers()
 
@@ -628,10 +819,21 @@ function applyData() {
       color: k.macd_hist >= 0 ? 'rgba(34,197,94,0.55)' : 'rgba(244,63,94,0.55)',
     })))
 
+    // 0 值的 bar 也要保留，否则子图时间轴会从第一个有效信号才开始，和主图错位
+    dcSeries?.setData(exness.klines
+      .filter(k => k.donchian_dir != null)
+      .map(k => ({
+        time: k.time,
+        value: Number(k.donchian_dir),
+        color: Number(k.donchian_dir) >= 0 ? 'rgba(34,197,94,0.75)' : 'rgba(244,63,94,0.75)',
+      })))
+
     chart.timeScale().fitContent()
     rsiChart?.timeScale().fitContent()
     macdChart?.timeScale().fitContent()
+    dcChart?.timeScale().fitContent()
     lastKlineTime = last.time
+    renderedCount = exness.klines.length
     fullLoaded = true
     return
   }
@@ -655,6 +857,9 @@ function applyData() {
     if (prev.boll_upper != null) bollUpSeries?.update({ time: prev.time, value: prev.boll_upper })
     if (prev.boll_mid != null) bollMidSeries?.update({ time: prev.time, value: prev.boll_mid })
     if (prev.boll_lower != null) bollLowSeries?.update({ time: prev.time, value: prev.boll_lower })
+    if (prev.donchian_upper != null) donUpSeries?.update({ time: prev.time, value: prev.donchian_upper })
+    if (prev.donchian_mid != null) donMidSeries?.update({ time: prev.time, value: prev.donchian_mid })
+    if (prev.donchian_lower != null) donLowSeries?.update({ time: prev.time, value: prev.donchian_lower })
     if (prev.supertrend != null) superTrendSeries?.update({ time: prev.time, value: prev.supertrend, color: prev.supertrend_dir === 1 ? '#22c55e' : '#f43f5e' })
   }
 
@@ -675,6 +880,16 @@ function applyData() {
   if (last.boll_upper != null) bollUpSeries?.update({ time: last.time, value: last.boll_upper })
   if (last.boll_mid != null) bollMidSeries?.update({ time: last.time, value: last.boll_mid })
   if (last.boll_lower != null) bollLowSeries?.update({ time: last.time, value: last.boll_lower })
+  if (last.donchian_upper != null) donUpSeries?.update({ time: last.time, value: last.donchian_upper })
+  if (last.donchian_mid != null) donMidSeries?.update({ time: last.time, value: last.donchian_mid })
+  if (last.donchian_lower != null) donLowSeries?.update({ time: last.time, value: last.donchian_lower })
+  if (last.donchian_dir != null) {
+    dcSeries?.update({
+      time: last.time,
+      value: Number(last.donchian_dir),
+      color: Number(last.donchian_dir) >= 0 ? 'rgba(34,197,94,0.75)' : 'rgba(244,63,94,0.75)',
+    })
+  }
 
   if (last.rsi14 != null) rsiSeries?.update({ time: last.time, value: last.rsi14 })
   rsiUpperSeries?.update({ time: last.time, value: 70 })
@@ -736,10 +951,24 @@ function applyTradeMarkers() {
   }
 
   const out = []
-  // 1) 超级趋势信号（原有箭头，保留）
-  out.push(...signalMarkers)
+  // 每根 bar 按买入/卖出侧聚合：指标提示与策略成交落在同一根时合并成一条，
+  // 否则 lightweight-charts 会把两个标记画在同一位置互相遮挡
+  const bars = new Map()
+  const bucket = (t) => {
+    if (!bars.has(t)) bars.set(t, { buy: [], sell: [] })
+    return bars.get(t)
+  }
+
+  // 1) 指标买卖提示（后端算好：ST=超级趋势 EMA=均线交叉 RSI=超买超卖 唐奇安多/空=区间突破）
+  //    唐奇安文字缩短成 "▲唐多 / ▼唐空"，箭头本身表达方向，窄空间里也不会糊成一片
+  const dcLabel = (t) => String(t).replace(/唐奇安多/g, '▲唐多').replace(/唐奇安空/g, '▼唐空')
+  for (const k of exness.klines) {
+    if (k.hints_buy) bucket(k.time).buy.push({ text: dcLabel(k.hints_buy), don: String(k.hints_buy).includes('唐奇安') })
+    if (k.hints_sell) bucket(k.time).sell.push({ text: dcLabel(k.hints_sell), don: String(k.hints_sell).includes('唐奇安') })
+  }
 
   // 2) 策略实际成交
+  const closes = []
   for (const tr of exness.tradeMarks) {
     if (tr.symbol && exness.klinesSymbol && tr.symbol !== exness.klinesSymbol) continue
     const isBuy = String(tr.side).toUpperCase() === 'BUY'
@@ -749,14 +978,9 @@ function applyTradeMarkers() {
 
     const openT = align(toEpochSec(tr.open_time))
     if (openT != null) {
-      out.push({
-        time: openT,
-        position: isBuy ? 'belowBar' : 'aboveBar',
-        color: openColor,
-        shape: isBuy ? 'arrowUp' : 'arrowDown',
-        text: `${isBuy ? 'B' : 'S'} ${tr.volume}`,
-        size: 1.4,
-      })
+      const b = bucket(openT)
+      const side = isBuy ? b.buy : b.sell
+      side.push({ text: `${isBuy ? 'B' : 'S'} ${tr.volume}`, color: openColor, trade: true })
     }
 
     if (tr.closed && tr.close_time) {
@@ -764,7 +988,7 @@ function applyTradeMarkers() {
       if (closeT != null) {
         const net = Number(tr.net || 0)
         const win = net >= 0
-        out.push({
+        closes.push({
           time: closeT,
           // 放在开仓箭头的反侧，避免同一根 K 线上两个标记叠在一起
           position: isBuy ? 'aboveBar' : 'belowBar',
@@ -776,6 +1000,27 @@ function applyTradeMarkers() {
       }
     }
   }
+
+  for (const [time, v] of bars) {
+    for (const side of ['buy', 'sell']) {
+      const items = v[side]
+      if (!items.length) continue
+      const isBuy = side === 'buy'
+      const trade = items.find((x) => x.trade)
+      // 唐奇安信号单独成箭头，用通道同色（粉）区分，方向靠箭头朝向 + 文字
+      const don = items.some((x) => x.don)
+      out.push({
+        time,
+        position: isBuy ? 'belowBar' : 'aboveBar',
+        color: trade ? trade.color : don ? '#f472b6' : (isBuy ? '#22c55e' : '#f43f5e'),
+        // 唐奇安：真金白银的区间突破，给箭头；其他指标提示保持小圆点，避免喧宾夺主
+        shape: trade || don ? (isBuy ? 'arrowUp' : 'arrowDown') : 'circle',
+        size: trade ? 1.4 : don ? 1.5 : 0.9,
+        text: items.map((x) => x.text).join(' · '),
+      })
+    }
+  }
+  out.push(...closes)
 
   // lightweight-charts 要求按时间升序
   out.sort((a, b) => a.time - b.time)
@@ -931,6 +1176,9 @@ function startTickWs() {
       if (bar.boll_upper != null) bollUpSeries?.update({ time: bar.time, value: bar.boll_upper })
       if (bar.boll_mid != null) bollMidSeries?.update({ time: bar.time, value: bar.boll_mid })
       if (bar.boll_lower != null) bollLowSeries?.update({ time: bar.time, value: bar.boll_lower })
+      if (bar.donchian_upper != null) donUpSeries?.update({ time: bar.time, value: bar.donchian_upper })
+      if (bar.donchian_mid != null) donMidSeries?.update({ time: bar.time, value: bar.donchian_mid })
+      if (bar.donchian_lower != null) donLowSeries?.update({ time: bar.time, value: bar.donchian_lower })
       if (bar.rsi14 != null) rsiSeries?.update({ time: bar.time, value: bar.rsi14 })
       if (bar.macd != null) macdSeries?.update({ time: bar.time, value: bar.macd })
       if (bar.macd_signal != null) macdSignalSeries?.update({ time: bar.time, value: bar.macd_signal })
@@ -1035,6 +1283,7 @@ onBeforeUnmount(() => {
   if (chart) { chart.remove(); chart = null }
   if (rsiChart) { rsiChart.remove(); rsiChart = null }
   if (macdChart) { macdChart.remove(); macdChart = null }
+  if (dcChart) { dcChart.remove(); dcChart = null }
   window.removeEventListener('scroll', handleScrollForFloatingPositions)
   stopTickWs()
   stopKlinePoll()
@@ -1096,9 +1345,35 @@ onBeforeUnmount(() => {
 .legend-chip.rsi { border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
 .legend-chip.macd { border-color: rgba(168, 85, 247, 0.5); color: #d8b4fe; }
 .legend-chip.boll { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+.legend-chip.don { border-color: rgba(244, 114, 182, 0.55); color: #f9a8d4; }
+.legend-chip.don-signal { border-color: rgba(244, 114, 182, 0.75); color: #fbcfe8; background: rgba(244, 114, 182, 0.1); }
+.don-nums { margin-left: 6px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fbcfe8; }
 .legend-chip.trade-buy { border-color: rgba(34, 197, 94, 0.6); color: #4ade80; }
 .legend-chip.trade-sell { border-color: rgba(244, 63, 94, 0.6); color: #fb7185; }
 .legend-chip.trade-close { border-color: rgba(148, 163, 184, 0.5); color: #cbd5e1; }
+.legend-chip.hint { border-color: rgba(148, 163, 184, 0.35); color: #cbd5e1; }
+.legend-note { flex-basis: 100%; font-style: normal; font-size: 11px; color: #64748b; margin: 2px 0 0 2px; }
+.indicator-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; }
+.state-title { font-size: 12px; color: #94a3b8; }
+.state-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.08);
+  white-space: nowrap;
+}
+.state-chip b { font-weight: 600; }
+.state-chip.buy { border-color: rgba(34, 197, 94, 0.55); color: #4ade80; background: rgba(34, 197, 94, 0.1); }
+.state-chip.sell { border-color: rgba(244, 63, 94, 0.55); color: #fb7185; background: rgba(244, 63, 94, 0.1); }
+.state-chip.neutral { color: #94a3b8; }
+.ui-tag { margin-left: 8px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 400; color: #64748b; border: 1px solid rgba(148,163,184,0.35); vertical-align: middle; }
+.reset-view { margin-left: 10px; padding: 2px 8px; font-size: 11px; font-weight: 400; color: #94a3b8; background: rgba(148,163,184,0.08); border: 1px solid rgba(148,163,184,0.3); border-radius: 5px; cursor: pointer; vertical-align: middle; }
+.reset-view:hover { color: #e2e8f0; border-color: rgba(148,163,184,0.6); }
+.dc-list { margin-top: 2px; }
+.dc-list .state-chip b { font-variant-numeric: tabular-nums; letter-spacing: 0.2px; }
+.sig-note { font-style: normal; font-size: 11px; color: #64748b; }
 .ohlc-hover {
   display: flex;
   flex-wrap: wrap;
@@ -1113,6 +1388,8 @@ onBeforeUnmount(() => {
 }
 .kline-container { width: 100%; border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
 .indicator-container { width: 100%; border-radius: 8px; overflow: hidden; margin-top: 8px; }
+.pane-wrap { position: relative; }
+.pane-tag { position: absolute; left: 10px; top: 14px; z-index: 2; font-size: 11px; color: #94a3b8; pointer-events: none; }
 .kline-loading { text-align: center; padding: 40px 0; color: #94a3b8; }
 .symbol-link {
   border: none;

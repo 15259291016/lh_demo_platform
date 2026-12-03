@@ -34,10 +34,13 @@ export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
   async function load(silent = false) {
     if (!silent) loading.value = true
     error.value = ''
+    // 同 dailyRisk：有未保存改动时不要用刷新结果重建草稿，
+    // 否则用户正在填的数字会被抹掉、保存按钮变回「已保存」且点不动
+    const editing = dirty.value
     try {
       const { data } = await api.get('/risk/trade')
       view.value = data
-      if (!saving.value) syncDraft()
+      if (!saving.value && !editing && !dirty.value) syncDraft()
     } catch (e) {
       error.value = e?.response?.data?.detail ?? e.message
     } finally {

@@ -224,6 +224,28 @@ class ExnessService:
         df["boll_upper"] = ma20 + 2 * std20
         df["boll_lower"] = ma20 - 2 * std20
 
+        # Donchian 通道(20) —— N 根内的最高/最低所围成的通道，突破上/下轨即区间突破
+        dc_period = 20
+        df["donchian_upper"] = df["high"].rolling(dc_period).max()
+        df["donchian_lower"] = df["low"].rolling(dc_period).min()
+        df["donchian_mid"] = (df["donchian_upper"] + df["donchian_lower"]) / 2.0
+
+        # 唐奇安多空状态：收盘上破"上一根的上轨"→ 做多；下破"上一根的下轨"→ 做空；
+        # 其余保持原方向。经典唐奇安系统以中轨（或多空反转）作为离场参考。
+        dc_dir: list[int] = []
+        _dir = 0
+        prev_up = df["donchian_upper"].shift(1)
+        prev_lo = df["donchian_lower"].shift(1)
+        for i in range(len(df)):
+            _c = df["close"].iloc[i]
+            _u, _l = prev_up.iloc[i], prev_lo.iloc[i]
+            if pd.notna(_u) and _c > _u:
+                _dir = 1
+            elif pd.notna(_l) and _c < _l:
+                _dir = -1
+            dc_dir.append(_dir)
+        df["donchian_dir"] = dc_dir
+
         # SuperTrend(10, 3) —— 黄金常用趋势多空指标
         atr_period = 10
         tr1 = (df["high"] - df["low"]).abs()
@@ -268,8 +290,52 @@ class ExnessService:
         df["supertrend_dir"] = st_dir
         df["supertrend_signal"] = st_signal
 
+        # ── 指标买卖提示 ────────────────────────────────────────────────
+        # 只标"事件发生"的那一根（交叉/突破那一刻），不是状态；同一根上多个
+        # 指标同时提示时合并成一个标签，如 "EMA·RSI"，避免图上标记打架。
+        e20, e50 = df["ema20"], df["ema50"]
+        ema_buy = (e20 > e50) & (e20.shift(1) <= e50.shift(1))     # 金叉
+        ema_sell = (e20 < e50) & (e20.shift(1) >= e50.shift(1))    # 死叉
+
+        rsi = df["rsi14"]
+        rsi_buy = (rsi > 30) & (rsi.shift(1) <= 30)                # 从超卖区回升
+        rsi_sell = (rsi < 70) & (rsi.shift(1) >= 70)               # 从超买区回落
+
+        # 唐奇安突破：与"上一根"的轨道比，且只保留首次突破的那一根
+        # （等价于通达信 CROSS(C, REF(HHV(H,20),1))，回落后再破才重复提示）
+        dc_buy = df["close"] > df["donchian_upper"].shift(1)
+        dc_sell = df["close"] < df["donchian_lower"].shift(1)
+        dc_buy = dc_buy & ~dc_buy.shift(1, fill_value=False)
+        dc_sell = dc_sell & ~dc_sell.shift(1, fill_value=False)
+
         out: list[dict] = []
-        for _, r in df.iterrows():
+        # 同方向唐奇安信号在 8 根内只标一次：趋势中价格贴着轨道反复"重新突破"，
+        # 不去抖的话图上会挤出一串同向标签，反而看不清真正的多空切换。
+        dc_gap = 8
+        dc_last_buy = -dc_gap - 1
+        dc_last_sell = -dc_gap - 1
+        for i, (_, r) in enumerate(df.iterrows()):
+            buy_tags: list[str] = []
+            sell_tags: list[str] = []
+            if st_signal.iloc[i] == "BUY":
+                buy_tags.append("ST")
+            elif st_signal.iloc[i] == "SELL":
+                sell_tags.append("ST")
+            if bool(ema_buy.iloc[i]):
+                buy_tags.append("EMA")
+            if bool(ema_sell.iloc[i]):
+                sell_tags.append("EMA")
+            if bool(rsi_buy.iloc[i]):
+                buy_tags.append("RSI")
+            if bool(rsi_sell.iloc[i]):
+                sell_tags.append("RSI")
+            if bool(dc_buy.iloc[i]) and i - dc_last_buy > dc_gap:
+                buy_tags.append("唐奇安多")
+                dc_last_buy = i
+            if bool(dc_sell.iloc[i]) and i - dc_last_sell > dc_gap:
+                sell_tags.append("唐奇安空")
+                dc_last_sell = i
+
             out.append({
                 "time": int(r["time"]),
                 "open": float(r["open"]),
@@ -286,9 +352,15 @@ class ExnessService:
                 "boll_mid": None if pd.isna(r["boll_mid"]) else float(r["boll_mid"]),
                 "boll_upper": None if pd.isna(r["boll_upper"]) else float(r["boll_upper"]),
                 "boll_lower": None if pd.isna(r["boll_lower"]) else float(r["boll_lower"]),
+                "donchian_upper": None if pd.isna(r["donchian_upper"]) else float(r["donchian_upper"]),
+                "donchian_mid": None if pd.isna(r["donchian_mid"]) else float(r["donchian_mid"]),
+                "donchian_lower": None if pd.isna(r["donchian_lower"]) else float(r["donchian_lower"]),
+                "donchian_dir": int(r["donchian_dir"]),
                 "supertrend": None if pd.isna(r["supertrend"]) else float(r["supertrend"]),
                 "supertrend_dir": None if pd.isna(r["supertrend_dir"]) else int(r["supertrend_dir"]),
                 "supertrend_signal": None if pd.isna(r["supertrend_signal"]) else str(r["supertrend_signal"]),
+                "hints_buy": "·".join(buy_tags) or None,
+                "hints_sell": "·".join(sell_tags) or None,
             })
         return out
 
