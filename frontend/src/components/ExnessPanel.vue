@@ -249,19 +249,32 @@
         <span class="ui-tag">dc3</span>
         <button class="reset-view" type="button" @click="resetView">全览</button>
       </h2>
+      <div class="ind-toggle">
+        <span class="toggle-title">显示指标：</span>
+        <button
+          v-for="opt in INDICATOR_OPTIONS"
+          :key="opt.key"
+          type="button"
+          class="toggle-chip"
+          :class="{ on: showInd[opt.key] }"
+          :title="opt.hint"
+          @click="toggleIndicator(opt.key)"
+        >{{ opt.label }}</button>
+        <em class="toggle-note">选择会记住，下次打开自动恢复</em>
+      </div>
       <div class="indicator-legend">
         <span class="legend-title">黄金常用指标图例：</span>
-        <span class="legend-chip ema">EMA20/EMA50（趋势）</span>
-        <span class="legend-chip rsi">RSI14（超买超卖）</span>
-        <span class="legend-chip macd">MACD(12,26,9)（动能）</span>
-        <span class="legend-chip boll">BOLL(20,2)（波动区间）</span>
-        <span class="legend-chip don">唐奇安(20)（区间通道）<b v-if="donValues" class="don-nums">
+        <span class="legend-chip ema" :class="{ off: !showInd.ema }">EMA20/EMA50（趋势）</span>
+        <span class="legend-chip rsi" :class="{ off: !showInd.rsi }">RSI14（超买超卖）</span>
+        <span class="legend-chip macd" :class="{ off: !showInd.macd }">MACD(12,26,9)（动能）</span>
+        <span class="legend-chip boll" :class="{ off: !showInd.boll }">BOLL(20,2)（波动区间）</span>
+        <span class="legend-chip don" :class="{ off: !showInd.don }">唐奇安(20)（区间通道）<b v-if="donValues" class="don-nums">
           {{ fmtNum(donValues.up) }} / {{ fmtNum(donValues.mid) }} / {{ fmtNum(donValues.low) }}</b></span>
-        <span class="legend-chip don-signal">▲唐多（上破20根最高） / ▼唐空（下破20根最低）</span>
-        <span class="legend-chip trade-buy">▲ B（买入开仓）</span>
-        <span class="legend-chip trade-sell">▼ S（卖出开仓）</span>
-        <span class="legend-chip trade-close">● 平仓盈亏</span>
-        <span class="legend-chip hint">○ 指标买卖提示</span>
+        <span class="legend-chip don-signal" :class="{ off: !showInd.don }">▲唐多（上破20根最高） / ▼唐空（下破20根最低）</span>
+        <span class="legend-chip trade-buy" :class="{ off: !showInd.trades }">▲ B（买入开仓）</span>
+        <span class="legend-chip trade-sell" :class="{ off: !showInd.trades }">▼ S（卖出开仓）</span>
+        <span class="legend-chip trade-close" :class="{ off: !showInd.trades }">● 平仓盈亏</span>
+        <span class="legend-chip hint" :class="{ off: !showInd.hints }">○ 指标买卖提示</span>
         <em class="legend-note">ST=超级趋势翻转 · EMA=EMA20/50 交叉 · RSI=RSI 上穿30/下穿70 · 唐奇安多/空=收盘上破20根最高（做多）/下破20根最低（做空）</em>
       </div>
       <div class="indicator-state" v-if="indicatorState.length">
@@ -291,9 +304,9 @@
         <span>振幅: {{ fmtAmplitude(hoverBar.high, hoverBar.low, hoverBar.open) }}</span>
       </div>
       <div ref="chartEl" class="kline-container" />
-      <div ref="rsiChartEl" class="indicator-container" />
-      <div ref="macdChartEl" class="indicator-container" />
-      <div class="pane-wrap">
+      <div v-show="showInd.rsi" ref="rsiChartEl" class="indicator-container" />
+      <div v-show="showInd.macd" ref="macdChartEl" class="indicator-container" />
+      <div v-show="showInd.dc" class="pane-wrap">
         <span class="pane-tag">唐奇安多空（上=多 / 下=空）</span>
         <div ref="dcChartEl" class="indicator-container" />
       </div>
@@ -1089,14 +1102,16 @@ function applyTradeMarkers() {
   // 1) 指标买卖提示（后端算好：ST=超级趋势 EMA=均线交叉 RSI=超买超卖 唐奇安多/空=区间突破）
   //    唐奇安文字缩短成 "▲唐多 / ▼唐空"，箭头本身表达方向，窄空间里也不会糊成一片
   const dcLabel = (t) => String(t).replace(/唐奇安多/g, '▲唐多').replace(/唐奇安空/g, '▼唐空')
-  for (const k of exness.klines) {
-    if (k.hints_buy) bucket(k.time).buy.push({ text: dcLabel(k.hints_buy), don: String(k.hints_buy).includes('唐奇安') })
-    if (k.hints_sell) bucket(k.time).sell.push({ text: dcLabel(k.hints_sell), don: String(k.hints_sell).includes('唐奇安') })
+  if (showInd.value.hints) {
+    for (const k of exness.klines) {
+      if (k.hints_buy) bucket(k.time).buy.push({ text: dcLabel(k.hints_buy), don: String(k.hints_buy).includes('唐奇安') })
+      if (k.hints_sell) bucket(k.time).sell.push({ text: dcLabel(k.hints_sell), don: String(k.hints_sell).includes('唐奇安') })
+    }
   }
 
   // 2) 策略实际成交
   const closes = []
-  for (const tr of exness.tradeMarks) {
+  for (const tr of (showInd.value.trades ? exness.tradeMarks : [])) {
     if (tr.symbol && exness.klinesSymbol && tr.symbol !== exness.klinesSymbol) continue
     const isBuy = String(tr.side).toUpperCase() === 'BUY'
     // 手动单用灰色区分，避免和策略信号混淆
@@ -1265,6 +1280,80 @@ function stopKlinePoll() {
 
 let tickWs = null
 let tickReconnectTimer = null
+
+// ── K 线指标显示开关（记住用户选择） ──────────────────────────────
+const INDICATOR_OPTIONS = [
+  { key: 'ema', label: 'EMA20/50', hint: '趋势均线' },
+  { key: 'boll', label: 'BOLL(20,2)', hint: '波动区间' },
+  { key: 'st', label: 'SuperTrend', hint: '趋势翻转线' },
+  { key: 'don', label: '唐奇安通道', hint: '20 根最高/最低轨道' },
+  { key: 'rsi', label: 'RSI 子图', hint: '超买超卖（30/70）' },
+  { key: 'macd', label: 'MACD 子图', hint: '动能（12,26,9）' },
+  { key: 'dc', label: '唐奇安多空子图', hint: '红=空头状态，绿=多头状态' },
+  { key: 'trades', label: '策略买卖点', hint: 'B/S 开仓与平仓盈亏' },
+  { key: 'hints', label: '指标买卖提示', hint: 'ST/EMA/RSI/唐奇安的提示点' },
+]
+const IND_STORAGE_KEY = 'exness_kline_indicators_v1'
+const DEFAULT_IND = Object.fromEntries(INDICATOR_OPTIONS.map((o) => [o.key, true]))
+
+function loadIndicatorPrefs() {
+  const out = { ...DEFAULT_IND }
+  try {
+    const raw = JSON.parse(localStorage.getItem(IND_STORAGE_KEY) || '{}')
+    for (const opt of INDICATOR_OPTIONS) {
+      if (typeof raw[opt.key] === 'boolean') out[opt.key] = raw[opt.key]
+    }
+  } catch {
+    // 坏数据就用默认
+  }
+  return out
+}
+
+const showInd = ref(loadIndicatorPrefs())
+
+function saveIndicatorPrefs() {
+  try {
+    localStorage.setItem(IND_STORAGE_KEY, JSON.stringify(showInd.value))
+  } catch {
+    // 隐私模式下写不了，忽略
+  }
+}
+
+// 隐藏子图后容器宽度变 0，重新显示时必须重设宽度再 fitContent，否则坐标轴会错位
+function syncPaneWidth(chartRef, chartInstance) {
+  if (!chartInstance) return
+  const el = chartRef?.value
+  if (!el || !el.clientWidth) return
+  chartInstance.applyOptions({ width: el.clientWidth })
+  chartInstance.timeScale().fitContent()
+}
+
+function applyIndicatorVisibility() {
+  const v = showInd.value
+  const set = (series, on) => series?.applyOptions({ visible: on })
+  set(ema20Series, v.ema)
+  set(ema50Series, v.ema)
+  set(bollUpSeries, v.boll)
+  set(bollMidSeries, v.boll)
+  set(bollLowSeries, v.boll)
+  set(superTrendSeries, v.st)
+  set(donUpSeries, v.don)
+  set(donMidSeries, v.don)
+  set(donLowSeries, v.don)
+  // 子图要等 v-show 生效后才有宽度
+  nextTick(() => {
+    if (v.rsi) syncPaneWidth(rsiChartEl, rsiChart)
+    if (v.macd) syncPaneWidth(macdChartEl, macdChart)
+    if (v.dc) syncPaneWidth(dcChartEl, dcChart)
+  })
+  applyTradeMarkers()
+}
+
+function toggleIndicator(key) {
+  showInd.value = { ...showInd.value, [key]: !showInd.value[key] }
+  saveIndicatorPrefs()
+  applyIndicatorVisibility()
+}
 
 // 数据新鲜度：WS 每 100ms 推一次持仓，超过 8 秒没消息说明连接已断（休眠/切网时 onclose 可能不触发）
 const wsLastTickAt = ref(0)
@@ -1465,7 +1554,10 @@ onMounted(async () => {
   await exness.refreshAll()
   // 图表只在「行情」页初始化：其他页面 K 线容器是隐藏的，宽度为 0，
   // 直接建图会得到 0 宽的画布
-  if (props.section === 'market') initChart()
+  if (props.section === 'market') {
+    initChart()
+    applyIndicatorVisibility()
+  }
   if (props.section === 'trade') exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
   await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
   applyTradeMarkers()
@@ -1492,6 +1584,7 @@ watch(
     await nextTick()
     if (!chart) {
       initChart()
+      applyIndicatorVisibility()
       applyTradeMarkers()
     } else {
       chart.applyOptions({ width: chartEl.value?.clientWidth || 0 })
@@ -1627,6 +1720,22 @@ onBeforeUnmount(() => {
 }
 .symbol-link:hover { color: #7dd3fc; }
 
+.ind-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
+.toggle-title { font-size: 12px; color: #94a3b8; }
+.toggle-chip {
+  padding: 3px 9px; font-size: 12px; border-radius: 999px; cursor: pointer;
+  background: transparent; color: #64748b;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  transition: all 0.15s;
+}
+.toggle-chip:hover { border-color: rgba(148, 163, 184, 0.6); color: #cbd5e1; }
+.toggle-chip.on {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #7dd3fc;
+}
+.toggle-note { font-style: normal; font-size: 11px; color: #475569; margin-left: 4px; }
+.legend-chip.off { opacity: 0.32; text-decoration: line-through; }
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {
