@@ -1240,6 +1240,64 @@ def _ensure_server_levels(cfg: FunConfig, pos, entry: dict, sym_info) -> bool:
     return True
 
 
+def align_server_levels(cfg: FunConfig, pos_ticket: int) -> bool:
+    """成交后按「实际开仓价」重算并重挂 SL/TP。
+
+    下单时的 SL/TP 是按策略计算价（请求价）算的，一旦出现滑点，
+    实际盈亏金额就会偏离配置（例如要 -20 变成 -22.25）。
+    这里用 pos.price_open 重新换算一次，把金额口径对齐。
+    """
+    if cfg.dry_run or not pos_ticket:
+        return False
+
+    entry = trade_sl_tp.get_entry("gold_trade")
+    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
+        return False
+
+    found = mt5.positions_get(ticket=int(pos_ticket))
+    if not found:
+        return False
+    pos = found[0]
+
+    sym_info = get_symbol_info(cfg.symbol)
+    if sym_info is None:
+        return False
+
+    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+    sl, tp = trade_sl_tp.server_levels(
+        entry, direction, float(pos.price_open), float(pos.volume), sym_info
+    )
+    if not sl and not tp:
+        return False
+
+    cur_sl = float(pos.sl or 0.0)
+    cur_tp = float(pos.tp or 0.0)
+    point = float(getattr(sym_info, "point", 0.01) or 0.01)
+    tol = max(point * 2, 0.02)
+    if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
+        return False
+
+    req = {
+        "action": mt5.TRADE_ACTION_SLTP,
+        "symbol": cfg.symbol,
+        "position": int(pos_ticket),
+        "sl": float(sl),
+        "tp": float(tp),
+        "magic": cfg.magic,
+    }
+    res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        print(f"  [单笔风控] 按成交价重挂失败 ticket={pos_ticket} retcode={getattr(res, 'retcode', -1)}")
+        return False
+
+    print(
+        f"  [单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
+        f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}"
+    )
+    _SLTP_PATCH[int(pos_ticket)] = time.time()
+    return True
+
+
 def manage_open_positions(cfg: FunConfig) -> None:
     """持仓巡检。
 
@@ -1884,6 +1942,8 @@ def run_loop(cfg: FunConfig) -> None:
                 pos_ticket = _resolve_position_ticket(cfg, ticket, direction, entry)
                 register_position(cfg, pos_ticket, direction, entry, lot,
                                   tp1, tp2, tp3, sl, atr)
+                # 有滑点时，按实际成交价把 SL/TP 重挂一次，保证金额口径 = 配置值
+                align_server_levels(cfg, pos_ticket)
                 STAT.today_trades += 1
                 print(f"  [开仓记录] 今日已交易={STAT.today_trades}笔")
                 # 下单成功后等待MT5确认，然后continue让has_position在下轮拦截重复开单
@@ -1951,6 +2011,12 @@ def main() -> None:
         n = recover_position_states(cfg)
         if n:
             print(f"[恢复] 已接管 {n} 个持仓")
+            # 接管的仓位也按实际开仓价对齐一次 SL/TP，避免沿用旧口径
+            for _p in get_positions(cfg):
+                try:
+                    align_server_levels(cfg, _p.ticket)
+                except Exception as _exc:
+                    print(f"  [单笔风控] 对齐 SL/TP 失败 ticket={_p.ticket}: {_exc}")
     except Exception as exc:
         print(f"[恢复] 接管持仓失败（不影响运行）: {exc}")
 

@@ -80,6 +80,9 @@
     </section>
     </div>
 
+    <!-- ══ 今日概览摘要 ══ -->
+    <OverviewSummary v-if="section === 'overview'" />
+
     <!-- ══ 网格策略监控面板 ══ -->
     <section class="card grid-monitor" v-if="section === 'overview'">
       <div class="card-header">
@@ -352,9 +355,22 @@
     <section class="card" v-if="section === 'trade'">
       <div class="card-header">
         <h2>成交记录</h2>
-        <div style="display:flex;gap:8px;align-items:center">
+        <div class="trade-filters">
+          <select v-model.number="tradeDays" @change="reloadTradeMarks">
+            <option :value="1">今天</option>
+            <option :value="3">近 3 天</option>
+            <option :value="7">近 7 天</option>
+            <option :value="30">近 30 天</option>
+          </select>
+          <select v-model="tradeStrategy" @change="reloadTradeMarks">
+            <option value="">全部策略</option>
+            <option value="gold_trade">黄金快攻</option>
+            <option value="gold_box_hedge">箱体对冲</option>
+            <option value="手动">手动</option>
+          </select>
           <span class="updated-at">开平仓后自动刷新</span>
           <button class="refresh-btn" @click="reloadTradeMarks">刷新</button>
+          <button class="refresh-btn" :disabled="!recentTrades.length" @click="exportTrades">导出 CSV</button>
         </div>
       </div>
       <p v-if="exness.tradeMarksError" class="error-tip">{{ exness.tradeMarksError }}</p>
@@ -377,11 +393,16 @@
               </td>
             </tr>
             <tr v-if="!recentTrades.length">
-              <td colspan="8" style="text-align:center;color:#94a3b8">暂无成交记录</td>
+              <td colspan="8" style="text-align:center;color:#94a3b8">
+                该筛选条件下暂无成交记录
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p class="trades-foot">
+        共 {{ recentTrades.length }} 条（最多显示 30 条）· 时间按本机时区
+      </p>
     </section>
 
     <!-- 右侧悬浮持仓框：未滚动到底部时显示 -->
@@ -415,6 +436,7 @@ import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
 import LotModePanel from './LotModePanel.vue'
+import OverviewSummary from './OverviewSummary.vue'
 
 const props = defineProps({
   // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
@@ -480,16 +502,52 @@ const dcSignals = computed(() => {
   }
 })
 
-// 成交记录表：按开仓时间倒序，只展示最近 30 笔
+// 成交记录表：按开仓时间倒序，只展示最近 30 笔（数据源 tradeRows，可筛选）
+const tradeDays = ref(3)
+const tradeStrategy = ref('')
+
 const recentTrades = computed(() => {
-  const arr = [...(exness.tradeMarks || [])]
+  const arr = [...(exness.tradeRows || [])]
   arr.sort((a, b) => String(b.open_time || '').localeCompare(String(a.open_time || '')))
   return arr.slice(0, 30)
 })
 
 async function reloadTradeMarks() {
-  await exness.loadTradeMarks(3, true)
+  await Promise.all([
+    exness.loadTradeMarks(3, true),
+    exness.loadTradeRows(tradeDays.value, tradeStrategy.value),
+  ])
   applyTradeMarkers()
+}
+
+// 导出当前筛选结果（带 BOM，Excel 直接打开不乱码）
+function exportTrades() {
+  const rows = recentTrades.value
+  if (!rows.length) return
+  const head = ['开仓时间', '平仓时间', '策略', '方向', '手数', '开仓价', '平仓价', '净盈亏', '状态']
+  const body = rows.map((t) => [
+    t.open_time || '',
+    t.closed ? (t.close_time || '') : '',
+    t.strategy || '手动',
+    t.side || '',
+    t.volume ?? '',
+    fmtNum(t.open_price),
+    t.closed ? fmtNum(t.close_price) : '',
+    t.closed ? Number(t.net || 0).toFixed(2) : '',
+    t.closed ? '已平仓' : '持仓中',
+  ])
+  const csv = [head, ...body]
+    .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+    .join('\r\n')
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `成交记录_${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
 }
 
 // 各指标当前多空状态（取最后一根 bar），让用户不必去图上找历史标记
@@ -1113,6 +1171,9 @@ function onPositionsChanged(list) {
     markRefreshTimer = null
     await exness.loadTradeMarks(3, true)   // 跳过后端缓存，立刻拿到新成交
     applyTradeMarkers()
+    if (props.section === 'trade') {
+      exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
+    }
   }, 600)
 }
 
@@ -1356,6 +1417,7 @@ onMounted(async () => {
   // 图表只在「行情」页初始化：其他页面 K 线容器是隐藏的，宽度为 0，
   // 直接建图会得到 0 宽的画布
   if (props.section === 'market') initChart()
+  if (props.section === 'trade') exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
   await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
   applyTradeMarkers()
   startTradeMarkPoll(20000)
@@ -1371,6 +1433,11 @@ onMounted(async () => {
 watch(
   () => props.section,
   async (s) => {
+    if (s === 'trade') {
+      // 进交易页按当前筛选拉一次成交记录
+      exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
+      return
+    }
     if (s !== 'market') return
     await nextTick()
     if (!chart) {
@@ -1524,6 +1591,9 @@ onBeforeUnmount(() => {
 }
 
 .trades-scroll-box table { margin: 0; }
+.trade-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.trade-filters select { padding: 6px 8px; font-size: 12px; }
+.trades-foot { margin: 8px 0 0; font-size: 11px; color: #64748b; }
 .trades-scroll-box .mono { font-variant-numeric: tabular-nums; }
 
 .tag-strategy {

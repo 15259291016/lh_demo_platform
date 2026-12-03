@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from datetime import datetime, timedelta
 import os
 import subprocess
 import sys
@@ -68,6 +69,14 @@ class StrategyProcessManager:
                 "cwd": self.root_dir / "strategies" / "gold_trade",
             },
         }
+        self._discover_cache: dict = {"ts": 0.0, "data": {}}
+        # pid 文件丢了（例如被强行杀掉）时，扫描已在跑的进程认领回来，避免误判"已停止"后重复启动
+        if not any(self._pids.get(n) and self._pid_alive(self._pids.get(n)) for n in self._defs):
+            found = self._discover_pids()
+            if found:
+                self._pids.update(found)
+                self._save_pids()
+                logger.info("策略进程认领: %s", found)
 
     # ── 进程号持久化 ────────────────────────────────────────────
     def _load_pids(self) -> dict[str, int]:
@@ -87,21 +96,160 @@ class StrategyProcessManager:
             logger.warning("写入策略进程号失败: %s", e)
 
     @staticmethod
-    def _pid_alive(pid: int | None) -> bool:
-        """跨平台判断进程是否还活着（不依赖 psutil）。"""
+    def _pid_alive(pid: int | None) -> bool | None:
+        """判断进程是否还活着（Windows 走 OpenProcess，不依赖 tasklist 输出解析）。"""
         if not pid:
             return False
         try:
             if os.name == "nt":
-                out = subprocess.run(
-                    ["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"],
-                    capture_output=True, text=True, timeout=6,
-                ).stdout or ""
-                return str(int(pid)) in out
+                import ctypes
+                from ctypes import wintypes
+
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                ERROR_ACCESS_DENIED = 5
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                handle = kernel32.OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid)
+                )
+                if handle:
+                    # 再确认一次是否真的还在（僵尸进程 handle 可能仍可打开）
+                    exit_code = wintypes.DWORD()
+                    ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+                    kernel32.CloseHandle(handle)
+                    if ok and exit_code.value == 259:  # STILL_ACTIVE
+                        return True
+                    if ok:
+                        return False
+                    return True
+                err = ctypes.get_last_error()
+                if err == ERROR_ACCESS_DENIED:
+                    return True
+                return False
             os.kill(int(pid), 0)
             return True
-        except Exception:
+        except ProcessLookupError:
             return False
+        except PermissionError:
+            return True
+        except Exception:
+            return None
+
+    @staticmethod
+    def _log_times(path: Path) -> tuple[str, str]:
+        """从日志尾部解析「最后一条日志时间」与「最后一次信号时间」。
+
+        日志行格式为 [HH:MM:SS] ...，没有日期；用当前时间推断（若晚于现在则算昨天）。
+        """
+        try:
+            with path.open("rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - 96 * 1024))
+                text = f.read().decode("utf-8", "replace")
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+        except Exception:
+            return "", ""
+
+        now = datetime.now()
+
+        def _parse(line: str) -> str:
+            line = line.strip()
+            if not line.startswith("["):
+                return ""
+            ts = line[1:9]
+            try:
+                hm = datetime.strptime(ts, "%H:%M:%S")
+            except ValueError:
+                return ""
+            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
+            if dt > now + timedelta(minutes=2):
+                dt -= timedelta(days=1)
+            return dt.isoformat(timespec="seconds")
+
+        import re as _re
+        pat = _re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
+
+        def _parse2(line: str) -> str:
+            m = pat.match(line.strip())
+            if not m:
+                return ""
+            try:
+                hm = datetime.strptime(m.group(1), "%H:%M:%S")
+            except ValueError:
+                return ""
+            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
+            if dt > now + timedelta(minutes=2):
+                dt -= timedelta(days=1)
+            return dt.isoformat(timespec="seconds")
+
+        last_log = ""
+        for ln in reversed(lines[-120:]):
+            last_log = _parse2(ln)
+            if last_log:
+                break
+
+        last_signal = ""
+        for ln in reversed(lines[-600:]):
+            if "★ 信号" not in ln:
+                continue
+            last_signal = _parse2(ln)
+            if last_signal:
+                break
+        return last_log, last_signal
+
+    def _discover_cached(self, ttl: float = 10.0) -> dict[str, int]:
+        """带 TTL 的进程扫描，避免每次状态轮询都拉起一次 PowerShell。"""
+        now = time.time()
+        cache = self._discover_cache
+        if cache["data"] and now - cache["ts"] < ttl:
+            return cache["data"]
+        data = self._discover_pids()
+        self._discover_cache = {"ts": now, "data": data}
+        return data
+
+    def _discover_pids(self) -> dict[str, int]:
+        """扫描 python 进程命令行，找出正在跑的策略脚本（pid 文件丢失时认领用）。"""
+        out: dict[str, int] = {}
+        if os.name != "nt":
+            return out
+
+        ps = (
+            'Get-CimInstance Win32_Process -Filter "Name=' + chr(39) + 'python.exe' + chr(39) + '" | '
+            "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
+        )
+        try:
+            proc = subprocess.run(
+                ["power" + "shell", "-NoProfile", "-Command", ps],
+                capture_output=True, text=True, timeout=25,
+            )
+            raw = proc.stdout or ""
+        except Exception as e:
+            logger.warning("扫描策略进程失败: %s", e)
+            return out
+
+        try:
+            data = json.loads(raw) if raw.strip() else []
+            if isinstance(data, dict):
+                data = [data]
+        except json.JSONDecodeError:
+            logger.warning("扫描策略进程输出解析失败")
+            return out
+
+        for item in data:
+            cmd = str(item.get("CommandLine") or "")
+            low = cmd.lower()
+            pid = item.get("ProcessId")
+            if not low or not pid:
+                continue
+            # 必须是真的在跑脚本：命令行里脚本名后面紧跟空格或结尾，
+            # 且排除 `python -c "....gold_trade.py...."` 这类把脚本名当字符串用的进程
+            if " -c " in low or ' -c "' in low:
+                continue
+            if low.rstrip().endswith("gold_box_hedge.py") or "gold_box_hedge.py --setting" in low:
+                out["gold_box_hedge"] = int(pid)
+            elif low.rstrip().endswith("gold_trade.py") or "gold_trade.py --setting" in low:
+                out["gold_trade"] = int(pid)
+        return out
 
     def list_status(self) -> dict:
         with self._lock:
@@ -112,23 +260,109 @@ class StrategyProcessManager:
                 pid = p.pid if running else None
                 if not running:
                     saved = self._pids.get(name)
-                    if self._pid_alive(saved):
+                    if not saved:
+                        # pid 文件里没有：低频扫一次，把还在跑的进程认领回来
+                        cand = self._discover_cached().get(name)
+                        if cand and self._pid_alive(cand):
+                            saved = cand
+                            self._pids[name] = cand
+                    alive = self._pid_alive(saved)
+                    if alive is False and saved:
+                        # 启动器 pid 失效但真正的进程还在（见 _resolve_child_pid）
+                        found = self._discover_pids().get(name)
+                        if found and self._pid_alive(found):
+                            saved = found
+                            self._pids[name] = found
+                            alive = True
+                    # 只有「查询失败/超时」时才用日志新鲜度兜底；
+                    # 明确查到进程不存在则直接判死，否则会出现"死了还显示运行中"。
+                    if alive is None and saved:
+                        try:
+                            fresh = (
+                                time.time()
+                                - (self.log_dir / f"{name}.log").stat().st_mtime
+                            ) < 180
+                        except OSError:
+                            fresh = False
+                        if fresh:
+                            alive = True
+                            logger.debug("PID %s 未通过 tasklist 校验，但日志仍在更新，按运行中处理", saved)
+                    if alive:
                         running, pid = True, int(saved)
                     else:
                         self._pids.pop(name, None)
+
+                log_path = self.log_dir / f"{name}.log"
+                last_log, last_signal = self._log_times(log_path)
+                # 日志里常有 "[持仓]" 这类无时间前缀的行，取不到就退回文件 mtime
+                try:
+                    mtime = log_path.stat().st_mtime
+                    if not last_log:
+                        last_log = datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
+                except OSError:
+                    mtime = None
+
+                # 运行中但 3 分钟没有新日志 → 视为卡住
+                stale = False
+                stale_seconds = None
+                if running:
+                    try:
+                        ref = datetime.fromtimestamp(mtime) if mtime else datetime.fromisoformat(last_log)
+                        delta = (datetime.now() - ref).total_seconds()
+                        stale_seconds = int(delta)
+                        stale = delta > 180
+                    except (TypeError, ValueError):
+                        pass
+
                 out[name] = {
                     "running": running,
                     "pid": pid,
                     "script": str(d["script"]),
-                    "log": str(self.log_dir / f"{name}.log"),
+                    "log": str(log_path),
+                    "last_log_at": last_log,
+                    "last_signal_at": last_signal,
+                    "stale": stale,
+                    "stale_seconds": stale_seconds,
                 }
             self._save_pids()
             return out
+
+    def _resolve_child_pid(self, name: str, proc: subprocess.Popen, timeout: float = 6.0) -> int:
+        """返回子进程的真实 pid。
+
+        Windows 上 conda 的 python.exe 有时只是启动器：Popen 拿到的是它的 pid，
+        真正的策略进程是它再拉起的子进程。启动器退出后 pid 就失效，
+        所以这里主动轮询＋按命令行扫描，取到真正在跑的那个。
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if proc.poll() is None:
+                # 直接父进程还活着，通常就是它
+                return int(proc.pid)
+            found = self._discover_pids()
+            pid = found.get(name)
+            if pid and self._pid_alive(pid):
+                return int(pid)
+            time.sleep(0.4)
+
+        found = self._discover_pids()
+        pid = found.get(name)
+        if pid:
+            return int(pid)
+        return int(proc.pid)
 
     def start(self, name: str) -> dict:
         if name not in self._defs:
             raise ValueError(f"未知策略: {name}")
         with self._lock:
+            running_p = self._procs.get(name)
+            if running_p is not None and running_p.poll() is None:
+                raise RuntimeError(f"{name} 已在运行 (pid={running_p.pid})")
+            saved = self._pids.get(name)
+            if self._pid_alive(saved):
+                self._procs.pop(name, None)
+                return {"name": name, "status": "already_running", "pid": int(saved),
+                        "log": str(self.log_dir / f"{name}.log")}
             p = self._procs.get(name)
             if p and p.poll() is None:
                 return {"name": name, "status": "already_running", "pid": p.pid}
@@ -145,20 +379,61 @@ class StrategyProcessManager:
             env = os.environ.copy()
             env["PYTHONUNBUFFERED"] = "1"
             env["PYTHONIOENCODING"] = "utf-8"
+            creationflags = 0
+            if os.name == "nt":
+                # 独立进程组：后端退出/被 kill 时不连带杀掉策略进程
+                creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(d["cwd"]),
+                stdin=subprocess.DEVNULL,
                 stdout=fp,
                 stderr=subprocess.STDOUT,
                 bufsize=1,
                 universal_newlines=True,
                 env=env,
+                creationflags=creationflags,
             )
+            real_pid = self._resolve_child_pid(name, proc)
+            # 刚被 stop 掉的进程会让 MT5 短暂占用终端，立即启动可能失败；
+            # 这里给两次重试，仍失败才报错（避免"看起来启动成功其实没跑"）
+            # 启动器进程可能"活着 0.2 秒再退出"，先等一会再判定，避免假成功
+            time.sleep(1.2)
+            _tries = 0
+            while not self._pid_alive(real_pid) and _tries < 4:
+                _tries += 1
+                rc = proc.poll()
+                logger.warning("策略 %s 第 %s 次启动未成功 rc=%s，3 秒后重试", name, _tries, rc)
+                try:
+                    fp.close()
+                except Exception:
+                    pass
+                time.sleep(3.0)
+                fp = open(log_path, "a", encoding="utf-8")
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(d["cwd"]),
+                    stdout=fp,
+                    stderr=subprocess.STDOUT,
+                    bufsize=1,
+                    universal_newlines=True,
+                    env=env,
+                    creationflags=creationflags,
+                )
+                real_pid = self._resolve_child_pid(name, proc)
+                time.sleep(1.2)
+            if not self._pid_alive(real_pid):
+                rc = proc.poll()
+                logger.error("策略 %s 启动后立即退出 rc=%s", name, rc)
+                raise RuntimeError(
+                    f"{name} 启动失败（已重试 3 次，返回码 {rc}）。"
+                    f"常见原因是停止后 MT5 终端还在释放，等 10 秒再点启动；日志：{log_path}"
+                )
             self._procs[name] = proc
             self._log_fps[name] = fp
-            self._pids[name] = int(proc.pid)
+            self._pids[name] = int(real_pid)
             self._save_pids()
-            return {"name": name, "status": "started", "pid": proc.pid, "log": str(log_path)}
+            return {"name": name, "status": "started", "pid": real_pid, "log": str(log_path)}
 
     def stop(self, name: str) -> dict:
         if name not in self._defs:
@@ -872,15 +1147,34 @@ def lot_get() -> dict:
         except Exception:
             meta = {}
 
+        # 每 1 手、价格变动 1.00 对应的账户货币价值（XAUUSDm：1 手 = 100 USD）
+        vpu = None
+        try:
+            tv = float(meta.get("trade_tick_value") or 0)
+            ts = float(meta.get("trade_tick_size") or 0)
+            if tv > 0 and ts > 0:
+                vpu = round(tv / ts, 4)
+        except Exception:
+            vpu = None
+
         rows = []
         for name, spec in lot_size.STRATEGY_SPEC.items():
             entry = cfg["strategies"].get(name, {})
+            # 单笔止损金额（仅 usd 口径能直接换算成价差）
+            stop_usd = None
+            try:
+                tr = trade_sl_tp.get_entry(name) or {}
+                if tr.get("enabled") and str(tr.get("mode", "usd")).lower() == "usd":
+                    stop_usd = float(tr.get("stop") or 0) or None
+            except Exception:
+                stop_usd = None
             rows.append({
                 "name": name,
                 "label": spec.get("label", name),
                 "mode": entry.get("mode", "fixed"),
                 "fixed_lot": entry.get("fixed_lot", 0.01),
                 "supports_auto": bool(spec.get("supports_auto")),
+                "stop_usd": stop_usd,
             })
 
         return {
@@ -891,6 +1185,7 @@ def lot_get() -> dict:
             "symbol": symbol,
             "volume_min": meta.get("volume_min"),
             "volume_step": meta.get("volume_step"),
+            "value_per_price_unit": vpu,
         }
     except Exception as e:
         _raise(e, 502, "读取手数设置失败")

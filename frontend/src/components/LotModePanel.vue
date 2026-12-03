@@ -28,6 +28,7 @@
           <th>策略</th>
           <th>手数模式</th>
           <th>每单手数</th>
+          <th>资金影响</th>
           <th>说明</th>
         </tr>
       </thead>
@@ -61,6 +62,15 @@
             <em v-if="lot.view.volume_min != null" class="min-tip">
               最小 {{ lot.view.volume_min }} · 步长 {{ lot.view.volume_step }}
             </em>
+          </td>
+          <td class="money">
+            <template v-if="impact(s)">
+              <b>{{ impact(s).perDollar.toFixed(2) }}</b> USD / 每 1 美元价差
+              <em v-if="impact(s).spread != null">
+                · 止损 {{ s.stop_usd }} USD ≈ {{ impact(s).spread.toFixed(2) }} 美元波动
+              </em>
+            </template>
+            <span v-else class="muted">由策略按止损距离实时计算</span>
           </td>
           <td class="note">
             <template v-if="s.name === 'gold_trade'">
@@ -114,6 +124,18 @@ async function onSave() {
   }
 }
 
+// 手数 → 资金影响：每 1 美元价差盈亏 = 手数 × 每手每价差价值；止损金额换算成价差 = 止损 ÷ 该值
+function impact(s) {
+  const d = lot.draft[s.name]
+  if (!d || d.mode !== 'fixed') return null
+  const lotN = Number(d.fixed_lot || 0)
+  const vpu = Number(lot.view?.value_per_price_unit || 0)
+  if (!lotN || !vpu) return null
+  const perDollar = lotN * vpu
+  const stop = Number(s.stop_usd || 0)
+  return { perDollar, spread: stop > 0 ? stop / perDollar : null }
+}
+
 onMounted(() => {
   lot.load()
 })
@@ -130,6 +152,10 @@ onMounted(() => {
 .lot-input .unit { font-size: 12px; color: #94a3b8; }
 .min-tip { font-style: normal; display: block; margin-top: 4px; font-size: 11px; color: #64748b; }
 td.note { font-size: 12px; color: #94a3b8; }
+td.money { font-size: 12px; color: #cbd5e1; white-space: nowrap; }
+td.money b { color: #e0f2fe; font-variant-numeric: tabular-nums; }
+td.money em { font-style: normal; color: #64748b; }
+td.money .muted { color: #64748b; }
 .lot-foot { margin: 12px 0 0; font-size: 12px; color: #94a3b8; }
 
 </style>

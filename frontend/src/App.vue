@@ -66,8 +66,12 @@
             <span v-if="m.key === 'trade' && exness.positions?.length" class="nav-badge">
               {{ exness.positions.length }}
             </span>
-            <span v-else-if="m.key === 'strategy' && runningCount" class="nav-badge run">
-              {{ runningCount }}
+            <span
+              v-else-if="m.key === 'strategy' && (runningCount || staleCount)"
+              class="nav-badge"
+              :class="staleCount ? 'warn' : 'run'"
+            >
+              {{ staleCount ? '!' : runningCount }}
             </span>
           </button>
         </nav>
@@ -95,6 +99,9 @@
               <span v-if="exness.account" class="pill">
                 余额 <b>{{ exness.account.balance }}</b>
                 <span class="dot">·</span>净值 <b>{{ exness.account.equity }}</b>
+              </span>
+              <span class="pill health" :class="health.level" :title="health.title">
+                <i class="health-dot" />{{ health.text }}
               </span>
               <button class="refresh-btn" @click="exness.refreshAll">刷新数据</button>
             </template>
@@ -170,9 +177,51 @@ const page = ref(localStorage.getItem('dash_page') || 'overview')
 const currentMenu = computed(
   () => menus.value.find((m) => m.key === page.value) || menus.value[0],
 )
-const runningCount = computed(
-  () => Object.values(exness.strategies || {}).filter((s) => s && s.running).length,
-)
+const strategyList = computed(() => Object.values(exness.strategies || {}).filter(Boolean))
+const runningCount = computed(() => strategyList.value.filter((s) => s.running).length)
+const staleCount = computed(() => strategyList.value.filter((s) => s.running && s.stale).length)
+
+const health = computed(() => {
+  const list = strategyList.value
+  if (!list.length) return { level: 'off', text: '策略状态未知', title: '尚未获取策略状态' }
+  const total = list.length
+  const running = list.filter((s) => s.running).length
+  const stale = list.filter((s) => s.running && s.stale)
+  const lastLog = list
+    .map((s) => s.last_log_at || '')
+    .filter(Boolean)
+    .sort()
+    .pop()
+
+  if (stale.length) {
+    const secs = Math.max(...stale.map((s) => Number(s.stale_seconds || 0)))
+    const mins = Math.max(1, Math.round(secs / 60))
+    return {
+      level: 'warn',
+      text: `${stale.length} 个策略已 ${mins} 分钟无响应`,
+      title: stale.map((s) => s.name).join(', ') + ' 可能卡住，建议查看日志',
+    }
+  }
+  if (running < total) {
+    const stopped = list.filter((s) => !s.running).map((s) => s.name)
+    return { level: 'bad', text: `${stopped.length} 个策略已停止`, title: stopped.join(', ') + ' 未运行' }
+  }
+  return {
+    level: 'ok',
+    text: `${running}/${total} 策略运行中`,
+    title: lastLog ? `最近活动 ${lastLog.slice(11, 19)}` : '最近活动时间未知',
+  }
+})
+
+let statusTimer = null
+async function pollStatus() {
+  if (platform.value !== 'exness') return
+  try {
+    await exness.loadStrategies()
+  } catch {
+    // 忽略轮询失败，下一轮重试
+  }
+}
 
 function go(key) {
   page.value = key
@@ -245,6 +294,8 @@ onMounted(async () => {
   if (platform.value === 'exness') {
     if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'
     await exness.refreshAll()
+    await pollStatus()
+    statusTimer = setInterval(pollStatus, 15000)
   } else {
     page.value = 'binance'
     await refreshBinance()
@@ -256,5 +307,9 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   account.disconnect()
   market.stopPricePoll()
+  if (statusTimer) {
+    clearInterval(statusTimer)
+    statusTimer = null
+  }
 })
 </script>

@@ -103,15 +103,34 @@ export const useExnessStore = defineStore('exness', () => {
   // 策略成交记录（用于 K 线图上的 B/S 标记）
   const tradeMarks = ref([])
   const tradeMarksError = ref('')
+  // 成交记录表格（可按天/策略筛选），与 K 线 B/S 标记分开，避免筛选影响图表
+  const tradeRows = ref([])
 
-  async function loadTradeMarks(days = 3, force = false) {
+  async function loadTradeMarks(days = 3, force = false, strategy = '') {
     tradeMarksError.value = ''
     try {
       const { data } = await api.get('/stats/trades', {
         // force=true 绕过后端 15s 缓存：刚开/平仓后要立刻看到记录
-        params: { days, limit: 500, ...(force ? { refresh: 1 } : {}) },
+        params: {
+          days,
+          limit: 500,
+          ...(force ? { refresh: 1 } : {}),
+          ...(strategy ? { strategy } : {}),
+        },
       })
       tradeMarks.value = data?.trades || []
+    } catch (e) {
+      tradeMarksError.value = e?.response?.data?.detail ?? e.message
+    }
+  }
+
+  async function loadTradeRows(days = 3, strategy = '') {
+    tradeMarksError.value = ''
+    try {
+      const { data } = await api.get('/stats/trades', {
+        params: { days, limit: 500, ...(strategy ? { strategy } : {}) },
+      })
+      tradeRows.value = data?.trades || []
     } catch (e) {
       tradeMarksError.value = e?.response?.data?.detail ?? e.message
     }
@@ -303,7 +322,7 @@ export const useExnessStore = defineStore('exness', () => {
     klines, klinesError, klinesLoading, klinesSymbol, klinesTimeframe,
     signal, signalError,
     positions, positionsError,
-    tradeMarks, tradeMarksError, loadTradeMarks,
+    tradeMarks, tradeMarksError, loadTradeMarks, tradeRows, loadTradeRows,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
     strategies, strategiesError, strategyActionLoading, strategyLogs,
