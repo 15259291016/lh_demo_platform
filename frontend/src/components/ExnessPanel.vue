@@ -246,35 +246,52 @@
     <!-- K 线图 -->
     <section class="card">
       <h2>K 线图（{{ exness.klinesSymbol }} {{ exness.klinesTimeframe }}）
-        <span class="ui-tag">dc3</span>
+        <span class="ui-tag">k4</span>
         <button class="reset-view" type="button" @click="resetView">全览</button>
       </h2>
-      <div class="ind-toggle">
-        <span class="toggle-title">显示指标：</span>
-        <button
-          v-for="opt in INDICATOR_OPTIONS"
-          :key="opt.key"
-          type="button"
-          class="toggle-chip"
-          :class="{ on: showInd[opt.key] }"
-          :title="opt.hint"
-          @click="toggleIndicator(opt.key)"
-        >{{ opt.label }}</button>
-        <em class="toggle-note">选择会记住，下次打开自动恢复</em>
+      <div class="indicator-picker">
+        <div class="picker-head">
+          <div>
+            <strong>选择要展示的指标</strong>
+            <span>已选 {{ selectedIndicatorCount }} / {{ INDICATOR_OPTIONS.length }} 项</span>
+          </div>
+          <div class="picker-actions">
+            <button type="button" @click="setAllIndicators(true)">全选</button>
+            <button type="button" @click="setAllIndicators(false)">清空</button>
+          </div>
+        </div>
+        <div class="picker-grid">
+          <label
+            v-for="opt in INDICATOR_OPTIONS"
+            :key="opt.key"
+            class="picker-option"
+            :class="{ checked: showInd[opt.key] }"
+            :title="opt.hint"
+          >
+            <input
+              type="checkbox"
+              :checked="showInd[opt.key]"
+              @change="toggleIndicator(opt.key)"
+            />
+            <span>{{ opt.label }}</span>
+            <small>{{ opt.hint }}</small>
+          </label>
+        </div>
+        <em class="toggle-note">勾选即显示、取消即隐藏，选择会自动记住；下次打开自动恢复。</em>
       </div>
       <div class="indicator-legend">
         <span class="legend-title">黄金常用指标图例：</span>
-        <span class="legend-chip ema" :class="{ off: !showInd.ema }">EMA20/EMA50（趋势）</span>
-        <span class="legend-chip rsi" :class="{ off: !showInd.rsi }">RSI14（超买超卖）</span>
-        <span class="legend-chip macd" :class="{ off: !showInd.macd }">MACD(12,26,9)（动能）</span>
-        <span class="legend-chip boll" :class="{ off: !showInd.boll }">BOLL(20,2)（波动区间）</span>
-        <span class="legend-chip don" :class="{ off: !showInd.don }">唐奇安(20)（区间通道）<b v-if="donValues" class="don-nums">
+        <span class="legend-chip ema clickable" :class="{ off: !showInd.ema }" role="button" tabindex="0" aria-pressed="showInd.ema" title="点击隐藏/显示" @click="toggleIndicator('ema')" @keydown.enter.prevent="toggleIndicator('ema')" @keydown.space.prevent="toggleIndicator('ema')">EMA20/EMA50（趋势）</span>
+        <span class="legend-chip rsi clickable" :class="{ off: !showInd.rsi }" role="button" tabindex="0" aria-pressed="showInd.rsi" title="点击隐藏/显示" @click="toggleIndicator('rsi')" @keydown.enter.prevent="toggleIndicator('rsi')" @keydown.space.prevent="toggleIndicator('rsi')">RSI14（超买超卖）</span>
+        <span class="legend-chip macd clickable" :class="{ off: !showInd.macd }" role="button" tabindex="0" aria-pressed="showInd.macd" title="点击隐藏/显示" @click="toggleIndicator('macd')" @keydown.enter.prevent="toggleIndicator('macd')" @keydown.space.prevent="toggleIndicator('macd')">MACD(12,26,9)（动能）</span>
+        <span class="legend-chip boll clickable" :class="{ off: !showInd.boll }" role="button" tabindex="0" aria-pressed="showInd.boll" title="点击隐藏/显示" @click="toggleIndicator('boll')" @keydown.enter.prevent="toggleIndicator('boll')" @keydown.space.prevent="toggleIndicator('boll')">BOLL(20,2)（波动区间）</span>
+        <span class="legend-chip don clickable" :class="{ off: !showInd.don }" role="button" tabindex="0" aria-pressed="showInd.don" title="点击隐藏/显示" @click="toggleIndicator('don')" @keydown.enter.prevent="toggleIndicator('don')" @keydown.space.prevent="toggleIndicator('don')">唐奇安(20)（区间通道）<b v-if="donValues" class="don-nums">
           {{ fmtNum(donValues.up) }} / {{ fmtNum(donValues.mid) }} / {{ fmtNum(donValues.low) }}</b></span>
-        <span class="legend-chip don-signal" :class="{ off: !showInd.don }">▲唐多（上破20根最高） / ▼唐空（下破20根最低）</span>
-        <span class="legend-chip trade-buy" :class="{ off: !showInd.trades }">▲ B（买入开仓）</span>
-        <span class="legend-chip trade-sell" :class="{ off: !showInd.trades }">▼ S（卖出开仓）</span>
-        <span class="legend-chip trade-close" :class="{ off: !showInd.trades }">● 平仓盈亏</span>
-        <span class="legend-chip hint" :class="{ off: !showInd.hints }">○ 指标买卖提示</span>
+        <span class="legend-chip don-signal clickable" :class="{ off: !showInd.don }" role="button" tabindex="0" aria-pressed="showInd.don" title="点击隐藏/显示" @click="toggleIndicator('don')" @keydown.enter.prevent="toggleIndicator('don')" @keydown.space.prevent="toggleIndicator('don')">▲唐多（上破20根最高） / ▼唐空（下破20根最低）</span>
+        <span class="legend-chip trade-buy clickable" :class="{ off: !showInd.trades }" role="button" tabindex="0" aria-pressed="showInd.trades" title="点击隐藏/显示" @click="toggleIndicator('trades')" @keydown.enter.prevent="toggleIndicator('trades')" @keydown.space.prevent="toggleIndicator('trades')">▲ B（买入开仓）</span>
+        <span class="legend-chip trade-sell clickable" :class="{ off: !showInd.trades }" role="button" tabindex="0" aria-pressed="showInd.trades" title="点击隐藏/显示" @click="toggleIndicator('trades')" @keydown.enter.prevent="toggleIndicator('trades')" @keydown.space.prevent="toggleIndicator('trades')">▼ S（卖出开仓）</span>
+        <span class="legend-chip trade-close clickable" :class="{ off: !showInd.trades }" role="button" tabindex="0" aria-pressed="showInd.trades" title="点击隐藏/显示" @click="toggleIndicator('trades')" @keydown.enter.prevent="toggleIndicator('trades')" @keydown.space.prevent="toggleIndicator('trades')">● 平仓盈亏</span>
+        <span class="legend-chip hint clickable" :class="{ off: !showInd.hints }" role="button" tabindex="0" aria-pressed="showInd.hints" title="点击隐藏/显示" @click="toggleIndicator('hints')" @keydown.enter.prevent="toggleIndicator('hints')" @keydown.space.prevent="toggleIndicator('hints')">○ 指标买卖提示</span>
         <em class="legend-note">ST=超级趋势翻转 · EMA=EMA20/50 交叉 · RSI=RSI 上穿30/下穿70 · 唐奇安多/空=收盘上破20根最高（做多）/下破20根最低（做空）</em>
       </div>
       <div class="indicator-state" v-if="indicatorState.length">
@@ -1310,6 +1327,7 @@ function loadIndicatorPrefs() {
 }
 
 const showInd = ref(loadIndicatorPrefs())
+const selectedIndicatorCount = computed(() => Object.values(showInd.value).filter(Boolean).length)
 
 function saveIndicatorPrefs() {
   try {
@@ -1351,6 +1369,12 @@ function applyIndicatorVisibility() {
 
 function toggleIndicator(key) {
   showInd.value = { ...showInd.value, [key]: !showInd.value[key] }
+  saveIndicatorPrefs()
+  applyIndicatorVisibility()
+}
+
+function setAllIndicators(on) {
+  showInd.value = Object.fromEntries(INDICATOR_OPTIONS.map((opt) => [opt.key, on]))
   saveIndicatorPrefs()
   applyIndicatorVisibility()
 }
@@ -1720,22 +1744,40 @@ onBeforeUnmount(() => {
 }
 .symbol-link:hover { color: #7dd3fc; }
 
-.ind-toggle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
-.toggle-title { font-size: 12px; color: #94a3b8; }
-.toggle-chip {
-  padding: 3px 9px; font-size: 12px; border-radius: 999px; cursor: pointer;
-  background: transparent; color: #64748b;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  transition: all 0.15s;
+.indicator-picker {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.05);
 }
-.toggle-chip:hover { border-color: rgba(148, 163, 184, 0.6); color: #cbd5e1; }
-.toggle-chip.on {
-  background: rgba(56, 189, 248, 0.14);
-  border-color: rgba(56, 189, 248, 0.6);
-  color: #7dd3fc;
+.picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.picker-head > div:first-child { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.picker-head strong { font-size: 14px; color: #e2e8f0; }
+.picker-head span { font-size: 12px; color: #7dd3fc; }
+.picker-actions { display: flex; gap: 6px; }
+.picker-actions button {
+  padding: 3px 10px; font-size: 12px; cursor: pointer; color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 6px; background: transparent;
 }
-.toggle-note { font-style: normal; font-size: 11px; color: #475569; margin-left: 4px; }
+.picker-actions button:hover { border-color: #38bdf8; color: #7dd3fc; }
+.picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.picker-option {
+  display: grid; grid-template-columns: 18px 1fr; column-gap: 7px; row-gap: 2px;
+  align-items: center; padding: 8px 10px; cursor: pointer; user-select: none;
+  border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 8px; background: rgba(15, 23, 42, 0.55);
+}
+.picker-option:hover { border-color: rgba(56, 189, 248, 0.6); }
+.picker-option.checked { border-color: rgba(56, 189, 248, 0.65); background: rgba(56, 189, 248, 0.1); }
+.picker-option input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #0ea5e9; }
+.picker-option span { font-size: 13px; color: #e2e8f0; }
+.picker-option small { grid-column: 2; font-size: 11px; color: #94a3b8; }
+.toggle-note { display: block; font-style: normal; font-size: 11px; color: #94a3b8; margin: 10px 0 0; }
+@media (max-width: 900px) { .picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .picker-grid { grid-template-columns: 1fr; } }
 .legend-chip.off { opacity: 0.32; text-decoration: line-through; }
+.legend-chip.clickable { cursor: pointer; }
+.legend-chip.clickable:hover { filter: brightness(1.25); }
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {
