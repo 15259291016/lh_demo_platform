@@ -126,6 +126,8 @@
         </template>
       </main>
     </template>
+
+    <ToastHost v-if="auth.loggedIn" />
   </div>
 </template>
 
@@ -137,6 +139,7 @@ import KlineChart from './components/KlineChart.vue'
 import ProfitCard from './components/ProfitCard.vue'
 import TradePanel from './components/TradePanel.vue'
 import TradesTable from './components/TradesTable.vue'
+import ToastHost from './components/ToastHost.vue'
 import { useAccountStore } from './stores/account'
 import { useAuthStore } from './stores/auth'
 import { useExnessStore } from './stores/exness'

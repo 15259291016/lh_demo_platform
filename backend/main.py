@@ -20,6 +20,7 @@ from stats_service import StrategyStatsService
 
 import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
 import trade_sl_tp  # 单笔止损止盈共享模块
+import lot_size  # 手数模式（自动 / 自定义）共享模块
 
 logging.basicConfig(
     level=logging.INFO,
@@ -847,6 +848,95 @@ def risk_trade_save(payload: dict = Body(...)) -> dict:
     except Exception as e:
         _raise(e, 500, "保存单笔止损止盈配置失败")
 
+
+# ══════════════════════════════════════════════════════════════════════════
+# 手数模式（自动计算 / 自定义手数）
+# 配置落盘 runtime/lot_size.json，策略每轮读取，保存后下一轮即生效
+
+@app.get("/api/exness/lot")
+def lot_get() -> dict:
+    """读取各策略的手数模式（按策略独立配置）。"""
+    try:
+        cfg = lot_size.load_config(force=True)
+        risk_pct = 0.0
+        symbol = "XAUUSDm"
+        try:
+            raw = json.loads((Path(ROOT_DIR) / "setting.json").read_text(encoding="utf-8"))
+            fun = raw.get("EXNESS_FUN", {})
+            risk_pct = float(fun.get("risk_pct", 0) or 0)
+            symbol = str(fun.get("symbol") or symbol)
+        except Exception:
+            pass
+        try:
+            meta = exn.symbol_meta(symbol) or {}
+        except Exception:
+            meta = {}
+
+        rows = []
+        for name, spec in lot_size.STRATEGY_SPEC.items():
+            entry = cfg["strategies"].get(name, {})
+            rows.append({
+                "name": name,
+                "label": spec.get("label", name),
+                "mode": entry.get("mode", "fixed"),
+                "fixed_lot": entry.get("fixed_lot", 0.01),
+                "supports_auto": bool(spec.get("supports_auto")),
+            })
+
+        return {
+            "ok": True,
+            "strategies": rows,
+            "updated_at": cfg.get("updated_at", ""),
+            "risk_pct": risk_pct,
+            "symbol": symbol,
+            "volume_min": meta.get("volume_min"),
+            "volume_step": meta.get("volume_step"),
+        }
+    except Exception as e:
+        _raise(e, 502, "读取手数设置失败")
+
+
+@app.post("/api/exness/lot")
+def lot_save(payload: dict = Body(...)) -> dict:
+    """按策略保存手数模式：mode=auto 由策略计算，mode=fixed 用 fixed_lot。"""
+    strategies = payload.get("strategies")
+    if not isinstance(strategies, dict) or not strategies:
+        raise HTTPException(status_code=422, detail="strategies 必须是非空对象")
+
+    cleaned: dict[str, dict] = {}
+    for name, patch in strategies.items():
+        if name not in lot_size.STRATEGY_SPEC:
+            raise HTTPException(status_code=422, detail=f"未知策略 {name}")
+        if not isinstance(patch, dict):
+            raise HTTPException(status_code=422, detail=f"{name} 配置格式错误")
+
+        item: dict = {}
+        if "mode" in patch:
+            mode = str(patch["mode"]).lower().strip()
+            if mode not in lot_size.VALID_MODES:
+                raise HTTPException(status_code=422, detail=f"{name}.mode 仅支持 auto / fixed")
+            if mode == "auto" and not lot_size.STRATEGY_SPEC[name].get("supports_auto"):
+                raise HTTPException(status_code=422, detail=f"{name} 不支持自动计算手数")
+            item["mode"] = mode
+        if "fixed_lot" in patch:
+            try:
+                lot = float(patch["fixed_lot"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{name}.fixed_lot 必须是数字")
+            if lot <= 0:
+                raise HTTPException(status_code=422, detail=f"{name}.fixed_lot 必须大于 0")
+            if lot > 100:
+                raise HTTPException(status_code=422, detail=f"{name}.fixed_lot 过大（上限 100 手）")
+            item["fixed_lot"] = lot
+        cleaned[name] = item
+
+    try:
+        lot_size.save_config(cleaned)
+        return lot_get()
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise(e, 500, "保存手数设置失败")
 
 
 @app.on_event("startup")

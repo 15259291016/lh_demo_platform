@@ -55,6 +55,9 @@
     <!-- ══ 单笔止损止盈 ══ -->
     <TradeSlTpPanel v-if="section === 'risk'" />
 
+    <!-- ══ 手数设置（自动 / 自定义） ══ -->
+    <LotModePanel v-if="section === 'risk'" />
+
     <!-- ══ 策略盈亏统计 ══ -->
     <StrategyStats v-if="section === 'strategy'" />
 
@@ -411,6 +414,7 @@ import { useExnessStore } from '../stores/exness'
 import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
+import LotModePanel from './LotModePanel.vue'
 
 const props = defineProps({
   // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy

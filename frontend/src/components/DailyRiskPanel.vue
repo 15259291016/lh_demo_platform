@@ -6,15 +6,16 @@
         <span v-if="risk.view && risk.view.principal > 0" class="principal">
           本金基准 {{ risk.view.principal.toFixed(2) }} USD
         </span>
+        <span v-if="risk.dirty" class="dirty-dot">● 有未保存修改</span>
         <button class="refresh-btn" :disabled="risk.loading" @click="risk.load()">
           {{ risk.loading ? '刷新中…' : '刷新' }}
         </button>
         <button
           class="refresh-btn primary"
-          :disabled="risk.saving || !risk.dirty"
+          :disabled="risk.saving"
           @click="onSave"
         >
-          {{ risk.saving ? '保存中…' : risk.dirty ? '保存修改' : '已保存' }}
+          {{ risk.saving ? '保存中…' : '保存' }}
         </button>
       </div>
     </div>
@@ -118,6 +119,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useDailyRiskStore } from '../stores/dailyRisk'
+import { failText, showToast } from '../utils/toast'
 
 const risk = useDailyRiskStore()
 const savedTip = ref('')
@@ -153,11 +155,11 @@ function badgeClass(s) {
 }
 
 async function onSave() {
-  savedTip.value = ''
   const ok = await risk.save()
   if (ok) {
-    savedTip.value = '已保存，策略下一轮扫描即按新额度判定'
-    setTimeout(() => { savedTip.value = '' }, 4000)
+    showToast('ok', '保存成功，策略下一轮扫描即按新额度判定')
+  } else {
+    showToast('fail', `保存失败：${failText(risk.error)}`)
   }
 }
 
@@ -182,6 +184,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.dirty-dot { font-size: 12px; color: #fbbf24; }
 .toolbar {
   display: flex;
   gap: 8px;

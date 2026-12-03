@@ -1,0 +1,168 @@
+"""手数模式共享模块（策略与后端共用），**按策略独立配置**。
+
+每个策略一段配置：
+  gold_trade      : mode=auto 按「净值 × 风险% × 复利 × 占用倍率」计算；mode=fixed 用固定手数
+  gold_box_hedge  : 只有固定手数（mode=fixed），auto 视为沿用 setting.json 里的 lot
+
+配置落盘 runtime/lot_size.json，策略每轮读取，前端改完下一轮即生效，无需重启。
+旧版是单条全局配置（根节点直接放 mode/fixed_lot），读取时会自动迁移到 gold_trade。
+"""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
+
+_ROOT = Path(__file__).resolve().parents[2]
+_PATH = _ROOT / "runtime" / "lot_size.json"
+
+VALID_MODES = ("auto", "fixed")
+VERSION = 2
+
+# 每个策略的默认值与能力
+STRATEGY_SPEC: dict[str, dict] = {
+    "gold_trade": {
+        "label": "黄金快攻",
+        "mode": "auto",
+        "fixed_lot": 0.03,
+        "supports_auto": True,
+    },
+    "gold_box_hedge": {
+        "label": "箱体对冲",
+        "mode": "fixed",
+        "fixed_lot": 0.01,
+        "supports_auto": False,
+    },
+}
+
+_CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}
+_TTL = 1.0  # 秒；文件 mtime 未变时直接复用
+
+
+def _entry_default(name: str) -> dict:
+    spec = STRATEGY_SPEC.get(name, {})
+    return {
+        "mode": spec.get("mode", "fixed"),
+        "fixed_lot": float(spec.get("fixed_lot", 0.01)),
+    }
+
+
+def default_config() -> dict:
+    return {
+        "version": VERSION,
+        "updated_at": "",
+        "strategies": {name: _entry_default(name) for name in STRATEGY_SPEC},
+    }
+
+
+def _normalize_entry(name: str, raw: Any) -> dict:
+    out = _entry_default(name)
+    supports_auto = bool(STRATEGY_SPEC.get(name, {}).get("supports_auto", False))
+    if isinstance(raw, dict):
+        mode = str(raw.get("mode", out["mode"])).lower().strip()
+        if mode not in VALID_MODES:
+            mode = out["mode"]
+        if mode == "auto" and not supports_auto:
+            mode = "fixed"
+        out["mode"] = mode
+        try:
+            lot = round(float(raw.get("fixed_lot", out["fixed_lot"])), 2)
+        except (TypeError, ValueError):
+            lot = out["fixed_lot"]
+        out["fixed_lot"] = lot if lot > 0 else out["fixed_lot"]
+    return out
+
+
+def _normalize(raw: Any) -> dict:
+    cfg = default_config()
+    if not isinstance(raw, dict):
+        return cfg
+
+    # 旧格式迁移：根节点直接有 mode，视为 gold_trade 的配置
+    if "mode" in raw and "strategies" not in raw:
+        cfg["strategies"]["gold_trade"] = _normalize_entry("gold_trade", raw)
+
+    entries = raw.get("strategies")
+    if isinstance(entries, dict):
+        for name in STRATEGY_SPEC:
+            if name in entries:
+                cfg["strategies"][name] = _normalize_entry(name, entries[name])
+
+    cfg["updated_at"] = str(raw.get("updated_at", "") or "")
+    try:
+        cfg["version"] = int(raw.get("version", VERSION) or VERSION)
+    except (TypeError, ValueError):
+        cfg["version"] = VERSION
+    return cfg
+
+
+def load_config(force: bool = False) -> dict:
+    """读取全部策略的手数配置（带 mtime 缓存，改动 1 秒内生效）。"""
+    now = time.time()
+    try:
+        mtime = _PATH.stat().st_mtime
+    except OSError:
+        return default_config()
+
+    if (
+        not force
+        and _CACHE["data"] is not None
+        and _CACHE["mtime"] == mtime
+        and now - _CACHE["ts"] < _TTL
+    ):
+        return _CACHE["data"]
+
+    try:
+        raw = json.loads(_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default_config()
+
+    cfg = _normalize(raw)
+    _CACHE.update({"mtime": mtime, "ts": now, "data": cfg})
+    return cfg
+
+
+def get_entry(name: str) -> dict:
+    """取某个策略的手数配置：{"mode": "auto|fixed", "fixed_lot": float}"""
+    return load_config()["strategies"].get(name, _entry_default(name))
+
+
+def save_config(entries: dict[str, dict]) -> dict:
+    """按策略合并保存，返回归一化后的完整配置。"""
+    cfg = load_config(force=True)
+    for name, patch in (entries or {}).items():
+        if name not in STRATEGY_SPEC:
+            continue
+        merged = dict(cfg["strategies"].get(name, _entry_default(name)))
+        if isinstance(patch, dict):
+            merged.update({k: v for k, v in patch.items() if k in ("mode", "fixed_lot")})
+        cfg["strategies"][name] = _normalize_entry(name, merged)
+
+    cfg["version"] = VERSION
+    cfg["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _PATH.parent.mkdir(parents=True, exist_ok=True)
+    _PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _CACHE.update({"mtime": _PATH.stat().st_mtime, "ts": time.time(), "data": cfg})
+    return cfg
+
+
+def normalize_lot(lot: float, sym_info: Any) -> float:
+    """按品种 volume_step / min / max 归一化手数。"""
+    step = float(getattr(sym_info, "volume_step", 0) or 0.01)
+    if step > 0:
+        lot = round(lot / step) * step
+    vmin = float(getattr(sym_info, "volume_min", 0) or 0.01)
+    vmax = float(getattr(sym_info, "volume_max", 0) or 100.0)
+    lot = max(vmin, min(lot, vmax))
+    return round(lot, 2)
+
+
+def resolve_lot(name: str, sym_info: Any, fallback: float) -> Optional[float]:
+    """自定义手数模式下返回归一化手数；自动模式返回 None（交回策略自己算）。"""
+    entry = get_entry(name)
+    if entry.get("mode") != "fixed":
+        return None
+    lot = float(entry.get("fixed_lot") or fallback)
+    return normalize_lot(lot, sym_info)

@@ -27,6 +27,7 @@ import numpy as np
 # 单日止盈止损共享模块（与后端共用同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
+import lot_size  # 手数模式（按策略独立配置）  # noqa: E402
 
 
 TIMEFRAME_MAP = {
@@ -410,6 +411,13 @@ def daily_guard(cfg: BoxHedgeConfig) -> dict:
 def run(cfg: BoxHedgeConfig):
     print("\n" + "#" * 64)
     print(f"  黄金箱体对冲策略已启动  品种={cfg.symbol} 周期={cfg.timeframe} DRY={cfg.dry_run}")
+    _le = lot_size.get_entry("gold_box_hedge")
+    _lot_txt = (
+        f"自定义 {_le.get('fixed_lot')} 手/腿"
+        if _le.get("mode") == "fixed"
+        else f"沿用配置 {cfg.lot} 手/腿"
+    )
+    print(f"  手数={_lot_txt}（前端「手数设置」可改，热生效）")
     print("#" * 64)
 
     while True:
@@ -461,8 +469,14 @@ def run(cfg: BoxHedgeConfig):
 
         if STAT.pair is None and not positions:
             if box is not None:
-                buy_lot = cfg.lot
-                sell_lot = cfg.lot * cfg.hedge_ratio
+                _le = lot_size.get_entry("gold_box_hedge")
+                _base_lot = (
+                    float(_le.get("fixed_lot") or cfg.lot)
+                    if _le.get("mode") == "fixed"
+                    else cfg.lot
+                )
+                buy_lot = _base_lot
+                sell_lot = _base_lot * cfg.hedge_ratio
 
                 bt = send_market(cfg, 1, buy_lot, "BOX-HEDGE-BUY")
                 if bt is None:

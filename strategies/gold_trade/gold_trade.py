@@ -58,6 +58,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
+import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -888,7 +889,17 @@ def get_position_usage_multiplier(cfg: FunConfig) -> tuple:
 
 
 def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
-    """基于净值风险 + 连胜复利 + 仓位占用倍率计算手数"""
+    """计算手数。
+
+    手数模式由 runtime/lot_size.json 控制（前端「手数设置」面板）：
+      - fixed：直接用用户填的固定手数，忽略风险比例 / 复利 / 占用倍率
+      - auto ：按净值风险 + 连胜复利 + 仓位占用倍率计算（原有逻辑）
+    """
+    if lot_size.get_entry("gold_trade").get("mode") == "fixed":
+        sym = get_symbol_info(cfg.symbol)
+        lot = lot_size.resolve_lot("gold_trade", sym, cfg.min_lot) or cfg.min_lot
+        return lot, 1.0, 0.0
+
     equity = get_equity()
     if equity <= 0:
         return cfg.min_lot, cfg.pos_mult_mid_usage, 0.0
@@ -1728,6 +1739,11 @@ def run_loop(cfg: FunConfig) -> None:
     print(f"  黄金快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
     print(f"  风险={cfg.risk_pct}%/笔（仅用于手数换算，不挂服务器止损）")
+    _lotc = lot_size.get_entry("gold_trade")
+    if _lotc.get("mode") == "fixed":
+        print(f"  手数模式=自定义（固定 {_lotc.get('fixed_lot')} 手，忽略风险比例与复利）")
+    else:
+        print("  手数模式=自动（净值 × 风险% × 复利 × 占用倍率）")
     print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     _sl_entry = trade_sl_tp.get_entry("gold_trade")
