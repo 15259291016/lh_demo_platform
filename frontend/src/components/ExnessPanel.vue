@@ -324,7 +324,10 @@
 
     <!-- 持仓列表 -->
     <section class="card" v-if="section === 'trade'">
-      <h2>当前持仓</h2>
+      <div class="card-header">
+        <h2>当前持仓</h2>
+        <span class="sync-tip" :class="{ warn: ticksStale }">{{ syncText }}</span>
+      </div>
       <p v-if="exness.positionsError" class="error-tip">{{ exness.positionsError }}</p>
       <div class="positions-scroll-box">
         <table>
@@ -1263,6 +1266,51 @@ function stopKlinePoll() {
 let tickWs = null
 let tickReconnectTimer = null
 
+// 数据新鲜度：WS 每 100ms 推一次持仓，超过 8 秒没消息说明连接已断（休眠/切网时 onclose 可能不触发）
+const wsLastTickAt = ref(0)
+const nowMs = ref(Date.now())
+const ticksStale = computed(
+  () => wsLastTickAt.value > 0 && nowMs.value - wsLastTickAt.value > 8000,
+)
+const syncText = computed(() => {
+  if (ticksStale.value) {
+    const sec = Math.round((nowMs.value - wsLastTickAt.value) / 1000)
+    return `实时推送中断 ${sec}s，正在重连…`
+  }
+  if (!wsLastTickAt.value) return '同步中…'
+  return `已同步 ${new Date(wsLastTickAt.value).toLocaleTimeString('zh-CN', { hour12: false })}`
+})
+
+let posFallbackTimer = null
+let tickWatchdogTimer = null
+let clockTimer = null
+
+function startRealtimeGuards() {
+  stopRealtimeGuards()
+  clockTimer = setInterval(() => { nowMs.value = Date.now() }, 1000)
+  // 看门狗：8 秒没有推送就强制重建连接
+  tickWatchdogTimer = setInterval(() => {
+    if (!wsLastTickAt.value) return
+    if (Date.now() - wsLastTickAt.value > 8000) {
+      wsLastTickAt.value = Date.now()   // 避免每次看门狗都重连
+      startTickWs()
+    }
+  }, 5000)
+  // 兜底：每 10 秒用 REST 校准一次持仓，推送丢了也不会停在旧数据
+  posFallbackTimer = setInterval(() => {
+    exness.loadPositions()
+  }, 10000)
+}
+
+function stopRealtimeGuards() {
+  for (const t of [posFallbackTimer, tickWatchdogTimer, clockTimer]) {
+    if (t) clearInterval(t)
+  }
+  posFallbackTimer = null
+  tickWatchdogTimer = null
+  clockTimer = null
+}
+
 function startTickWs() {
   stopTickWs()
   if (tickReconnectTimer) {
@@ -1277,6 +1325,7 @@ function startTickWs() {
     try {
       const payload = JSON.parse(evt.data)
       if (payload?.type !== 'tick') return
+      wsLastTickAt.value = Date.now()
 
       // 价格每个 tick 都更新（即使没有 last_bar）
       if (payload.tick) {
@@ -1423,6 +1472,7 @@ onMounted(async () => {
   startTradeMarkPoll(20000)
   exness.startGridWs() // 实时推送
   startTickWs() // 官方MT5 SDK tick驱动
+  startRealtimeGuards()
   startKlinePoll(5000) // 仅做兜底，不参与实时价格展示
 
   handleScrollForFloatingPositions()
@@ -1460,6 +1510,7 @@ onBeforeUnmount(() => {
   if (dcChart) { dcChart.remove(); dcChart = null }
   window.removeEventListener('scroll', handleScrollForFloatingPositions)
   stopTickWs()
+  stopRealtimeGuards()
   stopKlinePoll()
   stopLogsPoll()
   stopTradeMarkPoll()
@@ -1576,6 +1627,8 @@ onBeforeUnmount(() => {
 }
 .symbol-link:hover { color: #7dd3fc; }
 
+.sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
+.sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {
   max-height: 260px;
   overflow: auto;

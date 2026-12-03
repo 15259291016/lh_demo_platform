@@ -53,9 +53,19 @@ class BoxHedgeConfig:
     ema_slow: int = 21
 
     # 箱体识别
-    box_lookback: int = 40
-    max_box_width_atr_mult: float = 2.8
-    max_ema_spread_atr_mult: float = 0.45
+    box_lookback: int = 40          # 兼容旧配置（新算法用扫描区间）
+    box_scan_min: int = 20          # 自适应窗口：最小根数
+    box_scan_max: int = 80          # 自适应窗口：最大根数
+    box_scan_step: int = 5
+    max_box_width_atr_mult: float = 6.0    # 区间高度 / ATR 上限（40 根极差天然是 4~8 倍 ATR）
+    max_ema_spread_atr_mult: float = 1.0   # 快慢均线粘合上限（同时计入评分）
+    min_box_touches: int = 2        # 上下沿各至少被触碰几次
+    box_touch_ratio: float = 0.15   # 距边沿多少比例算"触碰"
+    max_box_slope_atr: float = 1.2  # 保留兼容
+    max_box_drift_atr: float = 1.2  # 整段区间内累计漂移上限（单位 ATR）
+    box_width_pct_max: float = 0.30  # 宽度在近期历史中的分位上限（0~1，越低越严）
+    box_hist_bars: int = 400        # 计算分位用的历史长度
+    min_box_score: float = 55.0     # 综合评分门槛（0-100）
 
     # 对冲执行
     lot: float = 0.01
@@ -117,8 +127,18 @@ def load_config(setting_path: Path):
         ema_fast=int(raw.get("ema_fast", 8)),
         ema_slow=int(raw.get("ema_slow", 21)),
         box_lookback=int(raw.get("box_lookback", 40)),
-        max_box_width_atr_mult=float(raw.get("max_box_width_atr_mult", 2.8)),
-        max_ema_spread_atr_mult=float(raw.get("max_ema_spread_atr_mult", 0.45)),
+        max_box_width_atr_mult=float(raw.get("max_box_width_atr_mult", 6.0)),
+        max_ema_spread_atr_mult=float(raw.get("max_ema_spread_atr_mult", 1.0)),
+        box_scan_min=int(raw.get("box_scan_min", 20)),
+        box_scan_max=int(raw.get("box_scan_max", 80)),
+        box_scan_step=int(raw.get("box_scan_step", 5)),
+        min_box_touches=int(raw.get("min_box_touches", 2)),
+        box_touch_ratio=float(raw.get("box_touch_ratio", 0.15)),
+        max_box_slope_atr=float(raw.get("max_box_slope_atr", 1.2)),
+        max_box_drift_atr=float(raw.get("max_box_drift_atr", 1.2)),
+        box_width_pct_max=float(raw.get("box_width_pct_max", 0.30)),
+        box_hist_bars=int(raw.get("box_hist_bars", 400)),
+        min_box_score=float(raw.get("min_box_score", 55.0)),
         lot=float(raw.get("lot", 0.01)),
         hedge_ratio=float(raw.get("hedge_ratio", 1.0)),
         edge_trigger_ratio=float(raw.get("edge_trigger_ratio", 0.18)),
@@ -184,6 +204,86 @@ def get_positions(cfg: BoxHedgeConfig):
     if pos is None:
         return []
     return [p for p in pos if p.magic == cfg.magic]
+
+
+_BOX_PAIR_FILE = Path(__file__).resolve().parents[2] / "runtime" / "box_pair.json"
+
+
+def save_pair_file(pair: dict) -> None:
+    """把当前对冲对写到 runtime/box_pair.json，供重启后接管。"""
+    try:
+        _BOX_PAIR_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _BOX_PAIR_FILE.write_text(json.dumps(pair, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        print(f"  [状态] 保存对冲状态失败: {exc}")
+
+
+def clear_pair_file() -> None:
+    try:
+        if _BOX_PAIR_FILE.exists():
+            _BOX_PAIR_FILE.unlink()
+    except Exception:
+        pass
+
+
+def load_pair_file() -> Optional[dict]:
+    try:
+        if _BOX_PAIR_FILE.exists():
+            return json.loads(_BOX_PAIR_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return None
+
+
+def recover_pair(cfg: BoxHedgeConfig) -> None:
+    """重启后接管已有对冲腿，避免双腿变成无人管理的孤儿仓。"""
+    positions = get_positions(cfg)
+    if not positions:
+        clear_pair_file()
+        return
+
+    ids = {p.ticket for p in positions}
+    saved = load_pair_file()
+    if saved and (saved.get("buy_ticket") in ids or saved.get("sell_ticket") in ids):
+        saved["buy_closed"] = saved.get("buy_ticket") not in ids
+        saved["sell_closed"] = saved.get("sell_ticket") not in ids
+        STAT.pair = saved
+        save_pair_file(saved)
+        print(
+            f"[恢复] 已接管对冲 BUY={saved.get('buy_ticket')}({'持' if not saved['buy_closed'] else '已平'}) "
+            f"SELL={saved.get('sell_ticket')}({'持' if not saved['sell_closed'] else '已平'}) "
+            f"区间 {saved['lower']:.2f}-{saved['upper']:.2f}"
+        )
+        return
+
+    buys = [p for p in positions if p.type == mt5.POSITION_TYPE_BUY]
+    sells = [p for p in positions if p.type == mt5.POSITION_TYPE_SELL]
+    if len(positions) == 2 and len(buys) == 1 and len(sells) == 1:
+        b, s = buys[0], sells[0]
+        rates = get_rates(cfg.symbol, cfg.timeframe, max(60, cfg.box_scan_max + 20))
+        atr = float(calc_atr(rates, cfg.atr_period)[-2]) if rates is not None and len(rates) >= 3 else 0.0
+        pad = atr * 2.0 if atr > 0 else 5.0
+        hi = max(b.price_open, s.price_open) + pad
+        lo = min(b.price_open, s.price_open) - pad
+        STAT.pair = {
+            "buy_ticket": b.ticket,
+            "sell_ticket": s.ticket,
+            "buy_closed": False,
+            "sell_closed": False,
+            "upper": hi,
+            "lower": lo,
+            "center": (hi + lo) / 2.0,
+            "width": hi - lo,
+            "atr": atr if atr > 0 else pad / 2.0,
+        }
+        save_pair_file(STAT.pair)
+        print(f"[恢复] 无状态文件，按持仓重建区间 {lo:.2f}-{hi:.2f}（ATR {atr:.2f}）")
+        return
+
+    for p_ in positions:
+        print(f"[恢复] 持仓无法配对 ticket={p_.ticket} {p_.type} {p_.volume}，立即平仓")
+        close_pos(cfg, p_, "BOX-recover-orphan")
+    clear_pair_file()
 
 
 def normalize_volume(cfg: BoxHedgeConfig, volume: float) -> Optional[float]:
@@ -296,7 +396,146 @@ def close_pos(cfg: BoxHedgeConfig, pos, reason: str, update_stats: bool = True) 
     return pnl
 
 
+_LAST_BOX_REASON = ""
+_LAST_BOX_LOG: dict = {}
+
+
+def gb_reason() -> str:
+    return _LAST_BOX_REASON or "未知"
+
+
+def _width_percentile(highs, lows, look: int, width: float, hist_bars: int):
+    """当前区间宽度在「同样 look 根」的历史区间宽度分布中的分位（0~1，越小越窄）。"""
+    hi = np.asarray(highs, dtype=float)
+    lo = np.asarray(lows, dtype=float)
+    n = len(hi)
+    if n < look + 20:
+        return None
+
+    start = max(look, n - max(hist_bars, 120))
+    widths = []
+    # 用滑动窗口统计历史同长度区间的宽度
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    seg_hi = hi[start - look:]
+    seg_lo = lo[start - look:]
+    if len(seg_hi) < look:
+        return None
+    win_hi = sliding_window_view(seg_hi, look)
+    win_lo = sliding_window_view(seg_lo, look)
+    widths = (win_hi.max(axis=1) - win_lo.min(axis=1))
+    if widths.size == 0:
+        return None
+    return float((widths <= width).mean())
+
+
+def analyze_box(highs, lows, closes, atr: float, cfg: BoxHedgeConfig):
+    """纯函数：在 [box_scan_min, box_scan_max] 里找最像箱体的一段，返回 (box, 说明)。
+
+    评分（0-100）：
+      宽度 35 —— 区间高度 / ATR，越窄越高
+      触碰 30 —— 上下沿各被触碰的次数（各 3 次满分）
+      贴合 20 —— 收盘落在区间内部（去掉上下 10% 缓冲）的比例
+      平缓 15 —— 收盘线性回归斜率 / ATR，越平越高
+    硬条件：宽度 ≤ 上限、上下沿触碰各 ≥ min_box_touches、斜率 ≤ 上限、EMA 粘合 ≤ 上限。
+    """
+    n = len(closes)
+    if n < cfg.box_scan_min + 3 or atr <= 0:
+        return None, "K 线不足"
+
+    hi = np.asarray(highs, dtype=float)
+    lo = np.asarray(lows, dtype=float)
+    cl = np.asarray(closes, dtype=float)
+
+    fast = calc_ema(cl, cfg.ema_fast)
+    slow = calc_ema(cl, cfg.ema_slow)
+    spread = abs(float(fast[-2] - slow[-2]))
+    if spread > atr * cfg.max_ema_spread_atr_mult:
+        return None, f"EMA 未粘合({spread / atr:.2f}ATR>上限{cfg.max_ema_spread_atr_mult})"
+
+    upper_scan = min(cfg.box_scan_max, n - 2)
+    if upper_scan < cfg.box_scan_min:
+        return None, "K 线不足"
+
+    best = None
+    best_score = -1.0
+    best_detail = ""
+    rejects: list[str] = []
+
+    for look in range(cfg.box_scan_min, upper_scan + 1, max(cfg.box_scan_step, 1)):
+        hs = hi[-look:]
+        ls = lo[-look:]
+        cs = cl[-look:]
+        hh = float(hs.max())
+        ll = float(ls.min())
+        width = hh - ll
+        if width <= 0:
+            continue
+
+        wr = width / atr
+        # 绝对阈值 + 相对分位：波动整体放大时，只要这段是近期「最窄的那一档」也算箱体
+        if wr > cfg.max_box_width_atr_mult:
+            pct = _width_percentile(hi, lo, look, width, cfg.box_hist_bars)
+            if pct is None or pct > cfg.box_width_pct_max:
+                _pct_txt = "—" if pct is None else f"{pct * 100:.0f}%"
+                rejects.append(f"{look}根宽{wr:.1f}(分位{_pct_txt})")
+                continue
+
+        tol = width * cfg.box_touch_ratio
+        up = int((hs >= hh - tol).sum())
+        dn = int((ls <= ll + tol).sum())
+        if up < cfg.min_box_touches or dn < cfg.min_box_touches:
+            rejects.append(f"{look}根触碰{up}/{dn}")
+            continue
+
+        buf = width * 0.10
+        inside = float(((cs >= ll + buf) & (cs <= hh - buf)).mean())
+        slope_per_bar = abs(float(np.polyfit(np.arange(look), cs, 1)[0]))
+        drift = slope_per_bar * look / atr          # 整段累计漂移（ATR 倍数）
+        if drift > cfg.max_box_drift_atr:
+            rejects.append(f"{look}根漂移{drift:.1f}")
+            continue
+
+        score = (
+            # 宽度评分用绝对刻度（3ATR 满分 → 10ATR 归零），不再随上限变化，
+            # 否则调上限会让同一段行情的评分跳变、阈值失去可比性
+            max(0.0, min(1.0, (10.0 - wr) / 7.0)) * 30.0
+            + min(up, 3) / 3.0 * 12.5
+            + min(dn, 3) / 3.0 * 12.5
+            + inside * 20.0
+            + max(0.0, 1.0 - drift / max(cfg.max_box_drift_atr, 1e-9)) * 15.0
+            + max(0.0, 1.0 - spread / max(atr * cfg.max_ema_spread_atr_mult, 1e-9)) * 10.0
+        )
+        if score > best_score:
+            best_score = score
+            best = {
+                "upper": hh,
+                "lower": ll,
+                "center": (hh + ll) / 2.0,
+                "width": width,
+                "atr": atr,
+                "look": look,
+                "score": round(score, 1),
+                "touches": (up, dn),
+                "slope": round(slope_per_bar, 3),
+                "drift": round(drift, 2),
+            }
+            best_detail = (
+                f"{look}根 宽{wr:.1f}ATR 触碰{up}/{dn} 漂移{drift:.1f} 评分{score:.0f}"
+            )
+
+    if best is None:
+        tail = "，".join(rejects[-2:]) if rejects else "无合格候选"
+        return None, tail
+    if best_score < cfg.min_box_score:
+        return None, f"最佳 {best_detail}（门槛 {cfg.min_box_score:.0f}）"
+    return best, best_detail
+
+
 def detect_box(cfg: BoxHedgeConfig):
+    """识别箱体：人工箱体优先，否则自适应窗口 + 打分。"""
+    global _LAST_BOX_REASON
+
     # 人工箱体优先
     if cfg.manual_box_enabled and cfg.manual_box_upper > cfg.manual_box_lower > 0:
         upper = float(cfg.manual_box_upper)
@@ -307,35 +546,20 @@ def detect_box(cfg: BoxHedgeConfig):
         atr0 = 5.0
         if rates0 is not None and len(rates0) > cfg.atr_period + 2:
             atr0 = float(calc_atr(rates0, cfg.atr_period)[-2])
-        return {"upper": upper, "lower": lower, "center": center, "width": width, "atr": atr0, "manual": True}
+        _LAST_BOX_REASON = "人工箱体"
+        return {"upper": upper, "lower": lower, "center": center, "width": width,
+                "atr": atr0, "manual": True, "score": 100.0, "look": 0}
 
-    rates = get_rates(cfg.symbol, cfg.timeframe, cfg.bars)
-    if rates is None or len(rates) < max(cfg.box_lookback + 5, 60):
+    rates = get_rates(cfg.symbol, cfg.timeframe, max(cfg.bars, cfg.box_scan_max + 20))
+    if rates is None or len(rates) < cfg.box_scan_min + 5:
+        _LAST_BOX_REASON = "K 线不足"
         return None
 
-    closes = rates["close"]
-    highs = rates["high"]
-    lows = rates["low"]
     atr_arr = calc_atr(rates, cfg.atr_period)
-    fast = calc_ema(closes, cfg.ema_fast)
-    slow = calc_ema(closes, cfg.ema_slow)
-
-    atr = float(atr_arr[-2])
-    if atr <= 0:
-        return None
-
-    look = cfg.box_lookback
-    hh = float(np.max(highs[-(look+1):-1]))
-    ll = float(np.min(lows[-(look+1):-1]))
-    width = hh - ll
-    ema_spread = abs(float(fast[-2] - slow[-2]))
-
-    is_box = (width <= atr * cfg.max_box_width_atr_mult) and (ema_spread <= atr * cfg.max_ema_spread_atr_mult)
-    if not is_box:
-        return None
-
-    center = (hh + ll) / 2.0
-    return {"upper": hh, "lower": ll, "center": center, "width": width, "atr": atr}
+    atr = float(atr_arr[-2]) if len(atr_arr) >= 3 else 0.0
+    box, reason = analyze_box(rates["high"], rates["low"], rates["close"], atr, cfg)
+    _LAST_BOX_REASON = reason
+    return box
 
 
 def close_both_legs_with_rollback(cfg: BoxHedgeConfig, buy_pos, sell_pos, reason: str) -> Tuple[bool, float]:
@@ -389,7 +613,14 @@ def daily_guard(cfg: BoxHedgeConfig) -> dict:
     realized = _today_realized(cfg)
     floating = sum(float(p.profit) for p in get_positions(cfg))
     entry = daily_risk.get_entry("gold_box_hedge") or {}
+    # 本金基准：硬编码 0 会让「按本金百分比」的配置算出 0 阈值、风控形同失效
     principal = 0.0
+    try:
+        _acc = mt5.account_info()
+        if _acc is not None:
+            principal = float(_acc.balance or 0.0)
+    except Exception:
+        principal = 0.0
     res = daily_risk.evaluate("gold_box_hedge", realized=realized, floating=floating, principal=principal)
     if res["status"] not in ("target", "stop"):
         return res
@@ -419,6 +650,13 @@ def run(cfg: BoxHedgeConfig):
     )
     print(f"  手数={_lot_txt}（前端「手数设置」可改，热生效）")
     print("#" * 64)
+    recover_pair(cfg)
+    try:
+        STAT.today_profit = _today_realized(cfg)
+        if STAT.today_profit:
+            print(f"[恢复] 今日已实现 {STAT.today_profit:+.2f} USD")
+    except Exception as exc:
+        print(f"[恢复] 读取今日已实现失败: {exc}")
 
     while True:
         # 单日止盈止损：已触发则当日不再开仓
@@ -469,6 +707,16 @@ def run(cfg: BoxHedgeConfig):
 
         if STAT.pair is None and not positions:
             if box is not None:
+                # 价格贴边说明随时可能突破，先不开（留 12% 缓冲）
+                _pos_in_box = (price - box["lower"]) / max(box["width"], 1e-9)
+                if _pos_in_box < 0.12 or _pos_in_box > 0.88:
+                    _edge = "下沿" if _pos_in_box < 0.12 else "上沿"
+                    print(
+                        f"[等待] 箱体已识别但价格贴近{_edge} "
+                        f"(位置 {_pos_in_box * 100:.0f}%) 上={box['upper']:.2f} 下={box['lower']:.2f} 价格={price:.2f}"
+                    )
+                    time.sleep(cfg.loop_seconds)
+                    continue
                 _le = lot_size.get_entry("gold_box_hedge")
                 _base_lot = (
                     float(_le.get("fixed_lot") or cfg.lot)
@@ -506,10 +754,22 @@ def run(cfg: BoxHedgeConfig):
                     "width": box["width"],
                     "atr": box["atr"],
                 }
+                save_pair_file(STAT.pair)
                 STAT.today_pairs += 1
-                print(f"[开仓] 对冲已建立 上沿={box['upper']:.2f} 下沿={box['lower']:.2f} 中轨={box['center']:.2f} 现价={price:.2f}")
+                _q = box.get("score")
+                _look = box.get("look")
+                _q_txt = f" 评分={_q:.0f}/{_look}根" if _q is not None else ""
+                print(
+                    f"[开仓] 对冲已建立 上沿={box['upper']:.2f} 下沿={box['lower']:.2f} "
+                    f"中轨={box['center']:.2f} 现价={price:.2f}{_q_txt}"
+                )
             else:
-                print(f"[等待] 未识别有效箱体 价格={price:.2f}")
+                _now = time.time()
+                if _now - _LAST_BOX_LOG.get("ts", 0.0) >= 60.0:
+                    _LAST_BOX_LOG["ts"] = _now
+                    print(f"[等待] 未识别有效箱体 价格={price:.2f} 原因={gb_reason()}")
+                else:
+                    print(f"[等待] 未识别有效箱体 价格={price:.2f}")
             time.sleep(cfg.loop_seconds)
             continue
 
@@ -527,8 +787,14 @@ def run(cfg: BoxHedgeConfig):
 
             # 箱体突破：全部撤退
             if price > p["upper"] + p["atr"] * cfg.breakout_buffer_atr or price < p["lower"] - p["atr"] * cfg.breakout_buffer_atr:
-                close_both_legs_with_rollback(cfg, buy_pos, sell_pos, "BOX-breakout")
+                ok_all, pnl_all = close_both_legs_with_rollback(cfg, buy_pos, sell_pos, "BOX-breakout")
+                if not ok_all:
+                    # 有腿没平掉：保留状态，下一轮继续尝试，避免变成无人管理的裸腿
+                    print(f"[突破] 平仓未全部成功（本轮合计 {pnl_all:+.2f}），保留状态下轮重试")
+                    time.sleep(cfg.loop_seconds)
+                    continue
                 STAT.pair = None
+                clear_pair_file()
                 cd = tf_minutes(cfg.timeframe) * max(1, cfg.cooldown_bars_after_breakout)
                 STAT.cooldown_until = datetime.now() + timedelta(minutes=cd)
                 print(f"[突破] 进入冷却，至 {STAT.cooldown_until.strftime('%H:%M:%S')}")
@@ -536,12 +802,14 @@ def run(cfg: BoxHedgeConfig):
                 continue
 
             # 单腿异常兜底：只剩一条腿则平掉残腿并重置
-            if (buy_pos is None) != (sell_pos is None):
+            _single_leg_by_design = p.get("buy_closed") or p.get("sell_closed")
+            if (buy_pos is None) != (sell_pos is None) and not _single_leg_by_design:
                 if buy_pos is not None:
                     close_pos(cfg, buy_pos, "BOX-orphan-buy")
                 if sell_pos is not None:
                     close_pos(cfg, sell_pos, "BOX-orphan-sell")
                 STAT.pair = None
+                clear_pair_file()
                 print("[异常] 检测到单腿持仓，已强制平仓并重置")
                 time.sleep(cfg.loop_seconds)
                 continue
@@ -550,23 +818,28 @@ def run(cfg: BoxHedgeConfig):
             if buy_pos is not None and not p["buy_closed"] and price >= edge_up:
                 close_pos(cfg, buy_pos, "BOX-upper-take")
                 p["buy_closed"] = True
+                save_pair_file(p)
 
             # 到下沿先收SELL
             if sell_pos is not None and not p["sell_closed"] and price <= edge_dn:
                 close_pos(cfg, sell_pos, "BOX-lower-take")
                 p["sell_closed"] = True
+                save_pair_file(p)
 
             # 单腿回中轨收尾
             if p["buy_closed"] and sell_pos is not None and abs(price - p["center"]) <= mid_band:
                 close_pos(cfg, sell_pos, "BOX-mid-close-sell")
                 STAT.pair = None
+                clear_pair_file()
             elif p["sell_closed"] and buy_pos is not None and abs(price - p["center"]) <= mid_band:
                 close_pos(cfg, buy_pos, "BOX-mid-close-buy")
                 STAT.pair = None
+                clear_pair_file()
 
             # 双腿都没了（手动干预/异常）
             if (buy_pos is None) and (sell_pos is None):
                 STAT.pair = None
+                clear_pair_file()
 
             print(f"[持仓管理] 价格={price:.2f} 上沿={p['upper']:.2f} 下沿={p['lower']:.2f} 中轨={p['center']:.2f} 今日盈亏={STAT.today_profit:+.2f}")
 

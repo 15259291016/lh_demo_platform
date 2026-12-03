@@ -97,9 +97,27 @@ class StrategyProcessManager:
 
     @staticmethod
     def _pid_alive(pid: int | None) -> bool | None:
-        """判断进程是否还活着（Windows 走 OpenProcess，不依赖 tasklist 输出解析）。"""
+        """判断进程是否还活着。优先 psutil，取不到再退回 Win32 API。"""
         if not pid:
             return False
+        try:
+            import psutil
+
+            proc = psutil.Process(int(pid))
+            return proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE
+        except ImportError:
+            pass
+        except Exception:
+            # psutil.NoSuchProcess / ZombieProcess 都意味着"不在跑"
+            try:
+                import psutil
+
+                if not psutil.pid_exists(int(pid)):
+                    return False
+            except Exception:
+                pass
+            return False
+
         try:
             if os.name == "nt":
                 import ctypes
@@ -112,11 +130,10 @@ class StrategyProcessManager:
                     PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid)
                 )
                 if handle:
-                    # 再确认一次是否真的还在（僵尸进程 handle 可能仍可打开）
                     exit_code = wintypes.DWORD()
                     ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
                     kernel32.CloseHandle(handle)
-                    if ok and exit_code.value == 259:  # STILL_ACTIVE
+                    if ok and exit_code.value == 259:
                         return True
                     if ok:
                         return False
@@ -210,6 +227,28 @@ class StrategyProcessManager:
     def _discover_pids(self) -> dict[str, int]:
         """扫描 python 进程命令行，找出正在跑的策略脚本（pid 文件丢失时认领用）。"""
         out: dict[str, int] = {}
+        try:
+            import psutil
+
+            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+                try:
+                    info = proc.info
+                    if (info.get("name") or "").lower() not in ("python.exe", "python", "pythonw.exe"):
+                        continue
+                    cl = " ".join(info.get("cmdline") or [])
+                    low = cl.lower()
+                    if " -c " in low or ' -c "' in low:
+                        continue
+                    if low.rstrip().endswith("gold_box_hedge.py") or "gold_box_hedge.py --setting" in low:
+                        out["gold_box_hedge"] = int(info["pid"])
+                    elif low.rstrip().endswith("gold_trade.py") or "gold_trade.py --setting" in low:
+                        out["gold_trade"] = int(info["pid"])
+                except Exception:
+                    continue
+            return out
+        except ImportError:
+            pass
+
         if os.name != "nt":
             return out
 
@@ -220,7 +259,8 @@ class StrategyProcessManager:
         try:
             proc = subprocess.run(
                 ["power" + "shell", "-NoProfile", "-Command", ps],
-                capture_output=True, text=True, timeout=25,
+                capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=25,
             )
             raw = proc.stdout or ""
         except Exception as e:
@@ -239,17 +279,76 @@ class StrategyProcessManager:
             cmd = str(item.get("CommandLine") or "")
             low = cmd.lower()
             pid = item.get("ProcessId")
-            if not low or not pid:
-                continue
-            # 必须是真的在跑脚本：命令行里脚本名后面紧跟空格或结尾，
-            # 且排除 `python -c "....gold_trade.py...."` 这类把脚本名当字符串用的进程
-            if " -c " in low or ' -c "' in low:
+            if not low or not pid or " -c " in low or ' -c "' in low:
                 continue
             if low.rstrip().endswith("gold_box_hedge.py") or "gold_box_hedge.py --setting" in low:
                 out["gold_box_hedge"] = int(pid)
             elif low.rstrip().endswith("gold_trade.py") or "gold_trade.py --setting" in low:
                 out["gold_trade"] = int(pid)
         return out
+
+    @staticmethod
+    def _log_times(path: Path) -> tuple[str, str]:
+        """从日志尾部解析「最后一条日志时间」与「最后一次信号时间」。
+
+        日志行格式为 [HH:MM:SS] ...，没有日期；用当前时间推断（若晚于现在则算昨天）。
+        """
+        try:
+            with path.open("rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - 96 * 1024))
+                text = f.read().decode("utf-8", "replace")
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+        except Exception:
+            return "", ""
+
+        now = datetime.now()
+
+        def _parse(line: str) -> str:
+            line = line.strip()
+            if not line.startswith("["):
+                return ""
+            ts = line[1:9]
+            try:
+                hm = datetime.strptime(ts, "%H:%M:%S")
+            except ValueError:
+                return ""
+            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
+            if dt > now + timedelta(minutes=2):
+                dt -= timedelta(days=1)
+            return dt.isoformat(timespec="seconds")
+
+        import re as _re
+        pat = _re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
+
+        def _parse2(line: str) -> str:
+            m = pat.match(line.strip())
+            if not m:
+                return ""
+            try:
+                hm = datetime.strptime(m.group(1), "%H:%M:%S")
+            except ValueError:
+                return ""
+            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
+            if dt > now + timedelta(minutes=2):
+                dt -= timedelta(days=1)
+            return dt.isoformat(timespec="seconds")
+
+        last_log = ""
+        for ln in reversed(lines[-120:]):
+            last_log = _parse2(ln)
+            if last_log:
+                break
+
+        last_signal = ""
+        for ln in reversed(lines[-600:]):
+            if "★ 信号" not in ln:
+                continue
+            last_signal = _parse2(ln)
+            if last_signal:
+                break
+        return last_log, last_signal
 
     def list_status(self) -> dict:
         with self._lock:
@@ -268,7 +367,7 @@ class StrategyProcessManager:
                             self._pids[name] = cand
                     alive = self._pid_alive(saved)
                     if alive is False and saved:
-                        # 启动器 pid 失效但真正的进程还在（见 _resolve_child_pid）
+                        # 落盘 pid 失效但真正的进程还在（例如手工拉起后又被接管）
                         found = self._discover_pids().get(name)
                         if found and self._pid_alive(found):
                             saved = found
@@ -370,70 +469,89 @@ class StrategyProcessManager:
             saved = self._pids.get(name)
             if self._pid_alive(saved):
                 return {"name": name, "status": "already_running", "pid": int(saved)}
+            # 落盘记录失效时强制扫一次（不用缓存），避免"其实在跑却又起一份"的双开
+            found = self._discover_pids().get(name)
+            if found and self._pid_alive(found):
+                self._pids[name] = int(found)
+                self._save_pids()
+                return {"name": name, "status": "already_running", "pid": int(found),
+                        "log": str(self.log_dir / f"{name}.log")}
+
             d = self._defs[name]
-            # -u 关闭子进程 stdout 缓冲，否则日志会卡在 8KB 缓冲区里，
-            # 前端监控看不到实时开平仓记录（进程被终止时缓冲区内容还会丢失）
-            cmd = [sys.executable, "-u", str(d["script"]), "--setting", str(self.root_dir / "setting.json")]
             log_path = self.log_dir / f"{name}.log"
-            fp = open(log_path, "a", encoding="utf-8")
-            env = os.environ.copy()
-            env["PYTHONUNBUFFERED"] = "1"
-            env["PYTHONIOENCODING"] = "utf-8"
-            creationflags = 0
+            script = Path(d["script"])
+
+            # 直接拉起（不要再套一层助手进程）：本机环境下进程嵌套到第三层会被拒绝（返回码 5）
+            env_spawn = os.environ.copy()
+            env_spawn["PYTHONUNBUFFERED"] = "1"
+            env_spawn["PYTHONIOENCODING"] = "utf-8"
+            for _k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"):
+                env_spawn.pop(_k, None)
+
+            base_flags = 0
             if os.name == "nt":
-                # 独立进程组：后端退出/被 kill 时不连带杀掉策略进程
-                creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(d["cwd"]),
-                stdin=subprocess.DEVNULL,
-                stdout=fp,
-                stderr=subprocess.STDOUT,
-                bufsize=1,
-                universal_newlines=True,
-                env=env,
-                creationflags=creationflags,
-            )
-            real_pid = self._resolve_child_pid(name, proc)
-            # 刚被 stop 掉的进程会让 MT5 短暂占用终端，立即启动可能失败；
-            # 这里给两次重试，仍失败才报错（避免"看起来启动成功其实没跑"）
-            # 启动器进程可能"活着 0.2 秒再退出"，先等一会再判定，避免假成功
-            time.sleep(1.2)
-            _tries = 0
-            while not self._pid_alive(real_pid) and _tries < 4:
-                _tries += 1
-                rc = proc.poll()
-                logger.warning("策略 %s 第 %s 次启动未成功 rc=%s，3 秒后重试", name, _tries, rc)
+                base_flags = (
+                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                    | getattr(subprocess, "DETACHED_PROCESS", 0)
+                )
+            BREAKAWAY = 0x01000000
+
+            real_pid = None
+            last_err = ""
+            for attempt in range(1, 4):
+                fp = open(log_path, "a", encoding="utf-8", errors="replace")
+                proc = None
                 try:
-                    fp.close()
-                except Exception:
-                    pass
-                time.sleep(3.0)
-                fp = open(log_path, "a", encoding="utf-8")
-                proc = subprocess.Popen(
-                    cmd,
-                    cwd=str(d["cwd"]),
-                    stdout=fp,
-                    stderr=subprocess.STDOUT,
-                    bufsize=1,
-                    universal_newlines=True,
-                    env=env,
-                    creationflags=creationflags,
-                )
-                real_pid = self._resolve_child_pid(name, proc)
-                time.sleep(1.2)
-            if not self._pid_alive(real_pid):
-                rc = proc.poll()
-                logger.error("策略 %s 启动后立即退出 rc=%s", name, rc)
-                raise RuntimeError(
-                    f"{name} 启动失败（已重试 3 次，返回码 {rc}）。"
-                    f"常见原因是停止后 MT5 终端还在释放，等 10 秒再点启动；日志：{log_path}"
-                )
-            self._procs[name] = proc
-            self._log_fps[name] = fp
+                    proc = subprocess.Popen(
+                        [sys.executable, "-u", str(script), "--setting", str(self.root_dir / "setting.json")],
+                        cwd=str(d["cwd"]),
+                        stdin=subprocess.DEVNULL,
+                        stdout=fp,
+                        stderr=subprocess.STDOUT,
+                        env=env_spawn,
+                        creationflags=base_flags | BREAKAWAY if os.name == "nt" else 0,
+                    )
+                except OSError as exc:
+                    last_err = f"{type(exc).__name__}: {exc}"
+                    try:
+                        proc = subprocess.Popen(
+                            [sys.executable, "-u", str(script), "--setting", str(self.root_dir / "setting.json")],
+                            cwd=str(d["cwd"]),
+                            stdin=subprocess.DEVNULL,
+                            stdout=fp,
+                            stderr=subprocess.STDOUT,
+                            env=env_spawn,
+                            creationflags=base_flags,
+                        )
+                    except Exception as exc2:
+                        last_err = f"{type(exc2).__name__}: {exc2}"
+                        proc = None
+                finally:
+                    try:
+                        fp.close()
+                    except Exception:
+                        pass
+
+                # 给策略 1.5 秒连 MT5，再确认进程真的活着（避免"假成功"）
+                time.sleep(1.5)
+                if proc is not None:
+                    real_pid = proc.pid
+                    if proc.poll() is None:
+                        break
+                    last_err = f"子进程立即退出 rc={proc.poll()}"
+                logger.warning("策略 %s 第 %s 次启动未成功（pid=%s %s）", name, attempt, real_pid, last_err)
+                real_pid = None
+                time.sleep(2.5)
+
+            if not real_pid or not self._pid_alive(real_pid):
+                logger.error("策略 %s 启动失败：%s", name, last_err)
+                raise RuntimeError(f"{name} 启动失败：{last_err or '子进程未存活'}。日志：{log_path}")
+
+            # 直接拉起（脱离 Job），不归本进程托管；进程号落盘，状态由扫描认领
+            self._procs.pop(name, None)
             self._pids[name] = int(real_pid)
             self._save_pids()
-            return {"name": name, "status": "started", "pid": real_pid, "log": str(log_path)}
+            return {"name": name, "status": "started", "pid": int(real_pid), "log": str(log_path)}
 
     def stop(self, name: str) -> dict:
         if name not in self._defs:
@@ -443,17 +561,38 @@ class StrategyProcessManager:
             if not p or p.poll() is not None:
                 # 后端重启后接管：按落盘的进程号终止
                 saved = self._pids.get(name)
+                if not self._pid_alive(saved):
+                    # 接管来的进程可能没有落盘记录，扫一次再杀，否则"停止"点了没反应
+                    saved = self._discover_cached().get(name)
                 if self._pid_alive(saved):
                     try:
-                        if os.name == "nt":
-                            subprocess.run(["taskkill", "/PID", str(int(saved)), "/F"],
-                                           capture_output=True, text=True, timeout=10)
-                        else:
-                            os.kill(int(saved), 15)
+                        # 优先用 psutil 直接 kill：不依赖外部 taskkill，出错能拿到真实原因
+                        import psutil as _ps
+
+                        _pr = _ps.Process(int(saved))
+                        _pr.kill()
+                        _pr.wait(timeout=5)
                     except Exception as e:
-                        logger.warning("按进程号停止策略失败 %s(%s): %s", name, saved, e)
+                        logger.warning("psutil 停止失败 %s(%s): %s，改用 taskkill", name, saved, e)
+                        try:
+                            if os.name == "nt":
+                                subprocess.run(["taskkill", "/PID", str(int(saved)), "/F"],
+                                               capture_output=True, text=True,
+                                               encoding="utf-8", errors="replace", timeout=10)
+                            else:
+                                os.kill(int(saved), 15)
+                        except Exception as e2:
+                            logger.warning("按进程号停止策略失败 %s(%s): %s", name, saved, e2)
+                    for _ in range(10):
+                        if not self._pid_alive(saved):
+                            break
+                        time.sleep(0.3)
+                    self._procs.pop(name, None)
                     self._pids.pop(name, None)
                     self._save_pids()
+                    alive = self._pid_alive(saved)
+                    if alive:
+                        raise RuntimeError(f"{name} 停止失败：进程 {saved} 仍在运行")
                     return {"name": name, "status": "stopped", "pid": None,
                             "log": str(self.log_dir / f"{name}.log")}
                 self._pids.pop(name, None)
