@@ -41,6 +41,13 @@ STRATEGY_SPEC: dict[str, dict] = {
         "fixed_lot": 0.01,
         "supports_auto": False,
     },
+    # 评分门槛实验（方案A）：与母本 gold_trade 独立配置，默认固定小手数便于验证
+    "gold_score_gate": {
+        "label": "评分门槛实验",
+        "mode": "fixed",
+        "fixed_lot": 0.01,
+        "supports_auto": True,
+    },
 }
 
 _CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}

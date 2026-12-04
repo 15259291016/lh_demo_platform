@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-04 15:25:00",
+  "strategy": "gold_score_gate",
+  "label": "评分门槛实验",
+  "min_entry_score": 3,
+  "min_entry_score_note": "0=不过滤；每高1分成交明显减少。范围0-7，当前3=只放行7分制里3分及以上信号",
+  "dry_run": true,
+  "magic": 20260411
+}

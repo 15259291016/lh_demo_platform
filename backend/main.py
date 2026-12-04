@@ -73,6 +73,10 @@ class StrategyProcessManager:
                 "script": self.root_dir / "strategies" / "gold_trade" / "gold_donchian.py",
                 "cwd": self.root_dir / "strategies" / "gold_trade",
             },
+            "gold_score_gate": {
+                "script": self.root_dir / "strategies" / "gold_trade" / "gold_score_gate.py",
+                "cwd": self.root_dir / "strategies" / "gold_trade",
+            },
         }
         self._discover_cache: dict = {"ts": 0.0, "data": {}}
         # pid 文件丢了（例如被强行杀掉）时，扫描已在跑的进程认领回来，避免误判"已停止"后重复启动
@@ -1063,6 +1067,64 @@ def donchian_save(payload: dict = Body(...)) -> dict:
         raise HTTPException(status_code=422, detail=str(e))
     running = bool(strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
     return {"ok": True, "config": cfg, "running": running}
+
+
+@app.get("/api/exness/score-gate/config")
+def score_gate_get() -> dict:
+    """读取评分门槛实验策略的独立配置（默认模拟，不发送真实订单）。"""
+    try:
+        path = strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
+        cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        status = strategy_mgr.list_status().get("gold_score_gate", {})
+        return {"ok": True, "config": cfg, "running": bool(status.get("running"))}
+    except Exception as e:
+        _raise(e, 502, "读取评分策略配置失败")
+
+
+@app.post("/api/exness/score-gate/config")
+def score_gate_save(payload: dict = Body(...)) -> dict:
+    """保存评分门槛；真实下单需停止策略并显式二次确认。"""
+    path = strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
+    try:
+        current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except Exception:
+        current = {}
+
+    if "dry_run" in payload:
+        requested = bool(payload["dry_run"])
+        running = bool(strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
+        if running and requested != bool(current.get("dry_run", True)):
+            raise HTTPException(
+                status_code=422,
+                detail="请先停止评分策略，再切换模拟/真实下单，避免运行中热切换造成意外成交",
+            )
+        if not requested and bool(current.get("dry_run", True)) and not (
+            payload.get("allow_live") is True
+            and str(payload.get("live_confirmation") or "").strip().upper() == "LIVE"
+        ):
+            raise HTTPException(status_code=422, detail="启用真实下单需要明确二次确认")
+
+    if "min_entry_score" in payload:
+        try:
+            v = int(payload["min_entry_score"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="评分门槛必须是 0-7 的整数")
+        if not 0 <= v <= 7:
+            raise HTTPException(status_code=422, detail="评分门槛必须在 0-7 之间")
+        payload["min_entry_score"] = v
+
+    try:
+        merged = {**current, **payload}
+        merged["version"] = 1
+        merged["strategy"] = "gold_score_gate"
+        merged["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as e:
+        _raise(e, 502, "保存评分策略配置失败")
+    running = bool(strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
+    return {"ok": True, "config": merged, "running": running}
 
 
 @app.get("/api/exness/stats/summary")

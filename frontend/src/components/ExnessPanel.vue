@@ -61,6 +61,9 @@
     <!-- ══ 严格唐奇安策略配置 ══ -->
     <DonchianPanel v-if="section === 'strategy'" />
 
+    <!-- ══ 评分门槛实验策略配置 ══ -->
+    <ScoreGatePanel v-if="section === 'strategy'" />
+
     <!-- ══ 策略盈亏统计 ══ -->
     <StrategyStats v-if="section === 'strategy'" />
 
@@ -406,6 +409,7 @@
             <option value="gold_trade">黄金快攻</option>
             <option value="gold_box_hedge">箱体对冲</option>
             <option value="gold_donchian">唐奇安严格突破</option>
+            <option value="gold_score_gate">评分门槛实验</option>
             <option value="手动">手动</option>
           </select>
           <span class="updated-at">开平仓后自动刷新</span>
@@ -480,6 +484,7 @@ import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
 import LotModePanel from './LotModePanel.vue'
 import DonchianPanel from './DonchianPanel.vue'
+import ScoreGatePanel from './ScoreGatePanel.vue'
 import OverviewSummary from './OverviewSummary.vue'
 import { strategyLabel } from '../utils/strategyLabels'
 
@@ -1281,6 +1286,7 @@ function strategyTagClass(name) {
     gold_trade: 'tag-gold',
     gold_box_hedge: 'tag-box',
     gold_donchian: 'tag-don',
+    gold_score_gate: 'tag-score',
     causal_law: 'tag-causal',
     grid: 'tag-grid',
   }[name] || 'tag-other'
@@ -1837,6 +1843,7 @@ onBeforeUnmount(() => {
 .tag-strategy.tag-gold   { color: #fcd34d; border-color: rgba(251,191,36,0.35); background: rgba(120,53,15,0.35); }
 .tag-strategy.tag-box    { color: #c4b5fd; border-color: rgba(167,139,250,0.35); background: rgba(76,29,149,0.35); }
 .tag-strategy.tag-don    { color: #6ee7b7; border-color: rgba(52,211,153,0.35); background: rgba(6,78,59,0.35); }
+.tag-strategy.tag-score  { color: #93c5fd; border-color: rgba(147,197,253,0.35); background: rgba(30,58,138,0.35); }
 .tag-strategy.tag-causal { color: #f9a8d4; border-color: rgba(244,114,182,0.35); background: rgba(131,24,67,0.35); }
 .tag-strategy.tag-grid   { color: #fdba74; border-color: rgba(251,146,60,0.35); background: rgba(124,45,18,0.35); }
 .tag-strategy.tag-other  { color: #cbd5e1; border-color: rgba(148,163,184,0.35); background: rgba(51,65,85,0.35); }

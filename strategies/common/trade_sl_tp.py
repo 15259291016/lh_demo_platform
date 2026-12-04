@@ -64,6 +64,15 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 40.0,
         "server_sl_tp": False,
     },
+    # 评分门槛实验：默认关闭单笔风控，避免干扰对「评分门槛 alone」效果的验证
+    "gold_score_gate": {
+        "label": "评分门槛实验",
+        "enabled": False,
+        "mode": "usd",
+        "stop": 20.0,
+        "target": 40.0,
+        "server_sl_tp": False,
+    },
 }
 
 VALID_MODES = ("usd", "price")

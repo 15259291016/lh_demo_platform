@@ -46,6 +46,17 @@ def _read_map(root_dir: str) -> dict[int, str]:
             except (TypeError, ValueError):
                 continue
 
+    # 评分门槛实验策略：magic 在独立 runtime 配置里（母本 setting.json 冻结不改）
+    score_cfg_path = os.path.join(root_dir, "runtime", "gold_score_gate.json")
+    if os.path.exists(score_cfg_path):
+        try:
+            with open(score_cfg_path, "r", encoding="utf-8") as f:
+                scfg = json.load(f)
+            if scfg.get("magic") is not None:
+                out[int(scfg["magic"])] = "gold_score_gate"
+        except Exception:
+            pass
+
     # EXNESS 主配置里的 magic 视为手动下单
     base = data.get("EXNESS")
     if isinstance(base, dict) and base.get("magic") is not None:
@@ -64,6 +75,12 @@ def magic_map(root_dir: str) -> dict[int, str]:
         mtime = os.path.getmtime(path)
     except OSError:
         mtime = -1.0
+    # 评分策略的 magic 在独立配置里，改动也要让缓存失效
+    score_path = os.path.join(root_dir, "runtime", "gold_score_gate.json")
+    try:
+        mtime += os.path.getmtime(score_path)
+    except OSError:
+        pass
     with _lock:
         if mtime != _cache_mtime or not _cache:
             _cache = _read_map(root_dir)

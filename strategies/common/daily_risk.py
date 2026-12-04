@@ -58,6 +58,15 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 0.0,
         "stop": 0.0,
     },
+    # 评分门槛实验：默认关闭单日风控，避免提前出场干扰评分效果验证
+    "gold_score_gate": {
+        "label": "评分门槛实验",
+        "section": "EXNESS_FUN",
+        "enabled": False,
+        "mode": "usd",
+        "target": 0.0,
+        "stop": 0.0,
+    },
 }
 
 VALID_MODES = ("usd", "principal_pct")
