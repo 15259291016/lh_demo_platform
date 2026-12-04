@@ -8,8 +8,10 @@
 2. 上轨 = 信号K线之前 N 根已收盘K线的最高价最大值；下轨同理取最低价最小值。
 3. 信号K线收盘价 > 上轨 → 做多；收盘价 < 下轨 → 做空；其余不动。
 4. 同向突破不重复开仓；反向突破先平仓，再按同一信号反手。
-5. 没有 EMA / RSI / MACD / ATR / 成交量 / 箱体 / 时段 / 冷却 / 固定止盈止损等过滤或出场。
-   唯一例外是用户在「单日止盈止损」里主动启用的账户级风控；默认关闭。
+5. 没有 EMA / RSI / MACD / ATR / 成交量 / 箱体 / 时段 / 冷却等过滤或出场。
+   唯一例外是用户在风控页主动启用的账户级风控（单日、单笔止损止盈）；两者默认都关闭。
+   单笔止盈止损是可选的叠加保护：关闭时出场只由唐奇安反向信号决定；开启后某一笔
+   自身浮盈触线会先平掉该笔，之后仍按下一根收盘K线的唐奇安信号决定是否重新入场。
 
 安全约定
 --------
@@ -34,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import donchian_config  # noqa: E402
 import lot_size  # noqa: E402
+import trade_sl_tp  # noqa: E402
 
 STRATEGY_NAME = "gold_donchian"
 STATE_PATH = Path(__file__).resolve().parents[2] / "runtime" / "donchian_state.json"
@@ -194,6 +197,11 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
         return False
     price = float(tick.ask if side == 1 else tick.bid)
 
+    # 可选：单笔止损止盈挂到服务器（默认关闭，关闭时 sl/tp 都是 0）
+    sym_info = mt5.symbol_info(cfg["symbol"])
+    _sltp = trade_sl_tp.get_entry(STRATEGY_NAME)
+    _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, side, price, volume, sym_info)
+
     if cfg["dry_run"]:
         virtual_state["position"] = {
             "side": side,
@@ -217,13 +225,20 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
         "comment": reason[:27],
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
-        # 严格唐奇安：不挂 SL/TP，不由固定金额或追踪止损提前出场
+        "sl": float(_srv_sl),
+        "tp": float(_srv_tp),
+        # 未启用单笔风控时 sl/tp 均为 0，仍是严格唐奇安，无提前出场
     }
     r = mt5.order_send(req)
     if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
         log(f"[下单失败] ret={r.retcode if r else 'None'} comment={getattr(r, 'comment', '') if r else ''}")
         return False
     log(f"[下单成功] {'BUY' if side == 1 else 'SELL'} ticket={int(r.order)} {volume}手 @ {price:.2f} ({reason})")
+    # 成交后按实际开仓价重挂一次，消除滑点造成的金额偏差
+    try:
+        align_server_levels(cfg, int(r.order))
+    except Exception as exc:
+        log(f"[单笔风控] 成交后对齐失败 ticket={int(r.order)}: {exc}")
     return True
 
 
@@ -309,6 +324,132 @@ def enforce_one_position(cfg: dict, magic: int, side: int) -> bool:
 # ══════════════════════════════════════════════════════════════════════
 # 可选账户级风控：默认关闭，不改变唐奇安信号口径
 # ══════════════════════════════════════════════════════════════════════
+def align_server_levels(cfg: dict, pos_ticket: int) -> bool:
+    """成交后按实际开仓价重算并重挂 SL/TP，消除滑点造成的金额偏差。"""
+    if cfg["dry_run"] or not pos_ticket:
+        return False
+    entry = trade_sl_tp.get_entry(STRATEGY_NAME)
+    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
+        return False
+    found = mt5.positions_get(ticket=int(pos_ticket))
+    if not found:
+        return False
+    pos = found[0]
+    sym_info = mt5.symbol_info(cfg["symbol"])
+    if sym_info is None:
+        return False
+    direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+    sl, tp = trade_sl_tp.server_levels(
+        entry, direction, float(pos.price_open), float(pos.volume), sym_info
+    )
+    if not sl and not tp:
+        return False
+    cur_sl = float(pos.sl or 0.0)
+    cur_tp = float(pos.tp or 0.0)
+    point = float(getattr(sym_info, "point", 0.01) or 0.01)
+    tol = max(point * 2, 0.02)
+    if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
+        return False
+    req = {
+        "action": mt5.TRADE_ACTION_SLTP,
+        "symbol": cfg["symbol"],
+        "position": int(pos_ticket),
+        "sl": float(sl),
+        "tp": float(tp),
+    }
+    res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        log(f"[单笔风控] 按成交价重挂失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}")
+        return False
+    log(f"[单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
+        f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}")
+    return True
+
+
+def ensure_server_levels(cfg: dict, magic: int) -> None:
+    """给「已启用单笔风控但服务器没挂 SL/TP」的存量仓补挂一次。"""
+    if cfg["dry_run"]:
+        return
+    entry = trade_sl_tp.get_entry(STRATEGY_NAME)
+    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
+        return
+    sym_info = mt5.symbol_info(cfg["symbol"])
+    if sym_info is None:
+        return
+    for pos in get_positions(cfg, magic):
+        if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
+            continue
+        direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+        sl, tp = trade_sl_tp.server_levels(
+            entry, direction, float(pos.price_open), float(pos.volume), sym_info
+        )
+        if not sl and not tp:
+            continue
+        req = {
+            "action": mt5.TRADE_ACTION_SLTP,
+            "symbol": cfg["symbol"],
+            "position": int(pos.ticket),
+            "sl": float(sl),
+            "tp": float(tp),
+        }
+        res = mt5.order_send(req)
+        if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+            log(f"[单笔风控] 存量仓补挂失败 ticket={pos.ticket} ret={getattr(res, 'retcode', -1)}")
+        else:
+            log(f"[单笔风控] 存量仓补挂 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+
+
+def single_trade_guard(cfg: dict, magic: int, virtual_state: dict) -> bool:
+    """单笔止盈止损本地巡检：只平触线的那一笔，返回是否发生了平仓。
+
+    未启用时直接返回 False（保留严格唐奇安口径）；启用后与信号判定并行，
+    下一根收盘K线仍会按唐奇安信号决定是否重新入场。
+    """
+    entry = trade_sl_tp.get_entry(STRATEGY_NAME)
+    if not bool(entry.get("enabled")):
+        return False
+    if cfg["dry_run"]:
+        # 模拟仓没有真实的逐笔浮盈，跳过本地判定（服务器挂单同样不适用）
+        return False
+    sym_info = mt5.symbol_info(cfg["symbol"])
+    if sym_info is None:
+        return False
+    ensure_server_levels(cfg, magic)
+    positions = get_positions(cfg, magic)
+    for pos in positions:
+        res = trade_sl_tp.evaluate(entry, float(pos.profit), float(pos.volume), sym_info)
+        if res["status"] not in ("stop", "target"):
+            continue
+        # 只平这一笔：按 ticket 定点平仓，不动其他仓位
+        side = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+        tick = mt5.symbol_info_tick(cfg["symbol"])
+        if tick is None:
+            log(f"[单笔风控] 无法读取报价，跳过平仓 ticket={pos.ticket}")
+            continue
+        price = float(tick.bid if side == 1 else tick.ask)
+        req = {
+            "action": mt5.TRADE_ACTION_DEAL,
+            "symbol": cfg["symbol"],
+            "volume": float(pos.volume),
+            "type": mt5.ORDER_TYPE_SELL if side == 1 else mt5.ORDER_TYPE_BUY,
+            "position": int(pos.ticket),
+            "price": price,
+            "deviation": int(cfg["deviation"]),
+            "magic": int(magic),
+            "comment": "DONCHIAN-SINGLE-TPSL"[:27],
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": mt5.ORDER_FILLING_IOC,
+        }
+        r = mt5.order_send(req)
+        kind = "止盈" if res["status"] == "target" else "止损"
+        if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+            log(f"[单笔{kind}] 平仓失败 ticket={pos.ticket} ret={getattr(r, 'retcode', -1)}")
+            continue
+        log(f"★ 单笔{kind} ticket={pos.ticket} {res['reason']}；已平该笔，其余不变")
+        return True
+    return False
+
+
 def _today_realized(magic: int) -> float:
     now = datetime.now()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -368,6 +509,8 @@ def run(magic: int) -> None:
     log(f"  唐奇安严格突破策略已启动  品种={cfg['symbol']} 周期={cfg['timeframe']} N={cfg['donchian_period']} DRY={cfg['dry_run']}")
     log("  规则：已收盘K线突破前N根通道 → 同向持有 / 反向平仓并反手；无任何其他指标过滤")
     log("  安全：默认模拟，不追溯启动前的历史信号；真实下单需停止策略后二次确认")
+    _sltp_entry = trade_sl_tp.get_entry(STRATEGY_NAME)
+    log(f"  可选风控：{trade_sl_tp.describe(_sltp_entry)}（未启用则出场只由唐奇安信号决定）")
     log("#" * 64)
 
     while True:
@@ -378,6 +521,12 @@ def run(magic: int) -> None:
                 log(f"[配置热生效] {cfg['symbol']} {cfg['timeframe']} N={cfg['donchian_period']} DRY={cfg['dry_run']}；跳过当前K线")
             last_cfg_sig = cfg_sig
             last_bar_key = ""  # 启动/改参数后的第一根只观察，不补历史单
+
+        # 单笔止损止盈巡检（每轮，不受新K线限制；未启用时零开销）
+        if single_trade_guard(cfg, magic, virtual_state):
+            # 刚被单笔风控平掉：本轮不开新仓，等下一根收盘K线的唐奇安信号决定
+            time.sleep(max(0.2, float(cfg["loop_seconds"])))
+            continue
 
         period = int(cfg["donchian_period"])
         bars = max(period + 50, 80)

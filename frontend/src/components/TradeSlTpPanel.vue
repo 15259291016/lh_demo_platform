@@ -18,9 +18,11 @@
     </div>
 
     <p class="hint">
-      只管「单笔」：某一笔自己的浮盈触及下表阈值就只平这一笔，其它仓位不动；
-      整体强平仍由上面的「单日止盈止损」负责。填 0 表示该项不限制。
-      开启「挂服务器单」后，下单时会把止损/止盈一起挂到券商，进程断线也有保护。
+      <b>「启用」= 是否在策略自身买卖平仓之外，再叠加单笔止盈止损：</b>
+      勾选后，某一笔自己的浮盈触线就只平这一笔、其它仓位不动；<b>不勾选则只按策略自己的买卖信号平仓</b>，
+      本表阈值不参与。三个策略各自独立配置，默认只有黄金快攻启用。
+      「挂服务器单」开启后，下单会把止损/止盈挂到券商，进程断线也有保护（成交后按实际价重挂一次）。
+      阈值填 0 表示该项不限制。
     </p>
 
     <p v-if="risk.error" class="error-tip">{{ risk.error }}</p>
@@ -31,7 +33,7 @@
       <thead>
         <tr>
           <th>策略</th>
-          <th>启用</th>
+          <th title="勾选=叠加单笔止盈止损；不勾选=只按策略自身买卖平仓">单笔生效</th>
           <th>口径</th>
           <th>单笔止损</th>
           <th>单笔止盈</th>
@@ -49,7 +51,11 @@
 
           <template v-if="risk.draft[s.name]">
             <td class="center">
-              <input v-model="risk.draft[s.name].enabled" type="checkbox" />
+              <input
+                v-model="risk.draft[s.name].enabled"
+                type="checkbox"
+                :title="risk.draft[s.name].enabled ? '已叠加单笔止盈止损' : '仅按策略自身买卖平仓'"
+              />
             </td>
             <td>
               <select v-model="risk.draft[s.name].mode" :disabled="!risk.draft[s.name].enabled">
@@ -63,6 +69,7 @@
                   v-model.number="risk.draft[s.name].stop"
                   type="number"
                   min="0"
+                  max="100000"
                   step="0.1"
                   :disabled="!risk.draft[s.name].enabled"
                 />
@@ -76,6 +83,7 @@
                   v-model.number="risk.draft[s.name].target"
                   type="number"
                   min="0"
+                  max="100000"
                   step="0.1"
                   :disabled="!risk.draft[s.name].enabled"
                 />
@@ -118,7 +126,7 @@
     <p v-if="risk.view" class="foot">
       今日 {{ risk.view.today }}
       <span v-if="risk.view.updated_at" class="foot-sub">· 配置更新于 {{ risk.view.updated_at }}</span>
-      <span class="foot-sub">· 换算按最小手数（0.01 手）估算价差，实际按开仓手数分档</span>
+      <span class="foot-sub">· 0–100000，步长 0.1，0=不限制；换算按最小手数（0.01 手）估算价差，实际按开仓手数分档</span>
     </p>
   </section>
 </template>

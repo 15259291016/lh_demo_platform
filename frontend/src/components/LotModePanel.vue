@@ -43,6 +43,7 @@
               v-if="lot.draft[s.name]"
               v-model="lot.draft[s.name].mode"
               :disabled="!s.supports_auto"
+              @change="onModeChange(s.name)"
             >
               <option v-if="s.supports_auto" value="auto">自动计算</option>
               <option value="fixed">自定义手数</option>
@@ -55,6 +56,7 @@
                 type="number"
                 step="0.01"
                 min="0.01"
+                placeholder="自动计算无需填写"
                 :disabled="lot.draft[s.name].mode !== 'fixed'"
               />
               <span class="unit">手</span>
@@ -100,6 +102,14 @@ import { useLotModeStore } from '../stores/lotMode'
 import { failText, showToast } from '../utils/toast'
 
 const lot = useLotModeStore()
+
+// 切到自动计算时清空固定手数，避免用户误以为这个值仍在生效
+function onModeChange(name) {
+  const d = lot.draft[name]
+  if (!d) return
+  if (d.mode === 'auto') d.fixed_lot = null
+  else if (!d.fixed_lot || Number(d.fixed_lot) <= 0) d.fixed_lot = 0.01
+}
 
 async function onSave() {
   // 先做本地校验，避免明显错误也发一轮请求

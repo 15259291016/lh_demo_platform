@@ -364,11 +364,14 @@
       <p v-if="exness.positionsError" class="error-tip">{{ exness.positionsError }}</p>
       <div class="positions-scroll-box">
         <table>
-          <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th><th>操作</th></tr></thead>
+          <thead><tr><th>品种</th><th>策略</th><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>盈亏</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="p in exness.positions" :key="p.ticket">
               <td>
                 <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
+              </td>
+              <td>
+                <span class="tag-strategy" :class="strategyTagClass(p.strategy)">{{ strategyLabel(p.strategy) }}</span>
               </td>
               <td :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</td>
               <td>{{ p.volume }}</td>
@@ -380,7 +383,7 @@
               </td>
             </tr>
             <tr v-if="!exness.positions.length && !exness.positionsError">
-              <td colspan="7" style="text-align:center;color:#94a3b8">暂无持仓</td>
+              <td colspan="8" style="text-align:center;color:#94a3b8">暂无持仓</td>
             </tr>
           </tbody>
         </table>
@@ -447,9 +450,12 @@
       <div class="float-title">当前持仓（{{ exness.positions.length }}）</div>
       <div class="float-list">
         <div v-for="p in exness.positions.slice(0, 8)" :key="`float-${p.ticket}`" class="float-item">
-          <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
-          <span :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</span>
-          <span :class="p.profit >= 0 ? 'up' : 'down'">{{ Number(p.profit).toFixed(2) }}</span>
+          <div class="float-row">
+            <button class="symbol-link" @click="jumpToSymbol(p.symbol)">{{ p.symbol }}</button>
+            <span :class="p.type === 'BUY' ? 'up' : 'down'">{{ p.type }}</span>
+            <span :class="p.profit >= 0 ? 'up' : 'down'">{{ Number(p.profit).toFixed(2) }}</span>
+          </div>
+          <span class="tag-strategy float-strategy" :class="strategyTagClass(p.strategy)">{{ strategyLabel(p.strategy) }}</span>
         </div>
       </div>
       <div class="float-tip">滚动到底部后自动隐藏</div>
@@ -1269,6 +1275,17 @@ async function jumpToSymbol(symbol) {
   }
 }
 
+// 持仓策略标签配色：一眼区分各策略来源
+function strategyTagClass(name) {
+  return {
+    gold_trade: 'tag-gold',
+    gold_box_hedge: 'tag-box',
+    gold_donchian: 'tag-don',
+    causal_law: 'tag-causal',
+    grid: 'tag-grid',
+  }[name] || 'tag-other'
+}
+
 watch(
   () => exness.klines,
   () => {
@@ -1815,7 +1832,14 @@ onBeforeUnmount(() => {
   color: #93c5fd;
   border: 1px solid rgba(56,189,248,0.3);
   background: rgba(8,47,73,0.45);
+  white-space: nowrap;
 }
+.tag-strategy.tag-gold   { color: #fcd34d; border-color: rgba(251,191,36,0.35); background: rgba(120,53,15,0.35); }
+.tag-strategy.tag-box    { color: #c4b5fd; border-color: rgba(167,139,250,0.35); background: rgba(76,29,149,0.35); }
+.tag-strategy.tag-don    { color: #6ee7b7; border-color: rgba(52,211,153,0.35); background: rgba(6,78,59,0.35); }
+.tag-strategy.tag-causal { color: #f9a8d4; border-color: rgba(244,114,182,0.35); background: rgba(131,24,67,0.35); }
+.tag-strategy.tag-grid   { color: #fdba74; border-color: rgba(251,146,60,0.35); background: rgba(124,45,18,0.35); }
+.tag-strategy.tag-other  { color: #cbd5e1; border-color: rgba(148,163,184,0.35); background: rgba(51,65,85,0.35); }
 
 .positions-scroll-box table {
   margin: 0;
@@ -1869,14 +1893,22 @@ onBeforeUnmount(() => {
 }
 
 .float-item {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
   padding: 6px 0;
   border-bottom: 1px dashed rgba(148,163,184,0.18);
   font-size: 12px;
 }
+.float-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.float-strategy { font-size: 10px; padding: 0 6px; }
 
 .float-tip {
   padding: 8px 10px;

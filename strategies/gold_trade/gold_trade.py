@@ -43,7 +43,9 @@ trade_fun.py — 黄金小资金快速增长策略
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -93,7 +95,7 @@ class FunConfig:
     mid_tp_close_ratio: float = 0.2
     min_lot: float = 0.01
     max_lot: float = 0.5
-    max_risk_per_trade: float = 15.0
+    max_risk_per_trade: float = 15.0   # 已废弃：手数改按净值百分比计算，见 calc_lot()
     fee_per_001_lot: float = 2.0   # 0.01手总费用(U)
     momentum_win_streak: int = 2
     momentum_mult: float = 1.5
@@ -167,6 +169,58 @@ def timeframe_minutes(tf_str: str) -> int:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 仓位倍率持久化：重启后不把连胜复利倍率打回 1.0x
+# ════════════════════════════════════════════════════════════════════════════
+
+_MOMENTUM_PATH = Path(__file__).resolve().parents[2] / "runtime" / "gold_trade_momentum.json"
+
+
+def _load_momentum_state() -> dict:
+    """读取上次保存的连胜倍率；文件缺失/损坏时安全回落到 1.0x。"""
+    fallback = {"current_mult": 1.0, "win_streak": 0, "loss_streak": 0}
+    try:
+        raw = json.loads(_MOMENTUM_PATH.read_text(encoding="utf-8"))
+        mult = float(raw.get("current_mult", 1.0))
+        if not (1.0 <= mult <= 100.0):
+            mult = 1.0
+        return {
+            "current_mult": mult,
+            "win_streak": max(0, int(raw.get("win_streak", 0) or 0)),
+            "loss_streak": max(0, int(raw.get("loss_streak", 0) or 0)),
+        }
+    except Exception:
+        return fallback
+
+
+def _save_momentum_state() -> None:
+    """原子落盘，避免策略进程重启时读到半截 JSON。"""
+    tmp = ""
+    try:
+        payload = {
+            "current_mult": round(float(STAT.current_mult), 3),
+            "win_streak": int(STAT.win_streak),
+            "loss_streak": int(STAT.loss_streak),
+            "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        _MOMENTUM_PATH.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(_MOMENTUM_PATH.parent),
+                                   prefix=".tmp_momentum_", suffix=".json")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, _MOMENTUM_PATH)
+    except Exception as exc:
+        print(f"  [警告] 仓位倍率持久化失败: {exc}")
+    finally:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 统计状态
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -223,6 +277,7 @@ class TradeStat:
         print(f"  [结果] {sign}{profit:.2f} USD  "
               f"今日={self.today_profit:+.2f}  累计={self.total_profit:+.2f}  "
               f"胜率={wr:.0f}%  连胜={self.win_streak}  仓位倍数={self.current_mult:.1f}x")
+        _save_momentum_state()
 
     def print_summary(self) -> None:
         total = self.win_count + self.loss_count
@@ -248,6 +303,10 @@ class TradeStat:
 
 
 STAT = TradeStat()
+_momentum = _load_momentum_state()
+STAT.current_mult = _momentum["current_mult"]
+STAT.win_streak = _momentum["win_streak"]
+STAT.loss_streak = _momentum["loss_streak"]
 
 _LAST_SIGNAL_DIAG_TS: float = 0.0
 
@@ -904,8 +963,9 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
     if equity <= 0:
         return cfg.min_lot, cfg.pos_mult_mid_usage, 0.0
 
-    # 基础风险金额（USD）
-    risk_usd = min(equity * cfg.risk_pct / 100.0, cfg.max_risk_per_trade)
+    # 基础风险金额（USD）：按净值百分比算，不再用固定的 15 USD 截断，
+    # 否则净值超过 500 后 risk_pct 调多少都不影响手数。
+    base_risk = equity * cfg.risk_pct / 100.0
 
     # 连胜复利倍率
     momentum_mult = STAT.current_mult
@@ -913,13 +973,16 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
     # 仓位占用倍率
     pos_mult, usage = get_position_usage_multiplier(cfg)
 
-    # 合成倍率并限制上限
-    total_mult = min(momentum_mult * pos_mult, cfg.max_momentum_mult)
-    risk_usd = risk_usd * total_mult
+    if base_risk <= 0:
+        return cfg.min_lot, pos_mult, usage
 
-    # 手数整体放大倍率（默认>1，可在配置中调节）
-    risk_usd = risk_usd * cfg.lot_boost_mult
-    risk_usd = min(risk_usd, cfg.max_risk_per_trade * cfg.max_momentum_mult)
+    # 合成倍率并限制上限，再乘整体放大倍率
+    total_mult = min(momentum_mult * pos_mult, cfg.max_momentum_mult)
+    risk_usd = base_risk * total_mult * cfg.lot_boost_mult
+
+    # 安全上限按净值比例推导（默认倍率下最高 13.5% 净值，正常不会触发），
+    # 防止 risk_pct / 放大倍数被误填成极大值时一次下单压满账户。
+    risk_usd = min(risk_usd, equity * 0.20)
 
     sym_info = get_symbol_info(cfg.symbol)
     if sym_info is None:
@@ -1156,6 +1219,12 @@ def recover_position_states(cfg: FunConfig) -> int:
     atr_now = float(atr_arr[-1]) if atr_arr is not None and len(atr_arr) else 1.0
     if not (atr_now > 0):
         atr_now = 1.0
+    ema8_now = 0.0
+    if rates is not None:
+        try:
+            ema8_now = float(calc_ema(rates["close"], cfg.ema_fast)[-1])
+        except Exception:
+            ema8_now = 0.0
 
     tick = mt5.symbol_info_tick(cfg.symbol)
     cur = (tick.bid + tick.ask) / 2 if tick is not None else 0.0
@@ -1169,7 +1238,11 @@ def recover_position_states(cfg: FunConfig) -> int:
         tp1 = round(entry + direction * atr_now * cfg.tp1_atr_mult, 2)
         tp2 = round(entry + direction * atr_now * cfg.tp2_atr_mult, 2)
         tp3 = round(entry + direction * atr_now * cfg.tp3_atr_mult, 2)
-        sl = float(p.sl) if p.sl else round(entry - direction * atr_now * cfg.sl_atr_mult, 2)
+        # 策略止损点始终按 EMA8±ATR 重算，不能拿服务器上的单笔配置止损代替，
+        # 否则重启后两个止损点会合成一个。
+        sl = (round(ema8_now - direction * atr_now * cfg.sl_atr_mult, 2)
+              if ema8_now > 0
+              else float(p.sl) if p.sl else round(entry - direction * atr_now * cfg.sl_atr_mult, 2))
 
         register_position(cfg, int(p.ticket), direction, entry, float(p.volume),
                           tp1=tp1, tp2=tp2, tp3=tp3, sl=sl, atr=atr_now)
@@ -1302,7 +1375,8 @@ def manage_open_positions(cfg: FunConfig) -> None:
     """持仓巡检。
 
     负责四件事：
-      1. 单笔止损止盈：某一笔自身浮盈触线 → 只平这一笔（runtime/trade_sl_tp.json）
+      1. 双止损：策略止损价（EMA8±ATR）与单笔配置止损/止盈都生效，
+         两个止损同时触发时取离场更近的那个；只平触发的那一笔
       2. 持仓心跳：每 15 秒输出一次浮盈与止损位，避免长时间静默
       3. 方向反转平仓：信号层面的离场，可用 enable_reverse_exit 关闭
       4. 持仓消失对账：服务器/人工平仓后把已实现盈亏并入当日统计
@@ -1352,37 +1426,74 @@ def manage_open_positions(cfg: FunConfig) -> None:
     tick = mt5.symbol_info_tick(cfg.symbol)
     current_price = ((tick.bid + tick.ask) / 2.0) if tick is not None else 0.0
 
-    # ── 单笔止损止盈（只平这一笔，其它仓不动）──────────────────
+    # ── 双止损：策略止损价 + 单笔配置止损/止盈，谁先触发谁平 ──────
     _sltp = trade_sl_tp.get_entry("gold_trade")
+    _sltp_on = bool(_sltp.get("enabled"))
+    _sym_now = get_symbol_info(cfg.symbol)
     _patched = False
-    if bool(_sltp.get("enabled")):
-        _sym_now = get_symbol_info(cfg.symbol)
-        _closed_any = False
-        for pos in list(positions):
-            # 刚发过平仓请求的票，等持仓列表刷新，别重复下单
-            if time.time() - float(_CLOSING.get(pos.ticket, 0.0)) < 5.0:
-                continue
-            # 存量仓没挂服务器止损（例如刚把 server_sl_tp 打开）→ 补挂一次
-            if _ensure_server_levels(cfg, pos, _sltp, _sym_now):
-                _patched = True
-            _res = trade_sl_tp.evaluate(_sltp, float(pos.profit), float(pos.volume), _sym_now)
-            if _res["status"] not in ("stop", "target"):
-                continue
-            _kind_txt = "止损" if _res["status"] == "stop" else "止盈"
-            print(f"  [单笔{_kind_txt}] ticket={pos.ticket} {_res['reason']}")
-            _CLOSING[pos.ticket] = time.time()
-            _profit = close_position(cfg, pos, f"单笔{_kind_txt}")
-            STAT.record(_profit, cfg)
-            _POSITION_STATE.pop(pos.ticket, None)
-            _closed_any = True
-            if _res["status"] == "stop":
-                _set_retrace_cooldown(cfg, "单笔止损触发", bars=cfg.close_cooldown_bars)
-        if _closed_any:
-            positions = get_positions(cfg)
-            if not positions:
-                _POSITION_STATE.clear()
-                print(f"  [单笔风控] 持仓已清空，今日已实现 {STAT.today_profit:+.2f} USD")
-                return
+    _closed_any = False
+    for pos in list(positions):
+        # 刚发过平仓请求的票，等持仓列表刷新，别重复下单
+        if time.time() - float(_CLOSING.get(pos.ticket, 0.0)) < 5.0:
+            continue
+        # 存量仓没挂服务器止损（例如刚把 server_sl_tp 打开）→ 补挂一次
+        if _sltp_on and _ensure_server_levels(cfg, pos, _sltp, _sym_now):
+            _patched = True
+
+        direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+        _close_px = 0.0
+        if tick is not None:
+            _close_px = float(tick.bid) if direction == 1 else float(tick.ask)
+
+        # 止损点 A：策略自己的止损价（EMA8 ± ATR×倍数）
+        _st = _POSITION_STATE.get(int(pos.ticket), {})
+        _sl_price = float(_st.get("sl") or 0.0)
+        _strategy_hit = bool(
+            _close_px > 0 and _sl_price > 0
+            and ((direction == 1 and _close_px <= _sl_price)
+                 or (direction == -1 and _close_px >= _sl_price))
+        )
+        _strategy_dist = abs(float(pos.price_open) - _sl_price) if _sl_price > 0 else 0.0
+
+        # 止损点 B：单策略配置的止损/止盈（金额口径）
+        _res = (trade_sl_tp.evaluate(_sltp, float(pos.profit), float(pos.volume), _sym_now)
+                if _sltp_on else {"status": "off", "reason": ""})
+        _cfg_stop_hit = _res["status"] == "stop"
+        _cfg_target_hit = _res["status"] == "target"
+
+        # 两个止损同时触发时，取离开仓价更近的那个（它先被触发）
+        if _strategy_hit and _cfg_stop_hit:
+            _cfg_dist = trade_sl_tp.price_distance(_sltp, float(pos.volume), _sym_now, "stop")
+            if _cfg_dist > 0 and _cfg_dist < _strategy_dist:
+                _strategy_hit = False
+            else:
+                _cfg_stop_hit = False
+
+        if _strategy_hit:
+            _kind = "策略止损"
+            _reason = f"策略止损价 {_sl_price:.2f} 已触及（现价 {_close_px:.2f}）"
+        elif _cfg_stop_hit:
+            _kind, _reason = "单笔止损", _res["reason"]
+        elif _cfg_target_hit:
+            _kind, _reason = "单笔止盈", _res["reason"]
+        else:
+            continue
+
+        print(f"  [{_kind}] ticket={pos.ticket} {_reason}")
+        _CLOSING[pos.ticket] = time.time()
+        _profit = close_position(cfg, pos, _kind)
+        STAT.record(_profit, cfg)
+        _POSITION_STATE.pop(pos.ticket, None)
+        _closed_any = True
+        if _kind in ("策略止损", "单笔止损"):
+            _set_retrace_cooldown(cfg, f"{_kind}触发", bars=cfg.close_cooldown_bars)
+
+    if _closed_any:
+        positions = get_positions(cfg)
+        if not positions:
+            _POSITION_STATE.clear()
+            print(f"  [双止损] 持仓已清空，今日已实现 {STAT.today_profit:+.2f} USD")
+            return
 
     # 补挂成功后重取一次，心跳才能显示真实止损价
     if _patched:
@@ -1687,6 +1798,7 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
     if loss_streak >= 2 and STAT.current_mult > 1.0:
         STAT.current_mult = 1.0
         print(f"  [对账] 连亏{loss_streak}笔，仓位倍数重置为 1.0x")
+    _save_momentum_state()
 
     if abs(today_net - prev_net) >= 0.01:
         print(f"  [对账] 今日已实现盈亏 {prev_net:+.2f} -> {today_net:+.2f} USD"
@@ -1796,17 +1908,17 @@ def run_loop(cfg: FunConfig) -> None:
     print("\n" + "▓" * 55)
     print(f"  黄金快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
-    print(f"  风险={cfg.risk_pct}%/笔（仅用于手数换算，不挂服务器止损）")
+    print(f"  风险=净值×{cfg.risk_pct}%/笔（决定手数，不再被固定金额截断）")
     _lotc = lot_size.get_entry("gold_trade")
     if _lotc.get("mode") == "fixed":
         print(f"  手数模式=自定义（固定 {_lotc.get('fixed_lot')} 手，忽略风险比例与复利）")
     else:
         print("  手数模式=自动（净值 × 风险% × 复利 × 占用倍率）")
-    print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x")
+    print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x  当前={STAT.current_mult:.1f}x（重启已恢复）")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     _sl_entry = trade_sl_tp.get_entry("gold_trade")
     print(f"  {trade_sl_tp.describe(_sl_entry)}")
-    print(f"  出场顺序：单笔止损止盈 → 单日止损止盈（强平全部）→ 反向信号")
+    print(f"  出场顺序：策略止损 / 单笔止损止盈（先触发先平）→ 单日止损止盈（强平全部）→ 反向信号")
 
     _dr = daily_risk.get_entry("gold_trade") or {}
     _dr_mode = str(_dr.get("mode", "usd")).lower().strip()

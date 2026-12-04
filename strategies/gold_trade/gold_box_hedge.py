@@ -28,6 +28,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import lot_size  # 手数模式（按策略独立配置）  # noqa: E402
+import trade_sl_tp  # 单笔止损止盈（按策略独立配置）  # noqa: E402
 
 
 TIMEFRAME_MAP = {
@@ -310,6 +311,114 @@ def normalize_volume(cfg: BoxHedgeConfig, volume: float) -> Optional[float]:
     return normalized
 
 
+# ══════════════════════════════════════════════════════════════════════
+# 可选单笔止损止盈：默认关闭，不改变箱体自身的进出场逻辑
+# ══════════════════════════════════════════════════════════════════════
+def align_single_levels(cfg: BoxHedgeConfig, pos_ticket: int) -> bool:
+    """成交后按实际开仓价重算并重挂 SL/TP，消除滑点造成的金额偏差。"""
+    if cfg.dry_run or not pos_ticket:
+        return False
+    entry = trade_sl_tp.get_entry("gold_box_hedge")
+    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
+        return False
+    found = mt5.positions_get(ticket=int(pos_ticket))
+    if not found:
+        return False
+    pos = found[0]
+    sym_info = mt5.symbol_info(cfg.symbol)
+    if sym_info is None:
+        return False
+    direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+    sl, tp = trade_sl_tp.server_levels(
+        entry, direction, float(pos.price_open), float(pos.volume), sym_info
+    )
+    if not sl and not tp:
+        return False
+    cur_sl = float(pos.sl or 0.0)
+    cur_tp = float(pos.tp or 0.0)
+    point = float(getattr(sym_info, "point", 0.01) or 0.01)
+    tol = max(point * 2, 0.02)
+    if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
+        return False
+    req = {
+        "action": mt5.TRADE_ACTION_SLTP,
+        "symbol": cfg.symbol,
+        "position": int(pos_ticket),
+        "sl": float(sl),
+        "tp": float(tp),
+    }
+    res = mt5.order_send(req)
+    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+        print(f"  [单笔风控] 按成交价重挂失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}")
+        return False
+    print(f"  [单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
+          f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}")
+    return True
+
+
+def ensure_single_levels(cfg: BoxHedgeConfig, positions) -> None:
+    """给「已启用单笔风控但服务器没挂 SL/TP」的存量仓补挂一次。"""
+    if cfg.dry_run:
+        return
+    entry = trade_sl_tp.get_entry("gold_box_hedge")
+    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
+        return
+    sym_info = mt5.symbol_info(cfg.symbol)
+    if sym_info is None:
+        return
+    for pos in positions:
+        if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
+            continue
+        direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
+        sl, tp = trade_sl_tp.server_levels(
+            entry, direction, float(pos.price_open), float(pos.volume), sym_info
+        )
+        if not sl and not tp:
+            continue
+        req = {
+            "action": mt5.TRADE_ACTION_SLTP,
+            "symbol": cfg.symbol,
+            "position": int(pos.ticket),
+            "sl": float(sl),
+            "tp": float(tp),
+        }
+        res = mt5.order_send(req)
+        if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+            print(f"  [单笔风控] 存量仓补挂失败 ticket={pos.ticket} ret={getattr(res, 'retcode', -1)}")
+        else:
+            print(f"  [单笔风控] 存量仓补挂 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+
+
+def single_trade_guard(cfg: BoxHedgeConfig, positions) -> set:
+    """单笔止损止盈本地巡检：只平触线的那一腿，返回被本模块平掉的 ticket 集合。
+
+    未启用时返回空集合（箱体出场逻辑完全不变）。返回集合用于让持仓管理区
+    更新 pair 的 buy_closed / sell_closed 标志，避免被 orphan 兜底误判为残腿。
+    """
+    entry = trade_sl_tp.get_entry("gold_box_hedge")
+    if not bool(entry.get("enabled")) or cfg.dry_run or not positions:
+        return set()
+    sym_info = mt5.symbol_info(cfg.symbol)
+    if sym_info is None:
+        return set()
+    ensure_single_levels(cfg, positions)
+    closed: set = set()
+    for pos in positions:
+        res = trade_sl_tp.evaluate(entry, float(pos.profit), float(pos.volume), sym_info)
+        if res["status"] not in ("stop", "target"):
+            continue
+        ticket = int(pos.ticket)
+        pnl = close_pos(cfg, pos, f"单笔{'止盈' if res['status'] == 'target' else '止损'}")
+        if pnl == 0.0 and float(getattr(pos, "profit", 0.0)) != 0.0:
+            # close_pos 返回 0 也可能是刚好盈亏平衡；用持仓是否还在判断更可靠
+            still = mt5.positions_get(ticket=ticket)
+            if still:
+                continue
+        closed.add(ticket)
+        print(f"  [单笔风控] ticket={ticket} {res['reason']}；已平该腿，另一腿按箱体逻辑收尾")
+    return closed
+
+
 def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str) -> Optional[int]:
     norm_volume = normalize_volume(cfg, volume)
     if norm_volume is None or norm_volume <= 0:
@@ -326,6 +435,11 @@ def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str
         print(f"  [DRY模拟] {'买入' if direction==1 else '卖出'} 手数={norm_volume} 价格={price:.2f} ({comment})")
         return t
 
+    # 可选：单笔止损止盈挂到服务器（默认关闭时 sl/tp 都是 0，箱体出场逻辑不变）
+    sym_info = mt5.symbol_info(cfg.symbol)
+    _sltp = trade_sl_tp.get_entry("gold_box_hedge")
+    _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, direction, price, norm_volume, sym_info)
+
     req = {
         "action": mt5.TRADE_ACTION_DEAL,
         "symbol": cfg.symbol,
@@ -337,6 +451,8 @@ def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str
         "comment": comment,
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
+        "sl": float(_srv_sl),
+        "tp": float(_srv_tp),
     }
     r = mt5.order_send(req)
     if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
@@ -344,6 +460,11 @@ def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str
         return None
     ticket = int(r.order)
     print(f"  [下单成功] {'BUY' if direction==1 else 'SELL'} ticket={ticket} 手数={norm_volume} 价格={price:.2f} ({comment})")
+    # 成交后按实际开仓价重挂，消除滑点造成的金额偏差
+    try:
+        align_single_levels(cfg, ticket)
+    except Exception as exc:
+        print(f"  [单笔风控] 成交后对齐失败 ticket={ticket}: {exc}")
     return ticket
 
 
@@ -649,6 +770,8 @@ def run(cfg: BoxHedgeConfig):
         else f"沿用配置 {cfg.lot} 手/腿"
     )
     print(f"  手数={_lot_txt}（前端「手数设置」可改，热生效）")
+    _sltp_entry = trade_sl_tp.get_entry("gold_box_hedge")
+    print(f"  可选风控：{trade_sl_tp.describe(_sltp_entry)}（未启用则出场只由箱体逻辑决定）")
     print("#" * 64)
     recover_pair(cfg)
     try:
@@ -700,6 +823,19 @@ def run(cfg: BoxHedgeConfig):
                     print(f"[建议] 当前偏震荡(trend_score={trend_score:.2f})，可考虑手动切换 strategy_mode=box")
 
         positions = get_positions(cfg)
+
+        # 单笔止损止盈巡检（每轮，未启用时零开销）
+        single_closed = single_trade_guard(cfg, positions)
+        if single_closed and STAT.pair is not None:
+            p = STAT.pair
+            if int(p.get("buy_ticket", 0)) in single_closed:
+                p["buy_closed"] = True
+            if int(p.get("sell_ticket", 0)) in single_closed:
+                p["sell_closed"] = True
+            save_pair_file(p)
+            # 重新取持仓，后续箱体收尾逻辑按最新状态判断
+            positions = get_positions(cfg)
+
         if str(cfg.strategy_mode).lower() != "box":
             print(f"[模式] 当前为 {cfg.strategy_mode}，箱体对冲不执行开仓")
             time.sleep(cfg.loop_seconds)

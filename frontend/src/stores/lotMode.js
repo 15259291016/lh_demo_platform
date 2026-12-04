@@ -20,15 +20,21 @@ export const useLotModeStore = defineStore('lotMode', () => {
     return rows.some((s) => {
       const d = draft.value[s.name]
       if (!d) return false
-      return String(d.mode) !== String(s.mode)
-        || Number(d.fixed_lot) !== Number(s.fixed_lot)
+      if (String(d.mode) !== String(s.mode)) return true
+      // 自动计算模式下输入框是空的，不拿空值和服务端保留的备用手数比较
+      if (String(d.mode) === 'auto' || String(s.mode) === 'auto') return false
+      return Number(d.fixed_lot) !== Number(s.fixed_lot)
     })
   })
 
   function syncDraft() {
     const next = {}
     for (const s of view.value?.strategies || []) {
-      next[s.name] = { mode: s.mode || 'fixed', fixed_lot: Number(s.fixed_lot ?? 0.01) }
+      const mode = s.mode || 'fixed'
+      next[s.name] = {
+        mode,
+        fixed_lot: mode === 'auto' ? null : Number(s.fixed_lot ?? 0.01),
+      }
     }
     draft.value = next
   }
@@ -55,7 +61,9 @@ export const useLotModeStore = defineStore('lotMode', () => {
     try {
       const payload = {}
       for (const [name, d] of Object.entries(draft.value)) {
-        payload[name] = { mode: d.mode, fixed_lot: Number(d.fixed_lot) || 0.01 }
+        payload[name] = d.mode === 'auto'
+          ? { mode: 'auto' }
+          : { mode: d.mode, fixed_lot: Number(d.fixed_lot) || 0.01 }
       }
       const { data } = await api.post('/lot', { strategies: payload })
       view.value = data

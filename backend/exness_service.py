@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from mt5_bridge_client import Mt5BridgeClient
+from strategy_identity import strategy_of
 
 # 单日止盈止损共享模块（与策略进程读同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "strategies" / "common"))
@@ -461,6 +462,7 @@ class ExnessService:
                 "sl": p.sl,
                 "tp": p.tp,
                 "magic": p.magic,
+                "strategy": strategy_of(int(p.magic), self.root_dir),
                 "comment": p.comment,
                 "time": int(p.time),
             }

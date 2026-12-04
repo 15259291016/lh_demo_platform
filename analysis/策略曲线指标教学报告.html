@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>策略曲线指标教学报告</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:#e2e8f0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.6}
+.wrap{max-width:1180px;margin:0 auto;padding:32px 24px 60px}
+h1{font-size:24px;margin:0 0 6px;font-weight:600} h2{font-size:18px;margin:36px 0 12px;font-weight:600;border-left:3px solid #38bdf8;padding-left:10px}
+h3{font-size:15px;margin:20px 0 8px;font-weight:600;color:#7dd3fc}
+.sub{color:#94a3b8;font-size:13px;margin:0 0 4px}
+.note{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px 18px;font-size:13px;color:#cbd5e1;margin:12px 0}
+.note.warn{border-color:#b45309;background:#2a1f10}
+.note b{color:#fbbf24}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;margin:16px 0}
+.scard{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:16px 18px}
+.scard-h{display:flex;align-items:center;gap:8px;font-size:15px;margin-bottom:12px}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.magic{margin-left:auto;color:#64748b;font-size:11px;font-weight:400}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.kpis>div{display:flex;flex-direction:column}
+.kpis span{color:#94a3b8;font-size:12px}
+.kpis b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpis small{color:#64748b;font-size:11px}
+.scard-f{border-top:1px solid #334155;margin-top:12px;padding-top:10px;color:#94a3b8;font-size:12px}
+.chartbox{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:18px;margin:14px 0;height:360px;position:relative}
+.legend{display:flex;flex-wrap:wrap;gap:18px;font-size:12px;color:#94a3b8;margin:8px 0 0}
+.legend i{width:14px;height:3px;display:inline-block;margin-right:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
+th,td{border:1px solid #334155;padding:8px 10px;text-align:left} th{background:#1e293b;color:#7dd3fc;font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:#4ade80} .neg{color:#f87171}
+.tip{background:#0c4a6e;border-left:3px solid #38bdf8;padding:10px 14px;border-radius:6px;font-size:13px;margin:10px 0}
+code{background:#334155;padding:1px 5px;border-radius:4px;font-size:12px}
+a{color:#38bdf8}
+</style></head><body><div class="wrap">
+<h1>策略曲线指标教学报告</h1>
+<p class="sub">数据区间 2026-09-06 ~ 2026-12-04（近 90 天） · 生成于 2026-12-04 11:05:52 · 来源 MT5 历史成交 · 金额单位 USD</p>
+<div class="note">口径先说清：<b>一笔</b> = 一个仓位（多次加/减仓合并算）；<b>净盈亏</b> = 毛利 + 手续费 + 隔夜利息 + 其他费。净值曲线按<b>平仓时间</b>逐笔累加，未平仓的单不计入曲线。</div>
+
+<h2>一、三个策略体检卡</h2>
+<div class="grid">
+<div class="scard">
+  <div class="scard-h"><span class="dot" style="background:#d97706"></span><b>黄金快攻</b><span class="magic">magic </span></div>
+  <div class="kpis">
+    <div><span>净利</span><b style="color:#16a34a">+196.92</b><small>USD</small></div>
+    <div><span>胜率</span><b>41.3%</b><small>19胜/27负</small></div>
+    <div><span>盈利因子</span><b style="color:#16a34a">1.37</b><small>&gt;1 才赚钱</small></div>
+    <div><span>最大回撤</span><b>81.08</b><small>USD 从高点</small></div>
+    <div><span>平均盈/亏</span><b>38.26/19.63</b><small>盈亏比 1.95</small></div>
+    <div><span>期望值</span><b style="color:#16a34a">+4.28</b><small>每笔平均</small></div>
+  </div>
+  <div class="scard-f">平仓 46 笔 · 未平 0 笔 · 最长连胜 3 / 连亏 4</div>
+</div>
+<div class="scard">
+  <div class="scard-h"><span class="dot" style="background:#7c3aed"></span><b>箱体对冲</b><span class="magic">magic </span></div>
+  <div class="kpis">
+    <div><span>净利</span><b style="color:#dc2626">-12.01</b><small>USD</small></div>
+    <div><span>胜率</span><b>45.0%</b><small>9胜/11负</small></div>
+    <div><span>盈利因子</span><b style="color:#dc2626">0.9</b><small>&gt;1 才赚钱</small></div>
+    <div><span>最大回撤</span><b>54.01</b><small>USD 从高点</small></div>
+    <div><span>平均盈/亏</span><b>11.8/10.74</b><small>盈亏比 1.1</small></div>
+    <div><span>期望值</span><b style="color:#dc2626">-0.60</b><small>每笔平均</small></div>
+  </div>
+  <div class="scard-f">平仓 20 笔 · 未平 0 笔 · 最长连胜 2 / 连亏 3</div>
+</div>
+<div class="scard">
+  <div class="scard-h"><span class="dot" style="background:#059669"></span><b>唐奇安突破</b><span class="magic">magic </span></div>
+  <div class="kpis">
+    <div><span>净利</span><b style="color:#dc2626">-7.04</b><small>USD</small></div>
+    <div><span>胜率</span><b>33.3%</b><small>1胜/2负</small></div>
+    <div><span>盈利因子</span><b style="color:#dc2626">0.81</b><small>&gt;1 才赚钱</small></div>
+    <div><span>最大回撤</span><b>36.22</b><small>USD 从高点</small></div>
+    <div><span>平均盈/亏</span><b>29.18/18.11</b><small>盈亏比 1.61</small></div>
+    <div><span>期望值</span><b style="color:#dc2626">-2.36</b><small>每笔平均</small></div>
+  </div>
+  <div class="scard-f">平仓 3 笔 · 未平 1 笔 · 最长连胜 1 / 连亏 2</div>
+</div>
+</div>
+<div class="note warn"><b>样本量提醒：</b>唐奇安只有 4 笔（3 笔平仓），胜率、盈利因子、最大回撤这些指标在这么小的样本下几乎没有统计意义，不能据此判断策略好坏。一般至少要 30~50 笔以上才开始有参考价值。</div>
+
+<h2>二、净值曲线：看「累计赚了多少」</h2>
+<p class="sub">横轴是按平仓顺序的第几笔，纵轴是累计盈亏。线的终点高度 = 这段时间总盈亏。</p>
+<div class="chartbox"><canvas id="eq" role="img" aria-label="三策略累计净值曲线">净值曲线</canvas></div>
+<div class="legend"><span><i style="background:#d97706"></i>黄金快攻</span><span><i style="background:#7c3aed"></i>箱体对冲</span><span><i style="background:#059669"></i>唐奇安突破</span></div>
+<div class="tip"><b>怎么读：</b>① 看终点——在 0 轴上方=赚钱，下方=亏钱。② 看斜率——往上爬得越陡，赚钱效率越高。③ 看震荡——上下摆动越大，持仓体验越颠簸。黄金快攻从 −59 一路爬到 +197，是"先亏后赚、能创新高"的形态。</div>
+
+<h2>三、回撤曲线：看「中途摔得有多疼」</h2>
+<p class="sub">回撤 = 当前净值距离历史最高点跌了多少。这条线永远 ≤ 0，回到 0 表示又创新高了。</p>
+<div class="chartbox"><canvas id="dd" role="img" aria-label="三策略回撤曲线">回撤曲线</canvas></div>
+<div class="legend"><span><i style="background:#d97706"></i>黄金快攻</span><span><i style="background:#7c3aed"></i>箱体对冲</span><span><i style="background:#059669"></i>唐奇安突破</span></div>
+<div class="tip"><b>怎么读：</b>① 看最深谷底 = 最大回撤（黄金快攻 81.08），代表"最坏的时候从高点亏掉这么多"，这是你能承受的心理与资金底线。② 看多久回到 0 = 修复能力。黄金快攻虽然摔到 −81，但后来多次回到 0（创新高），说明能恢复；箱体对冲一直没能有效修复，长期在水下。</div>
+
+<h2>四、六个指标分别是什么意思</h2>
+<table>
+<tr><th>指标</th><th>怎么算</th><th>看什么 / 判断标准</th></tr>
+<tr><td><b>净利 Net</b></td><td>所有平仓单净盈亏之和</td><td>最直接：正=赚，负=亏。但要结合回撤看，赚 197 却中途亏 81，波动不小</td></tr>
+<tr><td><b>胜率 Win rate</b></td><td>赚钱笔数 ÷ 平仓总笔数</td><td class="neg">最容易误判的指标！黄金快攻胜率只有 41%，却赚得最多——因为单次盈利大</td></tr>
+<tr><td><b>盈亏比 Payoff</b></td><td>平均盈利 ÷ 平均亏损</td><td>黄金快攻 38.26/19.63≈1.95，赚的时候是亏的时候的近 2 倍，低胜率也能盈利</td></tr>
+<tr><td><b>盈利因子 PF</b></td><td>总盈利 ÷ 总亏损（绝对值）</td><td><code>&gt;1 才赚钱</code>，&lt;1 是亏的。黄金快攻 1.37 健康，箱体 0.90、唐奇安 0.81 都在亏</td></tr>
+<tr><td><b>最大回撤 MDD</b></td><td>净值从历史高点的最大跌幅</td><td>衡量风险和心态压力。数值越小越平滑；能不能承受 81 美元的浮亏，是你自己的决定</td></tr>
+<tr><td><b>期望值 Expectancy</b></td><td>胜率×平均盈 − 败率×平均亏</td><td>每笔交易平均能赚/亏多少。正数=长期做下去能赚，这是最综合的单一指标</td></tr>
+</table>
+<div class="note"><b>核心结论：</b>不要只看胜率。真正决定策略能不能赚钱的是「盈利因子 &gt; 1」和「期望值为正」。黄金快攻胜率垫底却是唯一稳定盈利的，靠的就是盈亏比——<b>赚大亏小</b>比<b>频繁小赚</b>更重要。</div>
+
+<h2>五、给你的实操建议</h2>
+<div class="note">
+① <b>先扩样本</b>：唐奇安 4 笔、箱体 20 笔都太少，先跑到 30~50 笔再下结论。<br>
+② <b>盯盈利因子</b>：每周看一次，持续低于 1 的策略要考虑暂停。<br>
+③ <b>守住回撤底线</b>：想清楚自己能接受多大浮亏（比如 100 USD），接近时就该人工干预，不要硬扛。<br>
+④ <b>区分浮盈和已实现</b>：曲线只算平仓单，手里那笔唐奇安 SELL 的浮盈不在里面，别把它当已到账的钱。
+</div>
+
+<script>
+const S=[{"name":"gold_trade","label":"黄金快攻","count":46,"closed":46,"open":0,"wins":19,"losses":27,"flat":0,"win_rate":41.3,"net":196.92,"gross_profit":726.97,"gross_loss":530.05,"profit_factor":1.37,"avg_win":38.26,"avg_loss":19.63,"payoff":1.95,"expectancy":4.28,"max_dd":81.08,"max_win_streak":3,"max_loss_streak":4,"curve":[{"t":"12-02 13:50","full":"2026-12-02 13:50:54","eq":-34.61,"dd":34.61,"net":-34.61},{"t":"12-02 14:14","full":"2026-12-02 14:14:38","eq":-59.29,"dd":59.29,"net":-24.68},{"t":"12-02 15:15","full":"2026-12-02 15:15:00","eq":-19.29,"dd":19.29,"net":40.0},{"t":"12-02 15:31","full":"2026-12-02 15:31:08","eq":-39.28,"dd":39.28,"net":-19.99},{"t":"12-02 16:30","full":"2026-12-02 16:30:25","eq":0.2,"dd":0.0,"net":39.48},{"t":"12-02 17:02","full":"2026-12-02 17:02:21","eq":40.2,"dd":0.0,"net":40.0},{"t":"12-02 17:17","full":"2026-12-02 17:17:41","eq":54.8,"dd":0.0,"net":14.6},{"t":"12-03 01:40","full":"2026-12-03 01:40:04","eq":43.59,"dd":11.21,"net":-11.21},{"t":"12-03 04:09","full":"2026-12-03 04:09:59","eq":83.23,"dd":0.0,"net":39.64},{"t":"12-03 04:33","full":"2026-12-03 04:33:03","eq":123.23,"dd":0.0,"net":40.0},{"t":"12-03 04:52","full":"2026-12-03 04:52:28","eq":103.24,"dd":19.99,"net":-19.99},{"t":"12-03 05:31","full":"2026-12-03 05:31:09","eq":82.16,"dd":41.07,"net":-21.08},{"t":"12-03 07:00","full":"2026-12-03 07:00:54","eq":62.15,"dd":61.08,"net":-20.01},{"t":"12-03 07:08","full":"2026-12-03 07:08:16","eq":42.15,"dd":81.08,"net":-20.0},{"t":"12-03 07:31","full":"2026-12-03 07:31:44","eq":82.15,"dd":41.08,"net":40.0},{"t":"12-03 08:29","full":"2026-12-03 08:29:29","eq":59.27,"dd":63.96,"net":-22.88},{"t":"12-03 08:36","full":"2026-12-03 08:36:00","eq":98.46,"dd":24.77,"net":39.19},{"t":"12-03 09:03","full":"2026-12-03 09:03:34","eq":78.46,"dd":44.77,"net":-20.0},{"t":"12-03 12:50","full":"2026-12-03 12:50:02","eq":72.38,"dd":50.85,"net":-6.08},{"t":"12-03 14:21","full":"2026-12-03 14:21:17","eq":52.38,"dd":70.85,"net":-20.0},{"t":"12-03 14:43","full":"2026-12-03 14:43:26","eq":92.38,"dd":30.85,"net":40.0},{"t":"12-03 15:11","full":"2026-12-03 15:11:57","eq":72.38,"dd":50.85,"net":-20.0},{"t":"12-03 15:19","full":"2026-12-03 15:19:47","eq":52.38,"dd":70.85,"net":-20.0},{"t":"12-03 16:16","full":"2026-12-03 16:16:03","eq":92.38,"dd":30.85,"net":40.0},{"t":"12-03 17:22","full":"2026-12-03 17:22:49","eq":72.38,"dd":50.85,"net":-20.0},{"t":"12-03 17:49","full":"2026-12-03 17:49:19","eq":112.38,"dd":10.85,"net":40.0},{"t":"12-03 19:36","full":"2026-12-03 19:36:07","eq":92.39,"dd":30.84,"net":-19.99},{"t":"12-03 19:45","full":"2026-12-03 19:45:51","eq":132.39,"dd":0.0,"net":40.0},{"t":"12-03 20:04","full":"2026-12-03 20:04:13","eq":112.39,"dd":20.0,"net":-20.0},{"t":"12-03 20:09","full":"2026-12-03 20:09:58","eq":92.39,"dd":40.0,"net":-20.0},{"t":"12-03 21:10","full":"2026-12-03 21:10:55","eq":132.39,"dd":0.0,"net":40.0},{"t":"12-03 21:20","full":"2026-12-03 21:20:17","eq":112.39,"dd":20.0,"net":-20.0},{"t":"12-03 21:43","full":"2026-12-03 21:43:13","eq":92.39,"dd":40.0,"net":-20.0},{"t":"12-03 21:52","full":"2026-12-03 21:52:00","eq":132.39,"dd":0.0,"net":40.0},{"t":"12-03 22:33","full":"2026-12-03 22:33:52","eq":112.39,"dd":20.0,"net":-20.0},{"t":"12-03 23:25","full":"2026-12-03 23:25:07","eq":92.39,"dd":40.0,"net":-20.0},{"t":"12-03 23:34","full":"2026-12-03 23:34:16","eq":132.39,"dd":0.0,"net":40.0},{"t":"12-03 23:42","full":"2026-12-03 23:42:42","eq":112.39,"dd":20.0,"net":-20.0},{"t":"12-03 23:54","full":"2026-12-03 23:54:05","eq":92.39,"dd":40.0,"net":-20.0},{"t":"12-04 00:38","full":"2026-12-04 00:38:41","eq":132.39,"dd":0.0,"net":40.0},{"t":"12-04 01:59","full":"2026-12-04 01:59:23","eq":112.39,"dd":20.0,"net":-20.0},{"t":"12-04 02:12","full":"2026-12-04 02:12:23","eq":92.39,"dd":40.0,"net":-20.0},{"t":"12-04 04:25","full":"2026-12-04 04:25:05","eq":82.86,"dd":49.53,"net":-9.53},{"t":"12-04 04:54","full":"2026-12-04 04:54:29","eq":122.86,"dd":9.53,"net":40.0},{"t":"12-04 05:42","full":"2026-12-04 05:42:01","eq":162.86,"dd":0.0,"net":40.0},{"t":"12-04 07:30","full":"2026-12-04 07:30:42","eq":196.92,"dd":0.0,"net":34.06}]},{"name":"gold_box_hedge","label":"箱体对冲","count":20,"closed":20,"open":0,"wins":9,"losses":11,"flat":0,"win_rate":45.0,"net":-12.01,"gross_profit":106.18,"gross_loss":118.19,"profit_factor":0.9,"avg_win":11.8,"avg_loss":10.74,"payoff":1.1,"expectancy":-0.6,"max_dd":54.01,"max_win_streak":2,"max_loss_streak":3,"curve":[{"t":"12-03 14:38","full":"2026-12-03 14:38:29","eq":15.77,"dd":0.0,"net":15.77},{"t":"12-03 14:42","full":"2026-12-03 14:42:39","eq":-13.12,"dd":28.89,"net":-28.89},{"t":"12-03 17:28","full":"2026-12-03 17:28:26","eq":-12.08,"dd":27.85,"net":1.04},{"t":"12-03 17:35","full":"2026-12-03 17:35:45","eq":-19.17,"dd":34.94,"net":-7.09},{"t":"12-03 20:18","full":"2026-12-03 20:18:26","eq":-5.99,"dd":21.76,"net":13.18},{"t":"12-03 20:22","full":"2026-12-03 20:22:47","eq":-28.64,"dd":44.41,"net":-22.65},{"t":"12-03 22:00","full":"2026-12-03 22:00:01","eq":-28.33,"dd":44.1,"net":0.31},{"t":"12-03 22:09","full":"2026-12-03 22:09:52","eq":-38.24,"dd":54.01,"net":-9.91},{"t":"12-03 22:39","full":"2026-12-03 22:39:58","eq":-11.57,"dd":27.34,"net":26.67},{"t":"12-03 22:43","full":"2026-12-03 22:43:22","eq":-26.67,"dd":42.44,"net":-15.1},{"t":"12-03 23:11","full":"2026-12-03 23:11:39","eq":-14.33,"dd":30.1,"net":12.34},{"t":"12-03 23:25","full":"2026-12-03 23:25:10","eq":-15.9,"dd":31.67,"net":-1.57},{"t":"12-04 08:46","full":"2026-12-04 08:46:25","eq":3.4,"dd":12.37,"net":19.3},{"t":"12-04 09:01","full":"2026-12-04 09:01:53","eq":-2.68,"dd":18.45,"net":-6.08},{"t":"12-04 09:02","full":"2026-12-04 09:02:12","eq":-3.94,"dd":19.71,"net":-1.26},{"t":"12-04 09:12","full":"2026-12-04 09:12:16","eq":3.48,"dd":12.29,"net":7.42},{"t":"12-04 09:45","full":"2026-12-04 09:45:43","eq":13.63,"dd":2.14,"net":10.15},{"t":"12-04 10:06","full":"2026-12-04 10:06:38","eq":-4.56,"dd":20.33,"net":-18.19},{"t":"12-04 10:16","full":"2026-12-04 10:16:40","eq":-4.76,"dd":20.53,"net":-0.2},{"t":"12-04 10:31","full":"2026-12-04 10:31:54","eq":-12.01,"dd":27.78,"net":-7.25}]},{"name":"gold_donchian","label":"唐奇安突破","count":4,"closed":3,"open":1,"wins":1,"losses":2,"flat":0,"win_rate":33.3,"net":-7.04,"gross_profit":29.18,"gross_loss":36.22,"profit_factor":0.81,"avg_win":29.18,"avg_loss":18.11,"payoff":1.61,"expectancy":-2.36,"max_dd":36.22,"max_win_streak":1,"max_loss_streak":2,"curve":[{"t":"12-03 18:00","full":"2026-12-03 18:00:00","eq":29.18,"dd":0.0,"net":29.18},{"t":"12-04 02:40","full":"2026-12-04 02:40:00","eq":9.84,"dd":19.34,"net":-19.34},{"t":"12-04 04:30","full":"2026-12-04 04:30:00","eq":-7.04,"dd":36.22,"net":-16.88}]}];
+const C={gold_trade:'#d97706',gold_box_hedge:'#7c3aed',gold_donchian:'#059669'};
+function mk(id,key,title){
+ const ds=S.map(s=>({label:s.label,data:s.curve.map((p,i)=>({x:i,y:key==='eq'?p.eq:-p.dd})),borderColor:C[s.name],backgroundColor:C[s.name],pointRadius:0,pointHoverRadius:3,borderWidth:2,tension:0.1}));
+ new Chart(document.getElementById(id),{type:'line',data:{datasets:ds},options:{responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{display:false},tooltip:{callbacks:{title:it=>'第 '+(it[0].parsed.x+1)+' 笔',label:it=>it.dataset.label+': '+it.parsed.y.toFixed(2)+' USD'}}},
+  scales:{x:{type:'linear',title:{display:true,text:'按平仓顺序的第几笔',color:'#94a3b8'},ticks:{color:'#94a3b8',stepSize:5},grid:{color:'#334155'}},
+          y:{title:{display:true,text:title,color:'#94a3b8'},ticks:{color:'#94a3b8'},grid:{color:'#334155'}}}}});
+}
+mk('eq','eq','累计净值 USD'); mk('dd','dd','距历史高点 USD');
+</script>
+</div></body></html>

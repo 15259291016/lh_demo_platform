@@ -46,6 +46,24 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 40.0,
         "server_sl_tp": True,
     },
+    # 新接入的两个策略默认关闭：不勾选「启用」时，出场只由策略自身买卖逻辑决定。
+    # 勾选后立刻按下面阈值生效（20/40 USD，与黄金快攻一致），无需再填数字。
+    "gold_box_hedge": {
+        "label": "箱体对冲",
+        "enabled": False,
+        "mode": "usd",
+        "stop": 20.0,
+        "target": 40.0,
+        "server_sl_tp": False,
+    },
+    "gold_donchian": {
+        "label": "唐奇安严格突破",
+        "enabled": False,
+        "mode": "usd",
+        "stop": 20.0,
+        "target": 40.0,
+        "server_sl_tp": False,
+    },
 }
 
 VALID_MODES = ("usd", "price")

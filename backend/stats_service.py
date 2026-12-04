@@ -10,24 +10,13 @@
 """
 from __future__ import annotations
 
-import json
-import os
 import threading
 import time as _time
 from datetime import datetime, timedelta
 from typing import Any
 
-# setting.json 配置节 -> 策略名（与策略管理器里的名称保持一致）
-SECTION_TO_STRATEGY = {
-    "EXNESS_FUN": "gold_trade",
-    "EXNESS_HEDGE_BOX": "gold_box_hedge",
-    "EXNESS_DONCHIAN": "gold_donchian",
-    "EXNESS_CAUSAL": "causal_law",
-    "EXNESS_GRID": "grid",
-}
-
-MANUAL_LABEL = "manual"
-UNKNOWN_LABEL = "unknown"
+# magic -> 策略名映射与持仓标识共用同一份口径（strategy_identity 从 setting.json 读）
+from strategy_identity import MANUAL_LABEL, UNKNOWN_LABEL, magic_map as _magic_map
 
 
 def _fmt(ts: int) -> str:
@@ -52,26 +41,7 @@ class StrategyStatsService:
     # magic -> 策略名
     # ------------------------------------------------------------------
     def magic_map(self) -> dict[int, str]:
-        path = os.path.join(self.root_dir, "setting.json")
-        out: dict[int, str] = {}
-        if not os.path.exists(path):
-            return out
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            return out
-
-        for section, name in SECTION_TO_STRATEGY.items():
-            cfg = data.get(section)
-            if isinstance(cfg, dict) and cfg.get("magic") is not None:
-                out[int(cfg["magic"])] = name
-
-        # EXNESS 主配置里的 magic 视为手动下单
-        base = data.get("EXNESS")
-        if isinstance(base, dict) and base.get("magic") is not None:
-            out.setdefault(int(base["magic"]), MANUAL_LABEL)
-        return out
+        return _magic_map(self.root_dir)
 
     # ------------------------------------------------------------------
     # 聚合

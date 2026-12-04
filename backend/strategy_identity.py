@@ -1,0 +1,76 @@
+"""策略身份映射：magic 号 -> 策略名。
+
+单一数据源：统计（stats_service）与持仓标识（exness_service）共用本模块，
+magic 从 setting.json 各策略配置节读取，改 magic 时两处同步生效，不会错位。
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from typing import Any
+
+# setting.json 配置节 -> 策略名（与策略管理器/前端 strategyLabels.js 保持一致）
+SECTION_TO_STRATEGY: dict[str, str] = {
+    "EXNESS_FUN": "gold_trade",
+    "EXNESS_HEDGE_BOX": "gold_box_hedge",
+    "EXNESS_DONCHIAN": "gold_donchian",
+    "EXNESS_CAUSAL": "causal_law",
+    "EXNESS_GRID": "grid",
+}
+
+MANUAL_LABEL = "manual"
+UNKNOWN_LABEL = "unknown"
+
+_lock = threading.Lock()
+_cache: dict[int, str] = {}
+_cache_mtime: float = -1.0
+
+
+def _read_map(root_dir: str) -> dict[int, str]:
+    path = os.path.join(root_dir, "setting.json")
+    out: dict[int, str] = {}
+    if not os.path.exists(path):
+        return out
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data: dict[str, Any] = json.load(f)
+    except Exception:
+        return out
+
+    for section, name in SECTION_TO_STRATEGY.items():
+        cfg = data.get(section)
+        if isinstance(cfg, dict) and cfg.get("magic") is not None:
+            try:
+                out[int(cfg["magic"])] = name
+            except (TypeError, ValueError):
+                continue
+
+    # EXNESS 主配置里的 magic 视为手动下单
+    base = data.get("EXNESS")
+    if isinstance(base, dict) and base.get("magic") is not None:
+        try:
+            out.setdefault(int(base["magic"]), MANUAL_LABEL)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def magic_map(root_dir: str) -> dict[int, str]:
+    """返回 magic -> 策略名映射，按 setting.json 的 mtime 缓存。"""
+    global _cache, _cache_mtime
+    path = os.path.join(root_dir, "setting.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = -1.0
+    with _lock:
+        if mtime != _cache_mtime or not _cache:
+            _cache = _read_map(root_dir)
+            _cache_mtime = mtime
+        return dict(_cache)
+
+
+def strategy_of(magic: int, root_dir: str) -> str:
+    """单个 magic 归属的策略名；未识别返回 unknown。"""
+    return magic_map(root_dir).get(int(magic or 0), UNKNOWN_LABEL)

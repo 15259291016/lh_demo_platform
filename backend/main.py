@@ -1356,7 +1356,8 @@ def lot_get() -> dict:
                 "name": name,
                 "label": spec.get("label", name),
                 "mode": entry.get("mode", "fixed"),
-                "fixed_lot": entry.get("fixed_lot", 0.01),
+                # 自动计算时不对前端暴露固定手数，输入框留空，避免误以为它还在生效
+                "fixed_lot": entry.get("fixed_lot", 0.01) if entry.get("mode") == "fixed" else None,
                 "supports_auto": bool(spec.get("supports_auto")),
                 "stop_usd": stop_usd,
             })
