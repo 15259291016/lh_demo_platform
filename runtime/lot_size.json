@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-12-03 10:49:24",
+  "updated_at": "2026-12-03 22:58:42",
   "strategies": {
     "gold_trade": {
       "mode": "auto",
@@ -12,7 +12,7 @@
     },
     "gold_donchian": {
       "mode": "fixed",
-      "fixed_lot": 0.01
+      "fixed_lot": 0.03
     }
   }
 }

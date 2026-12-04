@@ -2,7 +2,7 @@ import axios from 'axios'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-const api = axios.create({ baseURL: '/api/exness' })
+const api = axios.create({ baseURL: '/api/exness', timeout: 15000 })
 
 export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
   const view = ref(null)

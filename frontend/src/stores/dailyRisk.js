@@ -2,7 +2,7 @@ import axios from 'axios'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-const api = axios.create({ baseURL: '/api/exness' })
+const api = axios.create({ baseURL: '/api/exness', timeout: 15000 })
 
 export const useDailyRiskStore = defineStore('dailyRisk', () => {
   const view = ref(null)
@@ -70,8 +70,11 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
     try {
       await api.post('/risk/daily/resume', null, { params: { name } })
       await load()
+      // 解除后立即复核：若当日盈亏仍超过阈值，策略会在下一轮扫描再次锁定
+      return !row(name)?.locked
     } catch (e) {
       error.value = e?.response?.data?.detail ?? e.message
+      return false
     }
   }
 

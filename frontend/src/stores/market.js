@@ -2,7 +2,7 @@ import axios from 'axios'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-const api = axios.create({ baseURL: '/api' })
+const api = axios.create({ baseURL: '/api', timeout: 15000 })
 
 export const useMarketStore = defineStore('market', () => {
   const symbol = ref('BTCUSDT')

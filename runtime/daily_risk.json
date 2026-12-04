@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-03 17:20:43",
+  "updated_at": "2026-12-03 23:06:38",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
@@ -23,8 +23,8 @@
       "section": "EXNESS_DONCHIAN",
       "enabled": true,
       "mode": "usd",
-      "target": 20.0,
-      "stop": 10.0
+      "target": 80.0,
+      "stop": 30.0
     }
   }
 }

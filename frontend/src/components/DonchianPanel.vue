@@ -93,7 +93,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import { failText, showToast } from '../utils/toast'
 
-const api = axios.create({ baseURL: '/api/exness' })
+const api = axios.create({ baseURL: '/api/exness', timeout: 15000 })
 const exness = useExnessStore()
 const view = ref(null)
 const error = ref('')

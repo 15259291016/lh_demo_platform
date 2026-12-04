@@ -74,7 +74,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import { strategyLabel } from '../utils/strategyLabels'
 
-const api = axios.create({ baseURL: '/api/exness' })
+const api = axios.create({ baseURL: '/api/exness', timeout: 15000 })
 const exness = useExnessStore()
 
 const risk = ref(null)

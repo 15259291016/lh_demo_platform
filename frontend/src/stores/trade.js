@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useMarketStore } from './market'
 
-const api = axios.create({ baseURL: '/api' })
+const api = axios.create({ baseURL: '/api', timeout: 15000 })
 
 export const useTradeStore = defineStore('trade', () => {
   const side = ref('BUY')

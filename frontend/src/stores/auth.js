@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 const KEY = 'bidemo_auth_v1'
-const api = axios.create({ baseURL: '/api' })
+const api = axios.create({ baseURL: '/api', timeout: 15000 })
 
 export const useAuthStore = defineStore('auth', () => {
   const selectedSystem = ref('exness') // binance | exness（默认 Exness MT5）

@@ -164,9 +164,14 @@ async function onSave() {
 }
 
 async function onResume(s) {
-  await risk.resume(s.name)
-  savedTip.value = `${s.label} 已解除今日锁定`
-  setTimeout(() => { savedTip.value = '' }, 4000)
+  const unlocked = await risk.resume(s.name)
+  if (unlocked) {
+    savedTip.value = `${s.label} 已解除今日锁定`
+    showToast('ok', `${s.label} 已解除今日锁定；若当日盈亏仍超过阈值，策略会再次自动锁定`)
+    setTimeout(() => { savedTip.value = '' }, 4000)
+  } else {
+    showToast('fail', `解除锁定失败：${failText(risk.error || '请检查后端服务后重试')}`)
+  }
 }
 
 let timer = null
