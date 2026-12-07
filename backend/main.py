@@ -3,9 +3,6 @@ import json
 import logging
 from datetime import datetime, timedelta
 import os
-import subprocess
-import sys
-import threading
 import time
 from pathlib import Path
 
@@ -19,6 +16,8 @@ from schemas import TradeRequest, TradeResponse
 from schemas_auth import BinanceLoginRequest, ExnessLoginRequest, LoginResponse
 from schemas_exness import ExnessTradeRequest, ExnessTradeResponse
 from stats_service import StrategyStatsService
+from strategy_management.process_manager import StrategyProcessManager
+from strategy_management.registries import build_binance_registry, build_exness_registry
 
 import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
 import trade_sl_tp  # 单笔止损止盈共享模块
@@ -60,608 +59,22 @@ def _exness_locked() -> bool:
 @app.middleware("http")
 async def exness_auth_guard(request: Request, call_next):
     path = request.url.path
-    # health 只是存活探测，不碰 MT5，放行；登录接口本身在 /api/auth 下，不在此列
-    # 策略接口同样是纯进程管理（启停子进程、读日志），不调 mt5.initialize，
-    # 放行后币安平台未登录 Exness 也能管理 BTC 策略，且不会拉起 terminal64.exe
-    if (
-        path.startswith("/api/exness/")
-        and path != "/api/exness/health"
-        and not path.startswith("/api/exness/strategies/")
-        and _exness_locked()
-    ):
+    # Exness 数据与策略 API 都只属于 Exness 登录态，Binance 页面不能借用这些入口。
+    if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
         return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
+    if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/")) and not AUTH_STATE["binance"]["logged_in"]:
+        return JSONResponse(status_code=401, content={"detail": "Binance 未登录，拒绝访问策略管理接口"})
     return await call_next(request)
 
 
-class StrategyProcessManager:
-    def __init__(self, root_dir: str):
-        self.root_dir = Path(root_dir)
-        self._lock = threading.Lock()
-        self._procs: dict[str, subprocess.Popen] = {}
-        self._log_fps: dict[str, object] = {}
-        self.log_dir = self.root_dir / "logs"
-        self.log_dir.mkdir(parents=True, exist_ok=True)
-        # 进程号落盘：后端重启后仍能识别「策略已在跑」，避免点启动再起一份造成双开仓
-        self._state_path = self.root_dir / "runtime" / "strategy_pids.json"
-        self._pids: dict[str, int] = self._load_pids()
-        self._defs = {
-            "gold_trade": {
-                "script": self.root_dir / "strategies" / "gold_trade" / "gold_trade.py",
-                "cwd": self.root_dir / "strategies" / "gold_trade",
-            },
-            "gold_box_hedge": {
-                "script": self.root_dir / "strategies" / "gold_trade" / "gold_box_hedge.py",
-                "cwd": self.root_dir / "strategies" / "gold_trade",
-            },
-            "gold_donchian": {
-                "script": self.root_dir / "strategies" / "gold_trade" / "gold_donchian.py",
-                "cwd": self.root_dir / "strategies" / "gold_trade",
-            },
-            "gold_score_gate": {
-                "script": self.root_dir / "strategies" / "gold_trade" / "gold_score_gate.py",
-                "cwd": self.root_dir / "strategies" / "gold_trade",
-            },
-            # BTC 策略：H1 主策略 + M5 剥头皮，配置分别在 EXNESS_BTC / EXNESS_BTC_SCALP
-            "btc_trade": {
-                "script": self.root_dir / "strategies" / "btc_trade" / "btc_trade.py",
-                "cwd": self.root_dir / "strategies" / "btc_trade",
-            },
-            "btc_scalp": {
-                "script": self.root_dir / "strategies" / "btc_trade" / "btc_scalp.py",
-                "cwd": self.root_dir / "strategies" / "btc_trade",
-            },
-        }
-        self._discover_cache: dict = {"ts": 0.0, "data": {}}
-        # pid 文件丢了（例如被强行杀掉）时，扫描已在跑的进程认领回来，避免误判"已停止"后重复启动
-        if not any(self._pids.get(n) and self._pid_alive(self._pids.get(n)) for n in self._defs):
-            found = self._discover_pids()
-            if found:
-                self._pids.update(found)
-                self._save_pids()
-                logger.info("策略进程认领: %s", found)
-
-    # ── 进程号持久化 ────────────────────────────────────────────
-    def _load_pids(self) -> dict[str, int]:
-        try:
-            data = json.loads(self._state_path.read_text(encoding="utf-8"))
-            return {str(k): int(v) for k, v in data.items() if v}
-        except Exception:
-            return {}
-
-    def _save_pids(self) -> None:
-        try:
-            self._state_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._pids, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(self._state_path)
-        except Exception as e:
-            logger.warning("写入策略进程号失败: %s", e)
-
-    @staticmethod
-    def _pid_alive(pid: int | None) -> bool | None:
-        """判断进程是否还活着。优先 psutil，取不到再退回 Win32 API。"""
-        if not pid:
-            return False
-        try:
-            import psutil
-
-            proc = psutil.Process(int(pid))
-            return proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE
-        except ImportError:
-            pass
-        except Exception:
-            # psutil.NoSuchProcess / ZombieProcess 都意味着"不在跑"
-            try:
-                import psutil
-
-                if not psutil.pid_exists(int(pid)):
-                    return False
-            except Exception:
-                pass
-            return False
-
-        try:
-            if os.name == "nt":
-                import ctypes
-                from ctypes import wintypes
-
-                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-                ERROR_ACCESS_DENIED = 5
-                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-                handle = kernel32.OpenProcess(
-                    PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid)
-                )
-                if handle:
-                    exit_code = wintypes.DWORD()
-                    ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-                    kernel32.CloseHandle(handle)
-                    if ok and exit_code.value == 259:
-                        return True
-                    if ok:
-                        return False
-                    return True
-                err = ctypes.get_last_error()
-                if err == ERROR_ACCESS_DENIED:
-                    return True
-                return False
-            os.kill(int(pid), 0)
-            return True
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        except Exception:
-            return None
-
-    @staticmethod
-    def _log_times(path: Path) -> tuple[str, str]:
-        """从日志尾部解析「最后一条日志时间」与「最后一次信号时间」。
-
-        日志行格式为 [HH:MM:SS] ...，没有日期；用当前时间推断（若晚于现在则算昨天）。
-        """
-        try:
-            with path.open("rb") as f:
-                f.seek(0, 2)
-                size = f.tell()
-                f.seek(max(0, size - 96 * 1024))
-                text = f.read().decode("utf-8", "replace")
-            lines = [ln for ln in text.splitlines() if ln.strip()]
-        except Exception:
-            return "", ""
-
-        now = datetime.now()
-
-        def _parse(line: str) -> str:
-            line = line.strip()
-            if not line.startswith("["):
-                return ""
-            ts = line[1:9]
-            try:
-                hm = datetime.strptime(ts, "%H:%M:%S")
-            except ValueError:
-                return ""
-            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
-            if dt > now + timedelta(minutes=2):
-                dt -= timedelta(days=1)
-            return dt.isoformat(timespec="seconds")
-
-        import re as _re
-        pat = _re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
-
-        def _parse2(line: str) -> str:
-            m = pat.match(line.strip())
-            if not m:
-                return ""
-            try:
-                hm = datetime.strptime(m.group(1), "%H:%M:%S")
-            except ValueError:
-                return ""
-            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
-            if dt > now + timedelta(minutes=2):
-                dt -= timedelta(days=1)
-            return dt.isoformat(timespec="seconds")
-
-        last_log = ""
-        for ln in reversed(lines[-120:]):
-            last_log = _parse2(ln)
-            if last_log:
-                break
-
-        last_signal = ""
-        for ln in reversed(lines[-600:]):
-            if "★ 信号" not in ln:
-                continue
-            last_signal = _parse2(ln)
-            if last_signal:
-                break
-        return last_log, last_signal
-
-    def _discover_cached(self, ttl: float = 10.0) -> dict[str, int]:
-        """带 TTL 的进程扫描，避免每次状态轮询都拉起一次 PowerShell。"""
-        now = time.time()
-        cache = self._discover_cache
-        if cache["data"] and now - cache["ts"] < ttl:
-            return cache["data"]
-        data = self._discover_pids()
-        self._discover_cache = {"ts": now, "data": data}
-        return data
-
-    def _discover_pids(self) -> dict[str, int]:
-        """扫描 python 进程命令行，找出正在跑的策略脚本（pid 文件丢失时认领用）。"""
-        out: dict[str, int] = {}
-        script_names = [
-            (name, Path(d["script"]).name.lower())
-            for name, d in self._defs.items()
-        ]
-        try:
-            import psutil
-
-            for proc in psutil.process_iter(["pid", "name", "cmdline"]):
-                try:
-                    info = proc.info
-                    if (info.get("name") or "").lower() not in ("python.exe", "python", "pythonw.exe"):
-                        continue
-                    cl = " ".join(info.get("cmdline") or [])
-                    low = cl.lower()
-                    if " -c " in low or ' -c "' in low:
-                        continue
-                    for name, fname in script_names:
-                        if fname in low:
-                            out[name] = int(info["pid"])
-                            break
-                except Exception:
-                    continue
-            return out
-        except ImportError:
-            pass
-
-        if os.name != "nt":
-            return out
-
-        ps = (
-            'Get-CimInstance Win32_Process -Filter "Name=' + chr(39) + 'python.exe' + chr(39) + '" | '
-            "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
-        )
-        try:
-            proc = subprocess.run(
-                ["power" + "shell", "-NoProfile", "-Command", ps],
-                capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=25,
-            )
-            raw = proc.stdout or ""
-        except Exception as e:
-            logger.warning("扫描策略进程失败: %s", e)
-            return out
-
-        try:
-            data = json.loads(raw) if raw.strip() else []
-            if isinstance(data, dict):
-                data = [data]
-        except json.JSONDecodeError:
-            logger.warning("扫描策略进程输出解析失败")
-            return out
-
-        for item in data:
-            cmd = str(item.get("CommandLine") or "")
-            low = cmd.lower()
-            pid = item.get("ProcessId")
-            if not low or not pid or " -c " in low or ' -c "' in low:
-                continue
-            for name, fname in script_names:
-                if fname in low:
-                    out[name] = int(pid)
-                    break
-        return out
-
-    @staticmethod
-    def _log_times(path: Path) -> tuple[str, str]:
-        """从日志尾部解析「最后一条日志时间」与「最后一次信号时间」。
-
-        日志行格式为 [HH:MM:SS] ...，没有日期；用当前时间推断（若晚于现在则算昨天）。
-        """
-        try:
-            with path.open("rb") as f:
-                f.seek(0, 2)
-                size = f.tell()
-                f.seek(max(0, size - 96 * 1024))
-                text = f.read().decode("utf-8", "replace")
-            lines = [ln for ln in text.splitlines() if ln.strip()]
-        except Exception:
-            return "", ""
-
-        now = datetime.now()
-
-        def _parse(line: str) -> str:
-            line = line.strip()
-            if not line.startswith("["):
-                return ""
-            ts = line[1:9]
-            try:
-                hm = datetime.strptime(ts, "%H:%M:%S")
-            except ValueError:
-                return ""
-            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
-            if dt > now + timedelta(minutes=2):
-                dt -= timedelta(days=1)
-            return dt.isoformat(timespec="seconds")
-
-        import re as _re
-        pat = _re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
-
-        def _parse2(line: str) -> str:
-            m = pat.match(line.strip())
-            if not m:
-                return ""
-            try:
-                hm = datetime.strptime(m.group(1), "%H:%M:%S")
-            except ValueError:
-                return ""
-            dt = now.replace(hour=hm.hour, minute=hm.minute, second=hm.second, microsecond=0)
-            if dt > now + timedelta(minutes=2):
-                dt -= timedelta(days=1)
-            return dt.isoformat(timespec="seconds")
-
-        last_log = ""
-        for ln in reversed(lines[-120:]):
-            last_log = _parse2(ln)
-            if last_log:
-                break
-
-        last_signal = ""
-        for ln in reversed(lines[-600:]):
-            if "★ 信号" not in ln:
-                continue
-            last_signal = _parse2(ln)
-            if last_signal:
-                break
-        return last_log, last_signal
-
-    def list_status(self) -> dict:
-        with self._lock:
-            out = {}
-            for name, d in self._defs.items():
-                p = self._procs.get(name)
-                running = bool(p and p.poll() is None)
-                pid = p.pid if running else None
-                if not running:
-                    saved = self._pids.get(name)
-                    if not saved:
-                        # pid 文件里没有：低频扫一次，把还在跑的进程认领回来
-                        cand = self._discover_cached().get(name)
-                        if cand and self._pid_alive(cand):
-                            saved = cand
-                            self._pids[name] = cand
-                    alive = self._pid_alive(saved)
-                    if alive is False and saved:
-                        # 落盘 pid 失效但真正的进程还在（例如手工拉起后又被接管）
-                        found = self._discover_pids().get(name)
-                        if found and self._pid_alive(found):
-                            saved = found
-                            self._pids[name] = found
-                            alive = True
-                    # 只有「查询失败/超时」时才用日志新鲜度兜底；
-                    # 明确查到进程不存在则直接判死，否则会出现"死了还显示运行中"。
-                    if alive is None and saved:
-                        try:
-                            fresh = (
-                                time.time()
-                                - (self.log_dir / f"{name}.log").stat().st_mtime
-                            ) < 180
-                        except OSError:
-                            fresh = False
-                        if fresh:
-                            alive = True
-                            logger.debug("PID %s 未通过 tasklist 校验，但日志仍在更新，按运行中处理", saved)
-                    if alive:
-                        running, pid = True, int(saved)
-                    else:
-                        self._pids.pop(name, None)
-
-                log_path = self.log_dir / f"{name}.log"
-                last_log, last_signal = self._log_times(log_path)
-                # 日志里常有 "[持仓]" 这类无时间前缀的行，取不到就退回文件 mtime
-                try:
-                    mtime = log_path.stat().st_mtime
-                    if not last_log:
-                        last_log = datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
-                except OSError:
-                    mtime = None
-
-                # 运行中但 3 分钟没有新日志 → 视为卡住
-                stale = False
-                stale_seconds = None
-                if running:
-                    try:
-                        ref = datetime.fromtimestamp(mtime) if mtime else datetime.fromisoformat(last_log)
-                        delta = (datetime.now() - ref).total_seconds()
-                        stale_seconds = int(delta)
-                        stale = delta > 180
-                    except (TypeError, ValueError):
-                        pass
-
-                out[name] = {
-                    "running": running,
-                    "pid": pid,
-                    "script": str(d["script"]),
-                    "log": str(log_path),
-                    "last_log_at": last_log,
-                    "last_signal_at": last_signal,
-                    "stale": stale,
-                    "stale_seconds": stale_seconds,
-                }
-            self._save_pids()
-            return out
-
-    def _resolve_child_pid(self, name: str, proc: subprocess.Popen, timeout: float = 6.0) -> int:
-        """返回子进程的真实 pid。
-
-        Windows 上 conda 的 python.exe 有时只是启动器：Popen 拿到的是它的 pid，
-        真正的策略进程是它再拉起的子进程。启动器退出后 pid 就失效，
-        所以这里主动轮询＋按命令行扫描，取到真正在跑的那个。
-        """
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if proc.poll() is None:
-                # 直接父进程还活着，通常就是它
-                return int(proc.pid)
-            found = self._discover_pids()
-            pid = found.get(name)
-            if pid and self._pid_alive(pid):
-                return int(pid)
-            time.sleep(0.4)
-
-        found = self._discover_pids()
-        pid = found.get(name)
-        if pid:
-            return int(pid)
-        return int(proc.pid)
-
-    def start(self, name: str) -> dict:
-        if name not in self._defs:
-            raise ValueError(f"未知策略: {name}")
-        with self._lock:
-            running_p = self._procs.get(name)
-            if running_p is not None and running_p.poll() is None:
-                raise RuntimeError(f"{name} 已在运行 (pid={running_p.pid})")
-            saved = self._pids.get(name)
-            if self._pid_alive(saved):
-                self._procs.pop(name, None)
-                return {"name": name, "status": "already_running", "pid": int(saved),
-                        "log": str(self.log_dir / f"{name}.log")}
-            p = self._procs.get(name)
-            if p and p.poll() is None:
-                return {"name": name, "status": "already_running", "pid": p.pid}
-            # 后端重启前拉起的进程还活着 → 视为已在运行，绝不重复开一份
-            saved = self._pids.get(name)
-            if self._pid_alive(saved):
-                return {"name": name, "status": "already_running", "pid": int(saved)}
-            # 落盘记录失效时强制扫一次（不用缓存），避免"其实在跑却又起一份"的双开
-            found = self._discover_pids().get(name)
-            if found and self._pid_alive(found):
-                self._pids[name] = int(found)
-                self._save_pids()
-                return {"name": name, "status": "already_running", "pid": int(found),
-                        "log": str(self.log_dir / f"{name}.log")}
-
-            d = self._defs[name]
-            log_path = self.log_dir / f"{name}.log"
-            script = Path(d["script"])
-
-            # 直接拉起（不要再套一层助手进程）：本机环境下进程嵌套到第三层会被拒绝（返回码 5）
-            env_spawn = os.environ.copy()
-            env_spawn["PYTHONUNBUFFERED"] = "1"
-            env_spawn["PYTHONIOENCODING"] = "utf-8"
-            for _k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"):
-                env_spawn.pop(_k, None)
-
-            base_flags = 0
-            if os.name == "nt":
-                base_flags = (
-                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                    | getattr(subprocess, "DETACHED_PROCESS", 0)
-                )
-            BREAKAWAY = 0x01000000
-
-            real_pid = None
-            last_err = ""
-            for attempt in range(1, 4):
-                fp = open(log_path, "a", encoding="utf-8", errors="replace")
-                proc = None
-                try:
-                    proc = subprocess.Popen(
-                        [sys.executable, "-u", str(script), "--setting", str(self.root_dir / "setting.json")],
-                        cwd=str(d["cwd"]),
-                        stdin=subprocess.DEVNULL,
-                        stdout=fp,
-                        stderr=subprocess.STDOUT,
-                        env=env_spawn,
-                        creationflags=base_flags | BREAKAWAY if os.name == "nt" else 0,
-                    )
-                except OSError as exc:
-                    last_err = f"{type(exc).__name__}: {exc}"
-                    try:
-                        proc = subprocess.Popen(
-                            [sys.executable, "-u", str(script), "--setting", str(self.root_dir / "setting.json")],
-                            cwd=str(d["cwd"]),
-                            stdin=subprocess.DEVNULL,
-                            stdout=fp,
-                            stderr=subprocess.STDOUT,
-                            env=env_spawn,
-                            creationflags=base_flags,
-                        )
-                    except Exception as exc2:
-                        last_err = f"{type(exc2).__name__}: {exc2}"
-                        proc = None
-                finally:
-                    try:
-                        fp.close()
-                    except Exception:
-                        pass
-
-                # 给策略 1.5 秒连 MT5，再确认进程真的活着（避免"假成功"）
-                time.sleep(1.5)
-                if proc is not None:
-                    real_pid = proc.pid
-                    if proc.poll() is None:
-                        break
-                    last_err = f"子进程立即退出 rc={proc.poll()}"
-                logger.warning("策略 %s 第 %s 次启动未成功（pid=%s %s）", name, attempt, real_pid, last_err)
-                real_pid = None
-                time.sleep(2.5)
-
-            if not real_pid or not self._pid_alive(real_pid):
-                logger.error("策略 %s 启动失败：%s", name, last_err)
-                raise RuntimeError(f"{name} 启动失败：{last_err or '子进程未存活'}。日志：{log_path}")
-
-            # 直接拉起（脱离 Job），不归本进程托管；进程号落盘，状态由扫描认领
-            self._procs.pop(name, None)
-            self._pids[name] = int(real_pid)
-            self._save_pids()
-            return {"name": name, "status": "started", "pid": int(real_pid), "log": str(log_path)}
-
-    def stop(self, name: str) -> dict:
-        if name not in self._defs:
-            raise ValueError(f"未知策略: {name}")
-        with self._lock:
-            p = self._procs.get(name)
-            if not p or p.poll() is not None:
-                # 后端重启后接管：按落盘的进程号终止
-                saved = self._pids.get(name)
-                if not self._pid_alive(saved):
-                    # 接管来的进程可能没有落盘记录，扫一次再杀，否则"停止"点了没反应
-                    saved = self._discover_cached().get(name)
-                if self._pid_alive(saved):
-                    try:
-                        # 优先用 psutil 直接 kill：不依赖外部 taskkill，出错能拿到真实原因
-                        import psutil as _ps
-
-                        _pr = _ps.Process(int(saved))
-                        _pr.kill()
-                        _pr.wait(timeout=5)
-                    except Exception as e:
-                        logger.warning("psutil 停止失败 %s(%s): %s，改用 taskkill", name, saved, e)
-                        try:
-                            if os.name == "nt":
-                                subprocess.run(["taskkill", "/PID", str(int(saved)), "/F"],
-                                               capture_output=True, text=True,
-                                               encoding="utf-8", errors="replace", timeout=10)
-                            else:
-                                os.kill(int(saved), 15)
-                        except Exception as e2:
-                            logger.warning("按进程号停止策略失败 %s(%s): %s", name, saved, e2)
-                    for _ in range(10):
-                        if not self._pid_alive(saved):
-                            break
-                        time.sleep(0.3)
-                    self._procs.pop(name, None)
-                    self._pids.pop(name, None)
-                    self._save_pids()
-                    alive = self._pid_alive(saved)
-                    if alive:
-                        raise RuntimeError(f"{name} 停止失败：进程 {saved} 仍在运行")
-                    return {"name": name, "status": "stopped", "pid": None,
-                            "log": str(self.log_dir / f"{name}.log")}
-                self._pids.pop(name, None)
-                self._save_pids()
-                return {"name": name, "status": "not_running", "pid": None}
-            p.terminate()
-            try:
-                p.wait(timeout=5)
-            except Exception:
-                p.kill()
-
-            fp = self._log_fps.pop(name, None)
-            if fp:
-                try:
-                    fp.flush()
-                    fp.close()
-                except Exception:
-                    pass
-
-            return {"name": name, "status": "stopped", "pid": None, "log": str(self.log_dir / f"{name}.log")}
-
-
-strategy_mgr = StrategyProcessManager(ROOT_DIR)
+exness_registry = build_exness_registry(ROOT_DIR)
+binance_registry = build_binance_registry(ROOT_DIR)
+exness_strategy_mgr = StrategyProcessManager(
+    ROOT_DIR, platform="exness", definitions=exness_registry.process_definitions()
+)
+binance_strategy_mgr = StrategyProcessManager(
+    ROOT_DIR, platform="binance", definitions=binance_registry.process_definitions()
+)
 stats_svc = StrategyStatsService(exn, ROOT_DIR)
 
 
@@ -1089,10 +502,27 @@ async def exness_grid_ws(websocket: WebSocket) -> None:
         logger.info("WS /ws/exness/grid 已断开")
 
 
+@app.get("/api/exness/strategies")
+def exness_strategy_catalog() -> dict:
+    return {"ok": True, "strategies": exness_registry.catalog()}
+
+
+@app.post("/api/exness/strategies/{name}/validate")
+def exness_strategy_validate(name: str, payload: dict = Body(...)) -> dict:
+    try:
+        return {"ok": True, "config": exness_registry.validate_config(name, payload)}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        _raise(e, 422, "Exness 策略配置校验失败")
+
+
 @app.get("/api/exness/strategies/status")
 def exness_strategies_status() -> dict:
     try:
-        return {"ok": True, "strategies": strategy_mgr.list_status()}
+        return {"ok": True, "strategies": exness_strategy_mgr.list_status()}
     except Exception as e:
         _raise(e, 502, "策略状态查询失败")
 
@@ -1100,7 +530,7 @@ def exness_strategies_status() -> dict:
 @app.post("/api/exness/strategies/{name}/start")
 def exness_strategy_start(name: str) -> dict:
     try:
-        return {"ok": True, **strategy_mgr.start(name)}
+        return {"ok": True, **exness_strategy_mgr.start(name)}
     except Exception as e:
         _raise(e, 502, "策略启动失败")
 
@@ -1108,7 +538,7 @@ def exness_strategy_start(name: str) -> dict:
 @app.post("/api/exness/strategies/{name}/stop")
 def exness_strategy_stop(name: str) -> dict:
     try:
-        return {"ok": True, **strategy_mgr.stop(name)}
+        return {"ok": True, **exness_strategy_mgr.stop(name)}
     except Exception as e:
         _raise(e, 502, "策略停止失败")
 
@@ -1116,7 +546,7 @@ def exness_strategy_stop(name: str) -> dict:
 @app.get("/api/exness/strategies/{name}/logs")
 def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500)) -> dict:
     try:
-        status = strategy_mgr.list_status()
+        status = exness_strategy_mgr.list_status()
         if name not in status:
             raise ValueError(f"未知策略: {name}")
         log_path = status[name]["log"]
@@ -1132,12 +562,70 @@ def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500
         _raise(e, 502, "策略日志读取失败")
 
 
+@app.get("/api/binance/strategies")
+def binance_strategy_catalog() -> dict:
+    return {"ok": True, "strategies": binance_registry.catalog()}
+
+
+@app.post("/api/binance/strategies/{name}/validate")
+def binance_strategy_validate(name: str, payload: dict = Body(...)) -> dict:
+    try:
+        return {"ok": True, "config": binance_registry.validate_config(name, payload)}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        _raise(e, 422, "Binance 策略配置校验失败")
+
+
+@app.get("/api/binance/strategies/status")
+def binance_strategies_status() -> dict:
+    """Binance 策略注册表，与 Exness/MT5 进程状态完全隔离。"""
+    return {"ok": True, "strategies": binance_strategy_mgr.list_status()}
+
+
+@app.post("/api/binance/strategies/{name}/start")
+def binance_strategy_start(name: str) -> dict:
+    try:
+        return {"ok": True, **binance_strategy_mgr.start(name)}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        _raise(e, 502, "Binance 策略启动失败")
+
+
+@app.post("/api/binance/strategies/{name}/stop")
+def binance_strategy_stop(name: str) -> dict:
+    try:
+        return {"ok": True, **binance_strategy_mgr.stop(name)}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        _raise(e, 502, "Binance 策略停止失败")
+
+
+@app.get("/api/binance/strategies/{name}/logs")
+def binance_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500)) -> dict:
+    try:
+        status = binance_strategy_mgr.list_status()
+        if name not in status:
+            raise HTTPException(status_code=404, detail=f"未知 Binance 策略: {name}")
+        log_path = Path(status[name]["log"])
+        tail = log_path.read_text(encoding="utf-8", errors="ignore").splitlines()[-lines:]
+        return {"ok": True, "name": name, "running": status[name]["running"], "lines": tail}
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise(e, 502, "Binance 策略日志读取失败")
+
+
 @app.get("/api/exness/donchian/config")
 def donchian_get() -> dict:
     """读取严格唐奇安策略的独立配置（默认模拟，不发送真实订单）。"""
     try:
         cfg = donchian_config.load_config()
-        status = strategy_mgr.list_status().get("gold_donchian", {})
+        status = exness_strategy_mgr.list_status().get("gold_donchian", {})
         return {"ok": True, "config": cfg, "running": bool(status.get("running"))}
     except Exception as e:
         _raise(e, 502, "读取唐奇安策略配置失败")
@@ -1149,7 +637,7 @@ def donchian_save(payload: dict = Body(...)) -> dict:
     current = donchian_config.load_config(force=True)
     if "dry_run" in payload:
         requested = bool(payload["dry_run"])
-        running = bool(strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
+        running = bool(exness_strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
         if running and requested != bool(current["dry_run"]):
             raise HTTPException(
                 status_code=422,
@@ -1164,7 +652,7 @@ def donchian_save(payload: dict = Body(...)) -> dict:
         cfg = donchian_config.save_config(payload)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    running = bool(strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
+    running = bool(exness_strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
     return {"ok": True, "config": cfg, "running": running}
 
 
@@ -1172,9 +660,9 @@ def donchian_save(payload: dict = Body(...)) -> dict:
 def score_gate_get() -> dict:
     """读取评分门槛实验策略的独立配置（默认模拟，不发送真实订单）。"""
     try:
-        path = strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
+        path = exness_strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
         cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        status = strategy_mgr.list_status().get("gold_score_gate", {})
+        status = exness_strategy_mgr.list_status().get("gold_score_gate", {})
         return {"ok": True, "config": cfg, "running": bool(status.get("running"))}
     except Exception as e:
         _raise(e, 502, "读取评分策略配置失败")
@@ -1183,7 +671,7 @@ def score_gate_get() -> dict:
 @app.post("/api/exness/score-gate/config")
 def score_gate_save(payload: dict = Body(...)) -> dict:
     """保存评分门槛；真实下单需停止策略并显式二次确认。"""
-    path = strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
+    path = exness_strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
     try:
         current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except Exception:
@@ -1191,7 +679,7 @@ def score_gate_save(payload: dict = Body(...)) -> dict:
 
     if "dry_run" in payload:
         requested = bool(payload["dry_run"])
-        running = bool(strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
+        running = bool(exness_strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
         if running and requested != bool(current.get("dry_run", True)):
             raise HTTPException(
                 status_code=422,
@@ -1222,7 +710,7 @@ def score_gate_save(payload: dict = Body(...)) -> dict:
         tmp.replace(path)
     except Exception as e:
         _raise(e, 502, "保存评分策略配置失败")
-    running = bool(strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
+    running = bool(exness_strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
     return {"ok": True, "config": merged, "running": running}
 
 
@@ -1287,7 +775,7 @@ def _build_daily_risk_view() -> dict:
         rows.append(view)
 
     # 运行状态一并返回，前端可直接显示
-    status = strategy_mgr.list_status()
+    status = exness_strategy_mgr.list_status()
     running = {k: bool(v.get("running")) for k, v in status.items()}
     for row in rows:
         row["running"] = running.get(row["name"], False)
@@ -1366,7 +854,7 @@ def _build_trade_risk_view() -> dict:
         positions = []
 
     meta_cache: dict[str, dict] = {}
-    status = strategy_mgr.list_status()
+    status = exness_strategy_mgr.list_status()
     running = {k: bool(v.get("running")) for k, v in status.items()}
 
     rows = []
@@ -1609,10 +1097,11 @@ def on_startup() -> None:
 @app.on_event("shutdown")
 def on_shutdown() -> None:
     # 尽量优雅停止子策略
-    for n in list(strategy_mgr._defs):
-        try:
-            strategy_mgr.stop(n)
-        except Exception:
-            pass
+    for manager in (exness_strategy_mgr, binance_strategy_mgr):
+        for n in list(manager._defs):
+            try:
+                manager.stop(n)
+            except Exception:
+                pass
     exn.shutdown()
     logger.info("MT5 已断开")

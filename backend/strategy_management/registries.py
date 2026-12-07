@@ -1,0 +1,40 @@
+"""Static per-platform strategy registrations."""
+from pathlib import Path
+
+from .models import StrategyRegistry, StrategySpec
+from .binance_demo_config import BinanceDemoConfig
+from .binance_btc_fast_attack_config import BinanceBtcFastAttackConfig
+
+
+def build_exness_registry(project_root: str | Path) -> StrategyRegistry:
+    root = Path(project_root).resolve()
+    specs = [
+        StrategySpec("gold_trade", "exness", "黄金主策略", "黄金趋势策略与交易控制", "mt5", root / "strategies/gold_trade/gold_trade.py", root / "strategies/gold_trade", "EXNESS"),
+        StrategySpec("gold_box_hedge", "exness", "黄金箱体对冲", "黄金箱体对冲策略", "mt5", root / "strategies/gold_trade/gold_box_hedge.py", root / "strategies/gold_trade", None),
+        StrategySpec("gold_donchian", "exness", "黄金唐奇安", "黄金唐奇安突破策略", "mt5", root / "strategies/gold_trade/gold_donchian.py", root / "strategies/gold_trade", None),
+        StrategySpec("gold_score_gate", "exness", "黄金评分门槛", "黄金评分门槛实验策略", "mt5", root / "strategies/gold_trade/gold_score_gate.py", root / "strategies/gold_trade", None),
+        StrategySpec("btc_trade", "exness", "BTC 主策略", "BTC 主策略，运行于 Exness MT5", "mt5", root / "strategies/btc_trade/btc_trade.py", root / "strategies/btc_trade", "EXNESS_BTC"),
+        StrategySpec("btc_scalp", "exness", "BTC 剥头皮", "BTC 剥头皮策略，运行于 Exness MT5", "mt5", root / "strategies/btc_trade/btc_scalp.py", root / "strategies/btc_trade", "EXNESS_BTC_SCALP"),
+    ]
+    return StrategyRegistry("exness", root, specs)
+
+
+def build_binance_registry(project_root: str | Path) -> StrategyRegistry:
+    root = Path(project_root).resolve()
+    demo_dir = root / "strategies" / "binance" / "demo_sma_crossover"
+    fast_attack_dir = root / "strategies" / "binance" / "btc_fast_attack"
+    specs = [
+        StrategySpec(
+            "btc_fast_attack", "binance", "BTC 快攻策略",
+            "黄金快攻信号逻辑的 Binance BTCUSDT 移植版：M5 RSI/EMA/突破 + M15/H1 趋势参考 + ATR 风控价位；只记录模拟信号，不下单。",
+            "python-binance-public-market-data", fast_attack_dir / "main.py", fast_attack_dir,
+            "BINANCE_BTC_FAST_ATTACK", BinanceBtcFastAttackConfig,
+        ),
+        StrategySpec(
+            "demo_sma_crossover", "binance", "SMA 均线交叉 Demo",
+            "读取 Binance 公开 K 线并记录模拟信号；只读行情，不提交订单。",
+            "python-binance-public-market-data", demo_dir / "main.py", demo_dir,
+            "BINANCE_DEMO", BinanceDemoConfig,
+        ),
+    ]
+    return StrategyRegistry("binance", root, specs)

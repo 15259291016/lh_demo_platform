@@ -284,7 +284,7 @@ class TradeStat:
         wr = self.win_count / total * 100 if total else 0
         avg = self.total_profit / total if total else 0
         print("\n" + "═" * 55)
-        print(f"  {'黄金快攻策略 - 实时统计':^43}")
+        print(f"  {'BTC快攻策略 - 实时统计':^43}")
         print("═" * 55)
         print(f"  时间       : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         print(f"  轮询次数   : {self.cycle_count}")
@@ -1906,7 +1906,7 @@ def _resolve_position_ticket(cfg: FunConfig, order_ticket: int, direction: int, 
 
 def run_loop(cfg: FunConfig) -> None:
     print("\n" + "▓" * 55)
-    print(f"  黄金快攻策略 已启动")
+    print(f"  BTC快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
     print(f"  风险=净值×{cfg.risk_pct}%/笔（决定手数，不再被固定金额截断）")
     _lotc = lot_size.get_entry("btc_trade")
