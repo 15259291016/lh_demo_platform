@@ -1483,8 +1483,16 @@ def lot_save(payload: dict = Body(...)) -> dict:
 
 @app.on_event("startup")
 def on_startup() -> None:
-    """启动时用 setting.json 中的 Exness 账号自动登录，打开页面即进入 Exness 看板。"""
+    """启动时的初始化。
+
+    EXNESS.auto_login 默认为 False：后端启动不再主动连 MT5，避免用户只选
+    Binance 时也把 terminal64.exe 拉起来。只有显式开启才自动登录。
+    用户在前端选择 Exness 并登录时，走 /api/auth/exness/login 按需连接。
+    """
     cfg = exn.cfg or {}
+    if not cfg.get("auto_login", False):
+        logger.info("EXNESS.auto_login 未开启，跳过启动自动登录（等待前端选择平台）")
+        return
     login = str(cfg.get("login") or "").strip()
     password = str(cfg.get("password") or "").strip()
     server = str(cfg.get("server") or "").strip()

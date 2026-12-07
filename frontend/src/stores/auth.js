@@ -71,13 +71,23 @@ export const useAuthStore = defineStore('auth', () => {
   async function loadServerAuth() {
     try {
       const { data } = await api.get('/auth/status')
-      const ex = data?.auth?.exness
-      if (ex?.logged_in) {
-        selectedSystem.value = 'exness'
+      const state = data?.auth || {}
+      // 只恢复「与用户本地选择一致」的登录态，绝不覆盖用户选择的平台
+      const local = selectedSystem.value
+      if (local === 'exness' && state?.exness?.logged_in) {
         exness.value = {
           ...exness.value,
-          username: String(ex.username || ''),
-          server: String(ex.server || ''),
+          username: String(state.exness.username || ''),
+          server: String(state.exness.server || ''),
+        }
+        loggedIn.value = true
+        persist()
+        return true
+      }
+      if (local === 'binance' && state?.binance?.logged_in) {
+        binance.value = {
+          ...binance.value,
+          username: String(state.binance.username || ''),
         }
         loggedIn.value = true
         persist()

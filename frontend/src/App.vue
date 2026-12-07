@@ -142,13 +142,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import AccountCard from './components/AccountCard.vue'
-import ExnessPanel from './components/ExnessPanel.vue'
-import KlineChart from './components/KlineChart.vue'
-import ProfitCard from './components/ProfitCard.vue'
-import TradePanel from './components/TradePanel.vue'
-import TradesTable from './components/TradesTable.vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ToastHost from './components/ToastHost.vue'
 import { useAccountStore } from './stores/account'
 import { useAuthStore } from './stores/auth'
@@ -156,8 +150,18 @@ import { useExnessStore } from './stores/exness'
 import { useMarketStore } from './stores/market'
 import { useTradeStore } from './stores/trade'
 
+// 按平台懒加载：选 Binance 不会下载 ExnessPanel（含图表库），反之亦然
+const ExnessPanel = defineAsyncComponent(() => import('./components/ExnessPanel.vue'))
+const AccountCard = defineAsyncComponent(() => import('./components/AccountCard.vue'))
+const ProfitCard = defineAsyncComponent(() => import('./components/ProfitCard.vue'))
+const KlineChart = defineAsyncComponent(() => import('./components/KlineChart.vue'))
+const TradePanel = defineAsyncComponent(() => import('./components/TradePanel.vue'))
+const TradesTable = defineAsyncComponent(() => import('./components/TradesTable.vue'))
+
 const auth = useAuthStore()
-const platform = ref('exness')
+// 先恢复本地选择，再定平台初值，避免读到的还是默认值
+auth.loadFromLocal()
+const platform = ref(auth.selectedSystem === 'exness' ? 'exness' : 'binance')
 const market = useMarketStore()
 const account = useAccountStore()
 const trade = useTradeStore()
@@ -289,8 +293,7 @@ watch(
 )
 
 onMounted(async () => {
-  auth.loadFromLocal()
-  // 后端已用 setting.json 中的 Exness 账号自动登录时，直接进入 Exness 看板
+  // 本地选择已在 setup 阶段恢复；这里只恢复与用户选择一致的登录态，不覆盖平台
   await auth.loadServerAuth()
   platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
   if (!auth.loggedIn) return
