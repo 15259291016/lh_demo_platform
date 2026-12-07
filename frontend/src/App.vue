@@ -37,7 +37,7 @@
         </div>
 
         <div style="margin-top: 14px; display:flex; gap:10px; align-items:center">
-          <button class="refresh-btn" :disabled="!auth.canLogin" @click="doLogin">登录并进入</button>
+          <button class="refresh-btn" :disabled="auth.selectedSystem === 'exness' && !auth.canLogin" @click="doLogin">登录并进入</button>
           <span v-if="loginError" class="error-tip" style="margin:0">{{ loginError }}</span>
         </div>
       </section>
@@ -68,7 +68,7 @@
               {{ exness.positions.length }}
             </span>
             <span
-              v-else-if="m.key === 'strategy' && (runningCount || staleCount)"
+              v-else-if="(m.key === 'strategy' || m.key === 'btc') && (runningCount || staleCount)"
               class="nav-badge"
               :class="staleCount ? 'warn' : 'run'"
             >
@@ -127,13 +127,18 @@
         </template>
 
         <template v-else>
-          <section class="grid">
-            <AccountCard />
-            <ProfitCard />
-          </section>
-          <KlineChart />
-          <TradePanel />
-          <TradesTable />
+          <template v-if="page === 'btc'">
+            <BtcStrategyPanel />
+          </template>
+          <template v-else>
+            <section class="grid">
+              <AccountCard />
+              <ProfitCard />
+            </section>
+            <KlineChart />
+            <TradePanel />
+            <TradesTable />
+          </template>
         </template>
       </main>
     </template>
@@ -158,6 +163,7 @@ const ProfitCard = defineAsyncComponent(() => import('./components/ProfitCard.vu
 const KlineChart = defineAsyncComponent(() => import('./components/KlineChart.vue'))
 const TradePanel = defineAsyncComponent(() => import('./components/TradePanel.vue'))
 const TradesTable = defineAsyncComponent(() => import('./components/TradesTable.vue'))
+const BtcStrategyPanel = defineAsyncComponent(() => import('./components/BtcStrategyPanel.vue'))
 
 const auth = useAuthStore()
 // 先恢复本地选择，再定平台初值，避免读到的还是默认值
@@ -179,6 +185,7 @@ const exnessMenus = [
 ]
 const binanceMenus = [
   { key: 'binance', label: '币安看板', icon: '◎', desc: '账户、行情与现货交易' },
+  { key: 'btc', label: 'BTC策略', icon: '₿', desc: 'BTC 主策略与剥头皮策略启停、状态与日志' },
 ]
 
 const menus = computed(() => (platform.value === 'exness' ? exnessMenus : binanceMenus))
@@ -244,11 +251,14 @@ function selectSystem(system) {
 
 async function doLogin() {
   loginError.value = ''
-  if (!auth.canLogin) {
-    loginError.value =
-      auth.selectedSystem === 'binance'
-        ? '未检测到 Binance 密钥，请在 setting.json 配置后重启后端'
-        : '未检测到 Exness 配置，请在 setting.json 的 EXNESS 段配置账号后重启后端'
+  if (auth.selectedSystem === 'binance') {
+    const keys = await auth.detectBinanceKeys()
+    if (!keys.any) {
+      loginError.value = '未检测到 Binance 密钥，请在项目根目录 setting.json 配置 TESTNET 或 MAINNET 的 API_Key 与 Secret_Key'
+      return
+    }
+  } else if (!auth.canLogin) {
+    loginError.value = '未检测到 Exness 配置，请在 setting.json 的 EXNESS 段配置账号后重启后端'
     return
   }
   try {

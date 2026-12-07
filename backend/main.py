@@ -61,7 +61,14 @@ def _exness_locked() -> bool:
 async def exness_auth_guard(request: Request, call_next):
     path = request.url.path
     # health 只是存活探测，不碰 MT5，放行；登录接口本身在 /api/auth 下，不在此列
-    if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
+    # 策略接口同样是纯进程管理（启停子进程、读日志），不调 mt5.initialize，
+    # 放行后币安平台未登录 Exness 也能管理 BTC 策略，且不会拉起 terminal64.exe
+    if (
+        path.startswith("/api/exness/")
+        and path != "/api/exness/health"
+        and not path.startswith("/api/exness/strategies/")
+        and _exness_locked()
+    ):
         return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
     return await call_next(request)
 
