@@ -5,6 +5,8 @@ export const STRATEGY_LABELS = {
   gold_score_gate: '评分门槛实验',
   causal_law: '因果律',
   grid: '顺势网格',
+  btc_trade: 'BTC主策略',
+  btc_scalp: 'BTC剥头皮',
   manual: '手动下单',
   unknown: '未知来源',
 }

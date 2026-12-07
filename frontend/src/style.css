@@ -668,3 +668,30 @@ td {
     grid-template-columns: repeat(2, minmax(120px, 1fr));
   }
 }
+
+/* Binance 密钥免登录提示 */
+.key-login-box {
+  margin: 4px 0 2px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.35);
+}
+.key-login-box p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.key-login-box .key-ok {
+  color: #34d399;
+}
+.key-login-box .key-missing {
+  color: #f59e0b;
+}
+.key-login-box code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.15);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}

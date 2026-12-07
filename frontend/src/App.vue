@@ -3,7 +3,7 @@
     <template v-if="!auth.loggedIn">
       <section class="card login-card">
         <h1>量化交易平台登录</h1>
-        <p class="empty-tip">请选择要进入的系统，并填写对应登录信息</p>
+        <p class="empty-tip">两个平台均使用本地配置免登录：Binance 用 API 密钥，Exness MT5 用 setting.json 中的账户</p>
 
         <div class="platform-tabs" style="margin: 10px 0 14px">
           <button :class="{ active: auth.selectedSystem === 'binance' }" @click="selectSystem('binance')">
@@ -14,25 +14,26 @@
           </button>
         </div>
 
-        <div v-if="auth.selectedSystem === 'binance'" class="trade-form" style="grid-template-columns: 1fr 1fr">
-          <label>用户名
-            <input v-model="auth.binance.username" type="text" placeholder="请输入 Binance 用户名" @input="auth.persist" />
-          </label>
-          <label>密码
-            <input v-model="auth.binance.password" type="password" placeholder="请输入 Binance 密码" @input="auth.persist" />
-          </label>
+        <div v-if="auth.selectedSystem === 'binance'" class="key-login-box">
+          <p v-if="auth.binanceKeys.any" class="key-ok">
+            已检测到 Binance API 密钥（
+            <span v-if="auth.binanceKeys.testnet">测试网</span>
+            <span v-if="auth.binanceKeys.testnet && auth.binanceKeys.mainnet"> / </span>
+            <span v-if="auth.binanceKeys.mainnet">主网</span>
+            ），点击即可进入，无需输入账号密码。
+          </p>
+          <p v-else class="key-missing">
+            未检测到密钥。请在项目根目录 <code>setting.json</code> 的 TESTNET / MAINNET 段配置 API_Key 与 Secret_Key，重启后端后即可直接进入。
+          </p>
         </div>
 
-        <div v-else class="trade-form" style="grid-template-columns: 1fr 1fr 1fr">
-          <label>Exness 用户名
-            <input v-model="auth.exness.username" type="text" placeholder="请输入 Exness 用户名" @input="auth.persist" />
-          </label>
-          <label>Exness 密码
-            <input v-model="auth.exness.password" type="password" placeholder="请输入 Exness 密码" @input="auth.persist" />
-          </label>
-          <label>服务器地址
-            <input v-model="auth.exness.server" type="text" placeholder="例如 Exness-MT5Trial6" @input="auth.persist" />
-          </label>
+        <div v-else class="key-login-box">
+          <p v-if="auth.exnessCred.configured" class="key-ok">
+            已检测到 Exness 配置（账号 {{ auth.exnessCred.login }} · {{ auth.exnessCred.server }}），点击即可进入，无需输入账号密码。
+          </p>
+          <p v-else class="key-missing">
+            未检测到配置。请在项目根目录 <code>setting.json</code> 的 EXNESS 段配置 login / password / server，重启后端后即可直接进入。
+          </p>
         </div>
 
         <div style="margin-top: 14px; display:flex; gap:10px; align-items:center">
@@ -174,6 +175,7 @@ const exnessMenus = [
   { key: 'trade', label: '交易', icon: '⇄', desc: '手动下单与持仓管理' },
   { key: 'risk', label: '风控', icon: '⛨', desc: '单日 / 单笔止盈止损' },
   { key: 'strategy', label: '策略', icon: '⚙', desc: '策略启停、盈亏统计与运行日志' },
+  { key: 'btc', label: 'BTC策略', icon: '₿', desc: 'BTC 主策略与剥头皮策略启停、状态与日志' },
 ]
 const binanceMenus = [
   { key: 'binance', label: '币安看板', icon: '◎', desc: '账户、行情与现货交易' },
@@ -242,13 +244,27 @@ function selectSystem(system) {
 
 async function doLogin() {
   loginError.value = ''
-  const res = await auth.login()
-  if (!res.ok) {
-    loginError.value = res.message || '登录失败'
+  if (!auth.canLogin) {
+    loginError.value =
+      auth.selectedSystem === 'binance'
+        ? '未检测到 Binance 密钥，请在 setting.json 配置后重启后端'
+        : '未检测到 Exness 配置，请在 setting.json 的 EXNESS 段配置账号后重启后端'
     return
   }
-  platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
-  go(platform.value === 'exness' ? page.value : 'binance')
+  try {
+    if (auth.selectedSystem === 'exness') {
+      await enterExness()
+    } else {
+      await auth.autoLoginBinance()
+      platform.value = 'binance'
+      go('binance')
+      await refreshBinance()
+      account.connect()
+      market.startPricePoll()
+    }
+  } catch (e) {
+    loginError.value = e?.response?.data?.detail || e?.message || '登录失败'
+  }
 }
 
 function logout() {
@@ -273,9 +289,43 @@ async function onModeChange() {
   account.connect()
 }
 
-function switchPlatform(p) {
-  platform.value = p
-  go(p === 'exness' ? (localStorage.getItem('dash_page') || 'overview') : 'binance')
+async function enterExness() {
+  // 两个入口（登录页、侧边栏切换）共用：后端已登录则直接进入，否则用 setting.json 配置免登录
+  const ok = await auth.checkExnessLogin()
+  if (!ok) await auth.autoLoginExness()
+  platform.value = 'exness'
+  page.value = localStorage.getItem('dash_page') || 'overview'
+  if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'
+  await exness.refreshAll()
+  await pollStatus()
+  if (!statusTimer) statusTimer = setInterval(pollStatus, 15000)
+}
+
+async function switchPlatform(p) {
+  if (p === 'exness') {
+    // Exness 免登录：有配置凭证就用配置连 MT5；无配置才回登录页提示
+    if (!auth.exnessCred.configured) {
+      auth.logout()
+      auth.selectedSystem = 'exness'
+      auth.persist()
+      return
+    }
+    try {
+      await enterExness()
+    } catch (e) {
+      loginError.value = e?.response?.data?.detail || e?.message || 'Exness 免登录失败'
+      auth.logout()
+      auth.selectedSystem = 'exness'
+      auth.persist()
+    }
+    return
+  }
+  // 切回 Binance：密钥已在，直接免登录进入
+  platform.value = 'binance'
+  page.value = 'binance'
+  await refreshBinance()
+  account.connect()
+  market.startPricePoll()
 }
 
 watch(
@@ -293,7 +343,56 @@ watch(
 )
 
 onMounted(async () => {
-  // 本地选择已在 setup 阶段恢复；这里只恢复与用户选择一致的登录态，不覆盖平台
+  // 本地选择已在 setup 阶段恢复
+  auth.loadFromLocal()
+
+  // 同时探测两个平台的配置状态（都只返回布尔/展示信息，不含密钥或密码）
+  const [keys] = await Promise.all([auth.detectBinanceKeys(), auth.detectExnessCred()])
+  if (keys.default) market.mode = keys.default
+
+  const wantExness = auth.selectedSystem === 'exness'
+  // 两个平台都免登录：按用户上次选择的平台进入；所选平台无配置时回退到另一个已配置的平台
+  if (wantExness && auth.exnessCred.configured) {
+    try {
+      await enterExness()
+      return
+    } catch (e) {
+      // 配了凭证但登录失败（如账户失效）：停登录页显示明确错误，不静默跳到别的平台
+      loginError.value = e?.response?.data?.detail || e?.message || 'Exness 免登录失败'
+      platform.value = 'exness'
+      auth.logout()
+      return
+    }
+  } else if (!wantExness && keys.any) {
+    await auth.autoLoginBinance()
+    platform.value = 'binance'
+    page.value = 'binance'
+    await refreshBinance()
+    account.connect()
+    market.startPricePoll()
+    return
+  }
+
+  // 所选平台无配置：尝试另一个已配置的平台，否则停在登录页
+  if (!wantExness && auth.exnessCred.configured) {
+    try {
+      await enterExness()
+      return
+    } catch (e) {
+      loginError.value = e?.response?.data?.detail || e?.message || 'Exness 免登录失败'
+      auth.logout()
+    }
+  } else if (wantExness && keys.any) {
+    await auth.autoLoginBinance()
+    platform.value = 'binance'
+    page.value = 'binance'
+    await refreshBinance()
+    account.connect()
+    market.startPricePoll()
+    return
+  }
+
+  // 两边都没有可用配置：恢复后端登录态，未登录则停在登录页
   await auth.loadServerAuth()
   platform.value = auth.selectedSystem === 'exness' ? 'exness' : 'binance'
   if (!auth.loggedIn) return

@@ -17,6 +17,8 @@ SECTION_TO_STRATEGY: dict[str, str] = {
     "EXNESS_DONCHIAN": "gold_donchian",
     "EXNESS_CAUSAL": "causal_law",
     "EXNESS_GRID": "grid",
+    "EXNESS_BTC": "btc_trade",
+    "EXNESS_BTC_SCALP": "btc_scalp",
 }
 
 MANUAL_LABEL = "manual"

@@ -11,7 +11,7 @@
       <table>
         <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
         <tbody>
-          <tr v-for="(s, name) in exness.strategies" :key="name">
+          <tr v-for="(s, name) in nonBtcStrategies" :key="name">
             <td>{{ strategyLabel(name) }}<span class="name-sub">{{ name }}</span></td>
             <td :class="s.running ? 'up' : 'down'">{{ s.running ? '运行中' : '已停止' }}</td>
             <td>{{ s.pid || '-' }}</td>
@@ -31,14 +31,59 @@
               <button class="refresh-btn" @click="openStrategyLogs(name)">查看日志</button>
             </td>
           </tr>
-          <tr v-if="!Object.keys(exness.strategies || {}).length && !exness.strategiesError">
+          <tr v-if="!Object.keys(nonBtcStrategies || {}).length && !exness.strategiesError">
             <td colspan="5" style="text-align:center;color:#94a3b8">暂无策略状态</td>
           </tr>
         </tbody>
       </table>
     </section>
 
-    <section class="card" v-if="section === 'strategy' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
+    <!-- ══ BTC 策略控制面板 ══ -->
+    <section class="card" v-if="section === 'btc'">
+      <div class="card-header">
+        <h2>BTC 策略控制</h2>
+        <button class="refresh-btn" @click="exness.loadStrategies">刷新状态</button>
+      </div>
+      <p class="btc-tip">
+        两个策略均读取 <code>setting.json</code> 中的 <code>EXNESS_BTC</code> / <code>EXNESS_BTC_SCALP</code> 配置，
+        交易品种 <b>BTCUSDm</b>。启动前请确认账户可用、参数（手数 / 风控 / dry_run）已按预期设置。
+      </p>
+      <p v-if="exness.strategiesError" class="error-tip">{{ exness.strategiesError }}</p>
+      <table>
+        <thead><tr><th>策略</th><th>周期</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
+        <tbody>
+          <tr v-for="meta in btcStrategyMeta" :key="meta.key">
+            <td>
+              <b>{{ meta.label }}</b>
+              <span class="name-sub">{{ meta.key }}</span>
+              <div class="btc-magic">magic {{ meta.magic }}</div>
+            </td>
+            <td>{{ meta.tf }}</td>
+            <td :class="(exness.strategies[meta.key]?.running) ? 'up' : 'down'">
+              {{ (exness.strategies[meta.key]?.running) ? '运行中' : '已停止' }}
+            </td>
+            <td>{{ exness.strategies[meta.key]?.pid || '-' }}</td>
+            <td style="display:flex;gap:8px">
+              <button class="refresh-btn"
+                      @click="exness.startStrategy(meta.key)"
+                      :disabled="exness.strategyActionLoading === `start:${meta.key}` || exness.strategies[meta.key]?.running">
+                启动
+              </button>
+              <button class="refresh-btn"
+                      @click="exness.stopStrategy(meta.key)"
+                      :disabled="exness.strategyActionLoading === `stop:${meta.key}` || !exness.strategies[meta.key]?.running">
+                停止
+              </button>
+            </td>
+            <td>
+              <button class="refresh-btn" @click="openStrategyLogs(meta.key)">查看日志</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card" v-if="section === 'btc' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
       <div class="card-header">
         <h2>策略日志</h2>
         <button class="refresh-btn" @click="closeStrategyLogs">折叠</button>
@@ -489,11 +534,25 @@ import OverviewSummary from './OverviewSummary.vue'
 import { strategyLabel } from '../utils/strategyLabels'
 
 const props = defineProps({
-  // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
+  // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy / btc
   section: { type: String, default: 'overview' },
 })
 
 const exness = useExnessStore()
+
+// BTC 策略面板元数据：magic / 周期与 setting.json 的 EXNESS_BTC / EXNESS_BTC_SCALP 一致
+const btcStrategyMeta = [
+  { key: 'btc_trade', label: 'BTC 主策略', tf: 'H1 / H4', magic: 20260329 },
+  { key: 'btc_scalp', label: 'BTC 剥头皮', tf: 'M5 / H1', magic: 20260330 },
+]
+const btcStrategyKeys = btcStrategyMeta.map((m) => m.key)
+// 黄金策略表格只显示非 BTC 策略，避免两个面板重复列出同一批策略
+const nonBtcStrategies = computed(() =>
+  Object.fromEntries(
+    Object.entries(exness.strategies || {}).filter(([name]) => !btcStrategyKeys.includes(name)),
+  ),
+)
+
 const chartEl = ref(null)
 const gridCollapsed = ref(false)
 const strategyLogsVisible = ref(false)
@@ -1289,6 +1348,8 @@ function strategyTagClass(name) {
     gold_score_gate: 'tag-score',
     causal_law: 'tag-causal',
     grid: 'tag-grid',
+    btc_trade: 'tag-btc',
+    btc_scalp: 'tag-btc',
   }[name] || 'tag-other'
 }
 
@@ -1808,6 +1869,10 @@ onBeforeUnmount(() => {
 .legend-chip.clickable { cursor: pointer; }
 .legend-chip.clickable:hover { filter: brightness(1.25); }
 .name-sub { display: block; font-size: 11px; color: #64748b; margin-top: 2px; }
+.btc-tip { font-size: 12px; color: #94a3b8; line-height: 1.7; margin: 0 0 12px; }
+.btc-tip code { color: #cbd5e1; background: rgba(148,163,184,0.12); padding: 1px 5px; border-radius: 4px; }
+.btc-tip b { color: #fbbf24; font-weight: 600; }
+.btc-magic { font-size: 11px; color: #64748b; margin-top: 2px; }
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {
@@ -1846,6 +1911,7 @@ onBeforeUnmount(() => {
 .tag-strategy.tag-score  { color: #93c5fd; border-color: rgba(147,197,253,0.35); background: rgba(30,58,138,0.35); }
 .tag-strategy.tag-causal { color: #f9a8d4; border-color: rgba(244,114,182,0.35); background: rgba(131,24,67,0.35); }
 .tag-strategy.tag-grid   { color: #fdba74; border-color: rgba(251,146,60,0.35); background: rgba(124,45,18,0.35); }
+.tag-strategy.tag-btc    { color: #fde68a; border-color: rgba(245,158,11,0.45); background: rgba(146,64,14,0.4); }
 .tag-strategy.tag-other  { color: #cbd5e1; border-color: rgba(148,163,184,0.35); background: rgba(51,65,85,0.35); }
 
 .positions-scroll-box table {

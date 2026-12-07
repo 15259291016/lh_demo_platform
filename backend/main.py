@@ -9,8 +9,9 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from binance_service import BinanceService
 from exness_service import ExnessService
@@ -49,6 +50,22 @@ AUTH_STATE = {
 }
 
 
+def _exness_locked() -> bool:
+    # 未登录 Exness 时禁止触碰任何 exness 数据接口。
+    # 这些接口内部 _ensure_connected() 会调 mt5.initialize(path=...)，
+    # 而该调用在终端未运行时会自动拉起 terminal64.exe —— 必须在此之前挡住。
+    return not bool(AUTH_STATE["exness"]["logged_in"])
+
+
+@app.middleware("http")
+async def exness_auth_guard(request: Request, call_next):
+    path = request.url.path
+    # health 只是存活探测，不碰 MT5，放行；登录接口本身在 /api/auth 下，不在此列
+    if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
+        return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
+    return await call_next(request)
+
+
 class StrategyProcessManager:
     def __init__(self, root_dir: str):
         self.root_dir = Path(root_dir)
@@ -76,6 +93,15 @@ class StrategyProcessManager:
             "gold_score_gate": {
                 "script": self.root_dir / "strategies" / "gold_trade" / "gold_score_gate.py",
                 "cwd": self.root_dir / "strategies" / "gold_trade",
+            },
+            # BTC 策略：H1 主策略 + M5 剥头皮，配置分别在 EXNESS_BTC / EXNESS_BTC_SCALP
+            "btc_trade": {
+                "script": self.root_dir / "strategies" / "btc_trade" / "btc_trade.py",
+                "cwd": self.root_dir / "strategies" / "btc_trade",
+            },
+            "btc_scalp": {
+                "script": self.root_dir / "strategies" / "btc_trade" / "btc_scalp.py",
+                "cwd": self.root_dir / "strategies" / "btc_trade",
             },
         }
         self._discover_cache: dict = {"ts": 0.0, "data": {}}
@@ -676,6 +702,45 @@ def exness_login(req: ExnessLoginRequest) -> LoginResponse:
         raise HTTPException(status_code=401, detail=f"Exness 登录验证失败: {e}")
 
 
+@app.get("/api/auth/exness/credential-status")
+def exness_credential_status() -> dict:
+    """只报告 setting.json 是否配置了 Exness 凭证；绝不返回密码内容。"""
+    cfg = exn.cfg or {}
+    login = str(cfg.get("login") or "").strip()
+    password = str(cfg.get("password") or "").strip()
+    server = str(cfg.get("server") or "").strip()
+    return {
+        "ok": True,
+        "credentials": {
+            "configured": bool(login and password and server),
+            "login": login,
+            "server": server,
+        },
+    }
+
+
+@app.post("/api/auth/exness/auto-login", response_model=LoginResponse)
+def exness_auto_login() -> LoginResponse:
+    """Exness 免登录：直接用 setting.json 中配置的账号密码连接 MT5。"""
+    cfg = exn.cfg or {}
+    login = str(cfg.get("login") or "").strip()
+    password = str(cfg.get("password") or "").strip()
+    server = str(cfg.get("server") or "").strip()
+    if not (login and password and server):
+        raise HTTPException(status_code=400, detail="setting.json 未配置完整的 EXNESS 账号/密码/服务器")
+    if not login.isdigit():
+        raise HTTPException(status_code=400, detail="EXNESS login 必须是纯数字账户号")
+    try:
+        exn.apply_runtime_login(login=login, password=password, server=server)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Exness 免登录失败")
+        raise HTTPException(status_code=401, detail=f"Exness 免登录失败: {e}")
+    AUTH_STATE["exness"] = {"logged_in": True, "username": login, "server": server}
+    return LoginResponse(ok=True, system="exness")
+
+
 @app.get("/api/auth/status")
 def auth_status() -> dict:
     return {"ok": True, "auth": AUTH_STATE}
@@ -691,6 +756,26 @@ def auth_logout() -> dict:
 @app.get("/api/health")
 def health(mode: str = Query(default="testnet")) -> dict:
     return {"ok": True, "mode": bnb.normalize_mode(mode)}
+
+
+@app.get("/api/binance/key-status")
+def binance_key_status() -> dict:
+    """只报告各模式是否配置了密钥（布尔值），绝不返回密钥内容。"""
+    settings = bnb.settings or {}
+    result = {}
+    for mode in ("testnet", "mainnet"):
+        section = settings.get(mode.upper(), {}) or {}
+        # 同时接受 setting.json 与环境变量两条来源，和 _load_keys_by_mode 保持一致
+        env_key = os.getenv("BINANCE_TESTNET_API_KEY" if mode == "testnet" else "BINANCE_MAINNET_API_KEY", "")
+        env_secret = os.getenv(
+            "BINANCE_TESTNET_SECRET_KEY" if mode == "testnet" else "BINANCE_MAINNET_SECRET_KEY", ""
+        )
+        result[mode] = bool(
+            (section.get("API_Key") or env_key) and (section.get("Secret_Key") or env_secret)
+        )
+    result["default"] = bnb.normalize_mode(None)
+    result["any"] = result["testnet"] or result["mainnet"]
+    return {"ok": True, "keys": result}
 
 
 @app.get("/api/account")
@@ -877,6 +962,10 @@ async def exness_tick_ws(
     timeframe: str = Query(default="M5"),
 ) -> None:
     await websocket.accept()
+    # 未登录时直接关闭，避免循环里调用 exn 方法触发 mt5.initialize 拉起终端
+    if _exness_locked():
+        await websocket.close(code=4401, reason="Exness 未登录")
+        return
     logger.info("WS /ws/exness/tick 已连接 symbol=%s tf=%s", symbol, timeframe)
 
     last_bar_time: int | None = None
@@ -943,6 +1032,9 @@ async def exness_tick_ws(
 @app.websocket("/ws/exness/grid")
 async def exness_grid_ws(websocket: WebSocket) -> None:
     await websocket.accept()
+    if _exness_locked():
+        await websocket.close(code=4401, reason="Exness 未登录")
+        return
     logger.info("WS /ws/exness/grid 已连接")
 
     last_sig: tuple | None = None
