@@ -1,6 +1,6 @@
 <template>
   <section class="card kline-card">
-    <div class="kline-header">
+    <div class="ui-card-header">
       <h2>K 线图（{{ market.symbol }}）</h2>
       <div class="interval-tabs">
         <button
@@ -12,6 +12,18 @@
           {{ iv }}
         </button>
       </div>
+    </div>
+    <div class="popular-symbols">
+      <span class="popular-title">热门交易对</span>
+      <button
+        v-for="s in popularSymbols"
+        :key="s"
+        class="symbol-chip"
+        :class="{ active: market.symbol === s }"
+        @click="selectSymbol(s)"
+      >
+        {{ s }}
+      </button>
     </div>
     <p v-if="market.klinesError" class="error-tip">{{ market.klinesError }}</p>
     <div v-if="market.klinesLoading" class="kline-loading">加载中…</div>
@@ -28,10 +40,13 @@ import {
 } from 'lightweight-charts'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMarketStore } from '../stores/market'
+import { useTradeStore } from '../stores/trade'
 
 const market = useMarketStore()
+const trade = useTradeStore()
 const chartEl = ref(null)
 const intervals = ['15m', '1h', '4h', '1d']
+const popularSymbols = ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT']
 
 let chart = null
 let candleSeries = null
@@ -132,6 +147,12 @@ function applyData() {
     chart.timeScale().fitContent()
     rangeInitialized = true
   }
+}
+
+async function selectSymbol(symbol) {
+  if (market.symbol === symbol) return
+  market.symbol = symbol
+  await Promise.all([market.loadLivePrice(), trade.loadProfit(), trade.loadTrades()])
 }
 
 async function changeInterval(iv) {

@@ -519,3 +519,152 @@ td {
     padding: 16px 14px 32px;
   }
 }
+
+/* ── 与 Exness 面板一致的通用卡片元素 ─────────────────────────── */
+.ui-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ui-card-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.ui-card-header .ui-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ui-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(120px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.ui-metrics.four {
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+}
+.ui-metric {
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid #1e293b;
+  background: rgba(15, 23, 42, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 84px;
+}
+.ui-metric-label {
+  font-size: 11px;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.ui-metric-value {
+  font-size: 19px;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.ui-metric-sub {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-metric.profit {
+  border-color: rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.07);
+}
+.ui-metric.profit .ui-metric-value {
+  color: #22c55e;
+}
+.ui-metric.loss {
+  border-color: rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.07);
+}
+.ui-metric.loss .ui-metric-value {
+  color: #f43f5e;
+}
+.ui-metric.neutral {
+  border-color: #1e293b;
+}
+.ui-metric.accent {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(14, 165, 233, 0.08);
+}
+.ui-metric.accent .ui-metric-value {
+  color: #38bdf8;
+}
+.ui-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #1e293b;
+  margin: 12px 0 8px;
+}
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ui-table th {
+  text-align: left;
+  padding: 6px 8px;
+  color: #64748b;
+  font-weight: 500;
+  font-size: 11px;
+  border-bottom: 1px solid #1e293b;
+}
+.ui-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(30, 41, 59, 0.5);
+}
+.ui-table tr:last-child td {
+  border-bottom: none;
+}
+.ui-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.ui-badge.buy {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+}
+.ui-badge.sell {
+  background: rgba(244, 63, 94, 0.15);
+  color: #f43f5e;
+  border: 1px solid rgba(244, 63, 94, 0.3);
+}
+.ui-updated {
+  font-size: 12px;
+  color: #64748b;
+}
+.ui-empty {
+  text-align: center;
+  padding: 24px 0;
+  color: #475569;
+  font-size: 13px;
+}
+.ui-mono {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1100px) {
+  .ui-metrics,
+  .ui-metrics.four {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+}

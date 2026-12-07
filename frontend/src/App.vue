@@ -106,6 +106,9 @@
               <button class="refresh-btn" @click="exness.refreshAll">刷新数据</button>
             </template>
             <template v-else>
+              <span class="pill health" :class="account.wsConnected ? 'ok' : 'bad'">
+                <i class="health-dot" />{{ account.wsConnected ? '账户实时通道已连接' : '账户实时通道未连接' }}
+              </span>
               <label class="mode-select">
                 连接模式
                 <select v-model="market.mode" @change="onModeChange">

@@ -1,6 +1,9 @@
 <template>
-  <section class="card trade-panel">
-    <h2>买入 / 卖出</h2>
+  <section class="card">
+    <div class="ui-card-header">
+      <h2>买入 / 卖出</h2>
+      <span class="ui-updated">市价单 · {{ market.mode === 'mainnet' ? '主网' : '测试网' }}</span>
+    </div>
 
     <div class="live-price-row">
       <span>实时价格（{{ market.symbol }}）</span>
@@ -9,6 +12,7 @@
       <span v-if="market.priceError" class="error-tip" style="margin:0">{{ market.priceError }}</span>
     </div>
 
+    <div class="ui-section-title">下单参数</div>
     <div class="trade-form">
       <label>
         交易对

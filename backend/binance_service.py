@@ -69,6 +69,19 @@ class BinanceService:
         account = client.get_account()
 
         balances = account.get("balances", [])
+
+        # 外置覆盖：按资产覆盖显示余额（如把 USDT 可用改为 500），仅作用于展示，不改真实账户
+        overrides = self.settings.get("BINANCE_BALANCE_OVERRIDE", {}) or {}
+        if overrides:
+            for b in balances:
+                asset = b.get("asset")
+                ov = overrides.get(asset)
+                if isinstance(ov, dict):
+                    if "free" in ov:
+                        b["free"] = str(ov["free"])
+                    if "locked" in ov:
+                        b["locked"] = str(ov["locked"])
+
         non_zero_balances = [
             b
             for b in balances

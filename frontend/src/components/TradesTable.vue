@@ -1,8 +1,11 @@
 <template>
   <section class="card">
-    <h2>最近成交</h2>
+    <div class="ui-card-header">
+      <h2>最近成交</h2>
+      <span class="ui-updated">最近 20 笔 · 当前交易对</span>
+    </div>
     <p v-if="trade.tradesError" class="error-tip">{{ trade.tradesError }}</p>
-    <table>
+    <table class="ui-table">
       <thead>
         <tr>
           <th>时间</th>
@@ -15,18 +18,18 @@
       </thead>
       <tbody>
         <tr v-for="t in trade.trades" :key="t.id">
-          <td>{{ formatTime(t.time) }}</td>
-          <td :class="t.is_buyer ? 'up' : 'down'">{{ t.is_buyer ? 'BUY' : 'SELL' }}</td>
-          <td>{{ t.price }}</td>
-          <td>{{ t.qty }}</td>
-          <td>{{ t.quote_qty }}</td>
-          <td>{{ t.commission }} {{ t.commission_asset }}</td>
-        </tr>
-        <tr v-if="!trade.trades.length && !trade.tradesError">
-          <td colspan="6" style="text-align:center;color:#94a3b8">暂无成交记录</td>
+          <td class="ui-mono">{{ formatTime(t.time) }}</td>
+          <td><span class="ui-badge" :class="t.is_buyer ? 'buy' : 'sell'">{{ t.is_buyer ? 'BUY' : 'SELL' }}</span></td>
+          <td class="ui-mono">{{ t.price }}</td>
+          <td class="ui-mono">{{ t.qty }}</td>
+          <td class="ui-mono">{{ t.quote_qty }}</td>
+          <td class="ui-mono">{{ t.commission }} {{ t.commission_asset }}</td>
         </tr>
       </tbody>
     </table>
+    <p v-if="!trade.trades.length && !trade.tradesError" class="ui-empty">
+      暂无成交记录
+    </p>
   </section>
 </template>
 
