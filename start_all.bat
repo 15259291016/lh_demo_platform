@@ -328,6 +328,7 @@ call conda run -n %CONDA_ENV% pip show fastapi >nul 2>&1 || set "PY_DEPS_OK=0"
 call conda run -n %CONDA_ENV% pip show MetaTrader5 >nul 2>&1 || set "PY_DEPS_OK=0"
 
 call conda run -n %CONDA_ENV% pip show pandas >nul 2>&1 || set "PY_DEPS_OK=0"
+call conda run -n %CONDA_ENV% pip show psutil >nul 2>&1 || set "PY_DEPS_OK=0"
 
 if "%PY_DEPS_OK%"=="0" goto STEP5_INSTALL_DEPS
 

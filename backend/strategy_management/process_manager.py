@@ -67,6 +67,37 @@ class StrategyProcessManager:
                 return legacy
         return current
 
+    def _strategy_process(self, name: str, pid: int | None):
+        """Return (identity, process); None means identity could not be verified."""
+        if not pid:
+            return False, None
+        try:
+            import psutil
+        except ImportError:
+            return None, None
+        try:
+            proc = psutil.Process(int(pid))
+            if not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE:
+                return False, None
+            if proc.name().lower() not in ("python.exe", "python", "python3", "pythonw.exe"):
+                return False, None
+            args = proc.cmdline()
+            index = 1
+            while index < len(args) and args[index] in ("-u", "-B", "-E", "-s", "-S", "-I"):
+                index += 1
+            if index >= len(args) or args[index].startswith("-"):
+                return False, None
+            script = Path(args[index])
+            if not script.is_absolute():
+                script = Path(proc.cwd()) / script
+            actual = os.path.normcase(os.path.realpath(script))
+            expected = os.path.normcase(os.path.realpath(self._defs[name]["script"]))
+            return actual == expected, proc
+        except psutil.NoSuchProcess:
+            return False, None
+        except (psutil.AccessDenied, psutil.ZombieProcess, OSError, ValueError):
+            return None, None
+
     @staticmethod
     def _pid_alive(pid: int | None) -> bool | None:
         """判断进程是否还活着。优先 psutil，取不到再退回 Win32 API。"""
@@ -200,7 +231,7 @@ class StrategyProcessManager:
         """扫描 python 进程命令行，找出正在跑的策略脚本（pid 文件丢失时认领用）。"""
         out: dict[str, int] = {}
         script_names = [
-            (name, Path(d["script"]).name.lower())
+            (name, str(Path(d["script"]).resolve()).lower())
             for name, d in self._defs.items()
         ]
         try:
@@ -333,37 +364,20 @@ class StrategyProcessManager:
                 p = self._procs.get(name)
                 running = bool(p and p.poll() is None)
                 pid = p.pid if running else None
+                identity_unknown = False
                 if not running:
                     saved = self._pids.get(name)
-                    if not saved:
-                        # pid 文件里没有：低频扫一次，把还在跑的进程认领回来
-                        cand = self._discover_cached().get(name)
-                        if cand and self._pid_alive(cand):
-                            saved = cand
-                            self._pids[name] = cand
-                    alive = self._pid_alive(saved)
-                    if alive is False and saved:
-                        # 落盘 pid 失效但真正的进程还在（例如手工拉起后又被接管）
+                    identity, _ = self._strategy_process(name, saved)
+                    if identity is False:
                         found = self._discover_pids().get(name)
-                        if found and self._pid_alive(found):
-                            saved = found
+                        identity, _ = self._strategy_process(name, found)
+                        saved = found
+                        if identity is True:
                             self._pids[name] = found
-                            alive = True
-                    # 只有「查询失败/超时」时才用日志新鲜度兜底；
-                    # 明确查到进程不存在则直接判死，否则会出现"死了还显示运行中"。
-                    if alive is None and saved:
-                        try:
-                            fresh = (
-                                time.time()
-                                - self._log_path(name).stat().st_mtime
-                            ) < 180
-                        except OSError:
-                            fresh = False
-                        if fresh:
-                            alive = True
-                            logger.debug("PID %s 未通过 tasklist 校验，但日志仍在更新，按运行中处理", saved)
-                    if alive:
+                    if identity is True:
                         running, pid = True, int(saved)
+                    elif identity is None:
+                        identity_unknown = True
                     else:
                         self._pids.pop(name, None)
 
@@ -391,6 +405,7 @@ class StrategyProcessManager:
 
                 out[name] = {
                     "running": running,
+                    "identity_unknown": identity_unknown,
                     "pid": pid,
                     "script": str(d["script"]),
                     "log": str(log_path),
@@ -435,7 +450,10 @@ class StrategyProcessManager:
             if running_p is not None and running_p.poll() is None:
                 raise RuntimeError(f"{name} 已在运行 (pid={running_p.pid})")
             saved = self._pids.get(name)
-            if self._pid_alive(saved):
+            identity, _ = self._strategy_process(name, saved)
+            if identity is None:
+                raise RuntimeError(f"无法确认 {name} 进程 {saved} 的身份，拒绝重复启动")
+            if identity is True:
                 self._procs.pop(name, None)
                 return {"name": name, "status": "already_running", "pid": int(saved),
                         "log": str(self._log_path(name))}
@@ -443,12 +461,12 @@ class StrategyProcessManager:
             if p and p.poll() is None:
                 return {"name": name, "status": "already_running", "pid": p.pid}
             # 后端重启前拉起的进程还活着 → 视为已在运行，绝不重复开一份
-            saved = self._pids.get(name)
-            if self._pid_alive(saved):
-                return {"name": name, "status": "already_running", "pid": int(saved)}
             # 落盘记录失效时强制扫一次（不用缓存），避免"其实在跑却又起一份"的双开
             found = self._discover_pids().get(name)
-            if found and self._pid_alive(found):
+            identity, _ = self._strategy_process(name, found)
+            if identity is None:
+                raise RuntimeError(f"无法确认 {name} 进程 {found} 的身份，拒绝重复启动")
+            if identity is True:
                 self._pids[name] = int(found)
                 self._save_pids()
                 return {"name": name, "status": "already_running", "pid": int(found),
@@ -539,38 +557,25 @@ class StrategyProcessManager:
             if not p or p.poll() is not None:
                 # 后端重启后接管：按落盘的进程号终止
                 saved = self._pids.get(name)
-                if not self._pid_alive(saved):
+                identity, process = self._strategy_process(name, saved)
+                if identity is None:
+                    raise RuntimeError(f"无法确认 {name} 进程 {saved} 的身份，拒绝停止")
+                if identity is False:
                     # 接管来的进程可能没有落盘记录，扫一次再杀，否则"停止"点了没反应
-                    saved = self._discover_cached().get(name)
-                if self._pid_alive(saved):
+                    saved = self._discover_pids().get(name)
+                    identity, process = self._strategy_process(name, saved)
+                if identity is None:
+                    raise RuntimeError(f"无法确认 {name} 进程 {saved} 的身份，拒绝停止")
+                if identity is True:
                     try:
-                        # 优先用 psutil 直接 kill：不依赖外部 taskkill，出错能拿到真实原因
-                        import psutil as _ps
-
-                        _pr = _ps.Process(int(saved))
-                        _pr.kill()
-                        _pr.wait(timeout=5)
+                        # psutil checks PID reuse against the process creation time.
+                        process.kill()
+                        process.wait(timeout=5)
                     except Exception as e:
-                        logger.warning("psutil 停止失败 %s(%s): %s，改用 taskkill", name, saved, e)
-                        try:
-                            if os.name == "nt":
-                                subprocess.run(["taskkill", "/PID", str(int(saved)), "/F"],
-                                               capture_output=True, text=True,
-                                               encoding="utf-8", errors="replace", timeout=10)
-                            else:
-                                os.kill(int(saved), 15)
-                        except Exception as e2:
-                            logger.warning("按进程号停止策略失败 %s(%s): %s", name, saved, e2)
-                    for _ in range(10):
-                        if not self._pid_alive(saved):
-                            break
-                        time.sleep(0.3)
+                        raise RuntimeError(f"{name} 停止失败：无法安全终止进程 {saved}: {e}") from e
                     self._procs.pop(name, None)
                     self._pids.pop(name, None)
                     self._save_pids()
-                    alive = self._pid_alive(saved)
-                    if alive:
-                        raise RuntimeError(f"{name} 停止失败：进程 {saved} 仍在运行")
                     return {"name": name, "status": "stopped", "pid": None,
                             "log": str(self._log_path(name))}
                 self._pids.pop(name, None)

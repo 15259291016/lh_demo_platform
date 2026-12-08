@@ -2,6 +2,7 @@ fastapi==0.116.1
 uvicorn==0.35.0
 python-binance==1.0.29
 pydantic==2.11.7
+psutil>=5.9,<8
 # Exness MT5 support (Windows only)
 MetaTrader5==5.0.45
 pandas==2.2.3

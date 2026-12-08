@@ -84,7 +84,8 @@ class ExnessService:
         cfg = self._active_cfg()
         if not cfg:
             raise RuntimeError("setting.json 中缺少 EXNESS 配置节")
-        if not mt5.initialize(path=cfg.get("path", "")):
+        if not mt5.initialize(path=cfg.get("path", ""), login=int(cfg["login"]),
+                              password=cfg["password"], server=cfg["server"]):
             raise RuntimeError(f"MT5 initialize 失败: {mt5.last_error()}")
         if not mt5.login(cfg["login"], password=cfg["password"], server=cfg["server"]):
             err = mt5.last_error()

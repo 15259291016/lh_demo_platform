@@ -300,7 +300,7 @@ async function onModeChange() {
 async function enterExness() {
   // 两个入口（登录页、侧边栏切换）共用：后端已登录则直接进入，否则用 setting.json 配置免登录
   const ok = await auth.checkExnessLogin()
-  if (!ok) await auth.autoLoginExness()
+  await auth.autoLoginExness(ok)
   platform.value = 'exness'
   page.value = localStorage.getItem('dash_page') || 'overview'
   if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'

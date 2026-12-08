@@ -109,8 +109,8 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   // Exness 免登录：后端用 setting.json 配置连接 MT5，前端不收集账号密码
-  async function autoLoginExness() {
-    await api.post('/auth/exness/auto-login')
+  async function autoLoginExness(alreadyConnected = false) {
+    if (!alreadyConnected) await api.post('/auth/exness/auto-login', null, { timeout: 70000 })
     exness.value = {
       username: exnessCred.value.login || '',
       server: exnessCred.value.server || '',
