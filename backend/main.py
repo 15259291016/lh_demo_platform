@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from binance_service import BinanceService
+from event_contracts import EventContracts
 from exness_service import ExnessService
 from schemas import TradeRequest, TradeResponse
 from schemas_auth import BinanceLoginRequest, ExnessLoginRequest, LoginResponse
@@ -41,6 +42,7 @@ app.add_middleware(
 
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 bnb = BinanceService()
+event_contracts = EventContracts(ROOT_DIR)
 exn = ExnessService(ROOT_DIR)
 
 AUTH_STATE = {
@@ -62,7 +64,7 @@ async def exness_auth_guard(request: Request, call_next):
     # Exness 数据与策略 API 都只属于 Exness 登录态，Binance 页面不能借用这些入口。
     if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
         return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
-    if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/")) and not AUTH_STATE["binance"]["logged_in"]:
+    if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/") or path.startswith("/api/binance/event-contracts")) and not AUTH_STATE["binance"]["logged_in"]:
         return JSONResponse(status_code=401, content={"detail": "Binance 未登录，拒绝访问策略管理接口"})
     return await call_next(request)
 
@@ -86,6 +88,31 @@ def _raise(e: Exception, status: int = 502, prefix: str = "请求失败") -> Non
 # ══════════════════════════════════════════════════════════════════════
 # Binance 路由
 # ══════════════════════════════════════════════════════════════════════
+
+@app.get('/api/binance/event-contracts/quote')
+def event_contract_quote(symbol: str = 'BTCUSDT'):
+    try:
+        return event_contracts.quote(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        _raise(e, 502, '模拟行情获取失败')
+
+
+@app.get('/api/binance/event-contracts')
+def list_event_contracts():
+    return event_contracts.list()
+
+
+@app.post('/api/binance/event-contracts')
+def create_event_contract(payload: dict = Body(...)):
+    try:
+        from decimal import InvalidOperation
+        return event_contracts.open(payload.get('symbol'), payload.get('direction'), payload.get('amount'))
+    except (ValueError, TypeError, InvalidOperation) as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        _raise(e, 502, '模拟事件合约创建失败')
 
 @app.post("/api/auth/binance/login", response_model=LoginResponse)
 def binance_login(req: BinanceLoginRequest) -> LoginResponse:

@@ -66,4 +66,4 @@ The strategy only reads public `5m`, `15m` and `1h` klines, discards unfinished 
 
 ## Current catalog
 
-The Exness catalog contains the six existing gold/BTC MT5 process definitions. The Binance catalog includes `demo_sma_crossover` and `btc_fast_attack`. The latter ports the Gold fast-attack M5 RSI/EMA/breakout and ATR reference-level logic to Binance public BTCUSDT candles with M15/H1 trend context. It is paper-signal-only (`action=NO_ORDER`); it has no order calls. Existing `btc_trade` and `btc_scalp` scripts depend on MetaTrader5 and remain registered as Exness strategies.
+The Exness catalog contains the registered gold MT5 strategies. The Binance catalog includes `demo_sma_crossover` and `btc_fast_attack`. The latter ports the Gold fast-attack M5 RSI/EMA/breakout and ATR reference-level logic to Binance public BTCUSDT candles with M15/H1 trend context. It is paper-signal-only (`action=NO_ORDER`); it has no order calls. The legacy MT5 BTC scripts remain on disk for reference but are not registered.

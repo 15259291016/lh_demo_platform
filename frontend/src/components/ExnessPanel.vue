@@ -38,52 +38,7 @@
       </table>
     </section>
 
-    <!-- ══ BTC 策略控制面板 ══ -->
-    <section class="card" v-if="section === 'btc'">
-      <div class="card-header">
-        <h2>BTC 策略控制</h2>
-        <button class="refresh-btn" @click="exness.loadStrategies">刷新状态</button>
-      </div>
-      <p class="btc-tip">
-        两个策略均读取 <code>setting.json</code> 中的 <code>EXNESS_BTC</code> / <code>EXNESS_BTC_SCALP</code> 配置，
-        交易品种 <b>BTCUSDm</b>。启动前请确认账户可用、参数（手数 / 风控 / dry_run）已按预期设置。
-      </p>
-      <p v-if="exness.strategiesError" class="error-tip">{{ exness.strategiesError }}</p>
-      <table>
-        <thead><tr><th>策略</th><th>周期</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
-        <tbody>
-          <tr v-for="meta in btcStrategyMeta" :key="meta.key">
-            <td>
-              <b>{{ meta.label }}</b>
-              <span class="name-sub">{{ meta.key }}</span>
-              <div class="btc-magic">magic {{ meta.magic }}</div>
-            </td>
-            <td>{{ meta.tf }}</td>
-            <td :class="(exness.strategies[meta.key]?.running) ? 'up' : 'down'">
-              {{ (exness.strategies[meta.key]?.running) ? '运行中' : '已停止' }}
-            </td>
-            <td>{{ exness.strategies[meta.key]?.pid || '-' }}</td>
-            <td style="display:flex;gap:8px">
-              <button class="refresh-btn"
-                      @click="exness.startStrategy(meta.key)"
-                      :disabled="exness.strategyActionLoading === `start:${meta.key}` || exness.strategies[meta.key]?.running">
-                启动
-              </button>
-              <button class="refresh-btn"
-                      @click="exness.stopStrategy(meta.key)"
-                      :disabled="exness.strategyActionLoading === `stop:${meta.key}` || !exness.strategies[meta.key]?.running">
-                停止
-              </button>
-            </td>
-            <td>
-              <button class="refresh-btn" @click="openStrategyLogs(meta.key)">查看日志</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
-
-    <section class="card" v-if="section === 'btc' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
+    <section class="card" v-if="section === 'strategy' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
       <div class="card-header">
         <h2>策略日志</h2>
         <button class="refresh-btn" @click="closeStrategyLogs">折叠</button>
@@ -530,24 +485,13 @@ import OverviewSummary from './OverviewSummary.vue'
 import { strategyLabel } from '../utils/strategyLabels'
 
 const props = defineProps({
-  // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy / btc
+  // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
   section: { type: String, default: 'overview' },
 })
 
 const exness = useExnessStore()
 
-// BTC 策略面板元数据：magic / 周期与 setting.json 的 EXNESS_BTC / EXNESS_BTC_SCALP 一致
-const btcStrategyMeta = [
-  { key: 'btc_trade', label: 'BTC 主策略', tf: 'H1 / H4', magic: 20260329 },
-  { key: 'btc_scalp', label: 'BTC 剥头皮', tf: 'M5 / H1', magic: 20260330 },
-]
-const btcStrategyKeys = btcStrategyMeta.map((m) => m.key)
-// 黄金策略表格只显示非 BTC 策略，避免两个面板重复列出同一批策略
-const nonBtcStrategies = computed(() =>
-  Object.fromEntries(
-    Object.entries(exness.strategies || {}).filter(([name]) => !btcStrategyKeys.includes(name)),
-  ),
-)
+const nonBtcStrategies = computed(() => exness.strategies || {})
 
 const chartEl = ref(null)
 const gridCollapsed = ref(false)
@@ -1865,10 +1809,6 @@ onBeforeUnmount(() => {
 .legend-chip.clickable { cursor: pointer; }
 .legend-chip.clickable:hover { filter: brightness(1.25); }
 .name-sub { display: block; font-size: 11px; color: #64748b; margin-top: 2px; }
-.btc-tip { font-size: 12px; color: #94a3b8; line-height: 1.7; margin: 0 0 12px; }
-.btc-tip code { color: #cbd5e1; background: rgba(148,163,184,0.12); padding: 1px 5px; border-radius: 4px; }
-.btc-tip b { color: #fbbf24; font-weight: 600; }
-.btc-magic { font-size: 11px; color: #64748b; margin-top: 2px; }
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {

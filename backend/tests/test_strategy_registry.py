@@ -29,9 +29,13 @@ class StrategyRegistryTests(unittest.TestCase):
         self.assertTrue(all(x["configurable"] for x in binance.catalog()))
         self.assertEqual(set(exness.process_definitions()), {
             "gold_trade", "gold_box_hedge", "gold_donchian",
-            "gold_score_gate", "btc_trade", "btc_scalp",
+            "gold_score_gate",
         })
         self.assertTrue(all(x["qualified_id"].startswith("exness.") for x in exness.catalog()))
+        manager = StrategyProcessManager(PROJECT_ROOT, "exness", exness.process_definitions())
+        for removed in ("btc_trade", "btc_scalp"):
+            with self.assertRaisesRegex(ValueError, "未知策略"):
+                manager.start(removed)
 
     def test_binance_demo_config_schema(self):
         registry = build_binance_registry(PROJECT_ROOT)

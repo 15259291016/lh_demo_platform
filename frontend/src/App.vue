@@ -68,7 +68,7 @@
               {{ exness.positions.length }}
             </span>
             <span
-              v-else-if="platform === 'exness' && (m.key === 'strategy' || m.key === 'btc') && (runningCount || staleCount)"
+              v-else-if="platform === 'exness' && m.key === 'strategy' && (runningCount || staleCount)"
               class="nav-badge"
               :class="staleCount ? 'warn' : 'run'"
             >
@@ -128,6 +128,7 @@
 
         <template v-else>
           <BinanceStrategyPanel v-if="page === 'strategy'" />
+          <BinanceEventContracts v-else-if="page === 'event-contracts'" />
           <template v-else>
             <section class="grid">
               <AccountCard />
@@ -162,6 +163,7 @@ const KlineChart = defineAsyncComponent(() => import('./components/KlineChart.vu
 const TradePanel = defineAsyncComponent(() => import('./components/TradePanel.vue'))
 const TradesTable = defineAsyncComponent(() => import('./components/TradesTable.vue'))
 const BinanceStrategyPanel = defineAsyncComponent(() => import('./components/BinanceStrategyPanel.vue'))
+const BinanceEventContracts = defineAsyncComponent(() => import('./components/BinanceEventContracts.vue'))
 
 const auth = useAuthStore()
 // 先恢复本地选择，再定平台初值，避免读到的还是默认值
@@ -179,10 +181,10 @@ const exnessMenus = [
   { key: 'trade', label: '交易', icon: '⇄', desc: '手动下单与持仓管理' },
   { key: 'risk', label: '风控', icon: '⛨', desc: '单日 / 单笔止盈止损' },
   { key: 'strategy', label: '策略', icon: '⚙', desc: '策略启停、盈亏统计与运行日志' },
-  { key: 'btc', label: 'BTC策略', icon: '₿', desc: 'Exness MT5 的 BTC 主策略与剥头皮策略' },
 ]
 const binanceMenus = [
   { key: 'binance', label: '币安看板', icon: '◎', desc: '账户、行情与现货交易' },
+  { key: 'event-contracts', label: '事件合约', icon: '◷', desc: 'BTC / ETH 10 分钟模拟事件合约' },
   { key: 'strategy', label: '策略', icon: '⚙', desc: 'Binance 自动策略状态与管理' },
 ]
 
