@@ -19,6 +19,7 @@
           <th>策略</th>
           <th>手数模式</th>
           <th>每单手数</th>
+          <th>连胜倍率上限</th>
           <th>资金影响</th>
           <th>说明</th>
         </tr>
@@ -56,6 +57,27 @@
               最小 {{ lot.view.volume_min }} · 步长 {{ lot.view.volume_step }}
             </em>
           </td>
+          <td class="cap-cell">
+            <template v-if="s.max_momentum_mult != null && lot.draft[s.name]">
+              <div class="lot-input">
+                <input
+                  v-model.number="lot.draft[s.name].max_momentum_mult"
+                  type="number"
+                  min="1"
+                  max="10"
+                  step="0.1"
+                  :disabled="lot.draft[s.name]?.mode !== 'auto'"
+                />
+                <span class="unit">x</span>
+              </div>
+              <em class="cap-tip">
+                {{ lot.draft[s.name]?.mode === 'auto'
+                  ? `1.0=不叠加 · 上限 ${Number(lot.draft[s.name]?.max_momentum_mult || 1).toFixed(1)}x 时风险≈${(lot.view?.risk_pct * Number(lot.draft[s.name]?.max_momentum_mult || 1) * 1.5).toFixed(1)}%净值`
+                  : '自定义手数下不生效' }}
+              </em>
+            </template>
+            <span v-else class="muted">—</span>
+          </td>
           <td class="money">
             <template v-if="impact(s)">
               <b>{{ impact(s).perDollar.toFixed(2) }}</b> USD / 每 1 美元价差
@@ -82,6 +104,7 @@
 
     <p class="lot-foot">
       ⚠ XAUUSD 1 手 = 100 盎司，0.01 手约 1 美元/每 1 美元价差；手数翻倍，单笔亏损也翻倍。
+      连胜倍率上限只管「自动计算」模式：连胜 2 笔起每笔 ×1.5，累计不超过此值；调到更小时当前倍率立即回落。
       自定义手数过大时，单笔止损（上方「单笔止损止盈」按金额设定）会提前触发。
     </p>
 
@@ -128,6 +151,13 @@ async function onSave() {
         return
       }
     }
+    if (s.max_momentum_mult != null) {
+      const cap = Number(d.max_momentum_mult)
+      if (!Number.isFinite(cap) || cap < 1 || cap > 10) {
+        showToast('fail', `保存失败：${s.label}的连胜倍率上限须在 1.0~10.0 之间`)
+        return
+      }
+    }
   }
 
   const ok = await lot.save()
@@ -164,7 +194,10 @@ onMounted(() => {
 .lot-input { display: flex; align-items: center; gap: 6px; }
 .lot-input input { width: 96px; }
 .lot-input .unit { font-size: 12px; color: #94a3b8; }
+.lot-input input[type=number] { width: 72px; }
 .min-tip { font-style: normal; display: block; margin-top: 4px; font-size: 11px; color: #64748b; }
+.cap-cell { white-space: nowrap; }
+.cap-tip { font-style: normal; display: block; margin-top: 4px; font-size: 11px; color: #64748b; }
 td.note { font-size: 12px; color: #94a3b8; }
 td.money { font-size: 12px; color: #cbd5e1; white-space: nowrap; }
 td.money b { color: #e0f2fe; font-variant-numeric: tabular-nums; }

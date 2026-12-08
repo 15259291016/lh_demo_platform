@@ -978,8 +978,9 @@ def risk_trade_save(payload: dict = Body(...)) -> dict:
         item: dict = {}
         if "enabled" in patch:
             item["enabled"] = bool(patch["enabled"])
-        if "server_sl_tp" in patch:
-            item["server_sl_tp"] = bool(patch["server_sl_tp"])
+        # 单笔止损止盈只做本地判定：勾「生效」即按浮盈浮亏金额平仓，
+        # 不向券商挂服务器单（该能力已从界面移除，配置强制关闭）。
+        item["server_sl_tp"] = False
         if "mode" in patch:
             mode = str(patch["mode"]).lower().strip()
             if mode not in trade_sl_tp.VALID_MODES:
@@ -1054,6 +1055,9 @@ def lot_get() -> dict:
                 "fixed_lot": entry.get("fixed_lot", 0.01) if entry.get("mode") == "fixed" else None,
                 "supports_auto": bool(spec.get("supports_auto")),
                 "stop_usd": stop_usd,
+                # 连胜倍率上限：仅黄金快攻（自动手数模式）有此项
+                "max_momentum_mult": entry.get("max_momentum_mult")
+                    if "max_momentum_mult" in entry else None,
             })
 
         return {
@@ -1102,6 +1106,16 @@ def lot_save(payload: dict = Body(...)) -> dict:
             if lot > 100:
                 raise HTTPException(status_code=422, detail=f"{name}.fixed_lot 过大（上限 100 手）")
             item["fixed_lot"] = lot
+        if "max_momentum_mult" in patch and patch["max_momentum_mult"] is not None:
+            if "max_momentum_mult" not in lot_size.STRATEGY_SPEC.get(name, {}):
+                raise HTTPException(status_code=422, detail=f"{name} 不支持连胜倍率上限")
+            try:
+                cap = float(patch["max_momentum_mult"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{name}.max_momentum_mult 必须是数字")
+            if not 1.0 <= cap <= 10.0:
+                raise HTTPException(status_code=422, detail=f"{name}.max_momentum_mult 必须在 1.0~10.0 之间")
+            item["max_momentum_mult"] = round(cap, 2)
         cleaned[name] = item
 
     try:

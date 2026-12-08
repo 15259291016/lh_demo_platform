@@ -44,7 +44,7 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "mode": "usd",
         "stop": 20.0,
         "target": 40.0,
-        "server_sl_tp": True,
+        "server_sl_tp": False,
     },
     # 新接入的两个策略默认关闭：不勾选「启用」时，出场只由策略自身买卖逻辑决定。
     # 勾选后立刻按下面阈值生效（20/40 USD，与黄金快攻一致），无需再填数字。
