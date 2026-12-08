@@ -169,6 +169,24 @@ def timeframe_minutes(tf_str: str) -> int:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 连胜倍率上限：来自手数面板（runtime/lot_size.json），热生效
+# ════════════════════════════════════════════════════════════════════════════
+def _momentum_cap(cfg: "FunConfig") -> float:
+    """连胜倍率上限，优先读手数面板配置，回落策略默认 3.0x。
+
+    1.0 表示不叠加；配置被误填时按默认值处理，避免放大仓位。
+    """
+    try:
+        entry = lot_size.get_entry("gold_trade") or {}
+        cap = float(entry.get("max_momentum_mult", cfg.max_momentum_mult))
+        if 1.0 <= cap <= 10.0:
+            return cap
+    except Exception:
+        pass
+    return float(getattr(cfg, "max_momentum_mult", 3.0) or 3.0)
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 仓位倍率持久化：重启后不把连胜复利倍率打回 1.0x
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -262,7 +280,7 @@ class TradeStat:
             if self.win_streak >= cfg.momentum_win_streak:
                 self.current_mult = min(
                     self.current_mult * cfg.momentum_mult,
-                    cfg.max_momentum_mult
+                    _momentum_cap(cfg)
                 )
         else:
             self.loss_count += 1
@@ -977,7 +995,8 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
         return cfg.min_lot, pos_mult, usage
 
     # 合成倍率并限制上限，再乘整体放大倍率
-    total_mult = min(momentum_mult * pos_mult, cfg.max_momentum_mult)
+    # 上限来自手数面板（runtime/lot_size.json），改完下一轮即生效，无需重启
+    total_mult = min(momentum_mult * pos_mult, _momentum_cap(cfg))
     risk_usd = base_risk * total_mult * cfg.lot_boost_mult
 
     # 安全上限按净值比例推导（默认倍率下最高 13.5% 净值，正常不会触发），
@@ -1914,7 +1933,7 @@ def run_loop(cfg: FunConfig) -> None:
         print(f"  手数模式=自定义（固定 {_lotc.get('fixed_lot')} 手，忽略风险比例与复利）")
     else:
         print("  手数模式=自动（净值 × 风险% × 复利 × 占用倍率）")
-    print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={cfg.max_momentum_mult}x  当前={STAT.current_mult:.1f}x（重启已恢复）")
+    print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={_momentum_cap(cfg):.2f}x（手数面板可调）  当前={STAT.current_mult:.1f}x（重启已恢复）")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     _sl_entry = trade_sl_tp.get_entry("gold_trade")
     print(f"  {trade_sl_tp.describe(_sl_entry)}")
@@ -1961,6 +1980,14 @@ def run_loop(cfg: FunConfig) -> None:
         try:
             STAT.cycle_count += 1
             ts = datetime.now().strftime('%H:%M:%S')
+
+            # ── 连胜倍率上限热生效：用户下调上限后立即钳回并落盘 ──
+            _cap = _momentum_cap(cfg)
+            if STAT.current_mult > _cap + 1e-9:
+                _old_mult = STAT.current_mult
+                STAT.current_mult = _cap
+                _save_momentum_state()
+                print(f"  [倍率上限] 面板上限调为 {_cap:.2f}x，当前倍率 {_old_mult:.2f}x → {_cap:.2f}x")
 
             # ── 管理已有持仓（分批止盈/保本）──────────────────────
             manage_open_positions(cfg)

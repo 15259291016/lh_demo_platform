@@ -5,11 +5,9 @@
     </div>
 
     <p class="hint">
-      <b>「启用」= 是否在策略自身买卖平仓之外，再叠加单笔止盈止损：</b>
-      勾选后，某一笔自己的浮盈触线就只平这一笔、其它仓位不动；<b>不勾选则只按策略自己的买卖信号平仓</b>，
-      本表阈值不参与。三个策略各自独立配置，默认只有黄金快攻启用。
-      「挂服务器单」开启后，下单会把止损/止盈挂到券商，进程断线也有保护（成交后按实际价重挂一次）。
-      阈值填 0 表示该项不限制。
+      <b>「生效」= 这一层止损止盈是否参与：</b>
+      勾选后，每轮盯着这笔的浮盈浮亏——浮亏触及止损、浮盈触及止盈，就<b>只平这一笔</b>，其它仓位不动；
+      <b>不勾选则这一层完全不存在</b>，出场只按策略自己的买卖信号。各策略独立配置，阈值填 0 表示该项不限制。
     </p>
 
     <p v-if="risk.error" class="error-tip">{{ risk.error }}</p>
@@ -20,11 +18,10 @@
       <thead>
         <tr>
           <th>策略</th>
-          <th title="勾选=叠加单笔止盈止损；不勾选=只按策略自身买卖平仓">单笔生效</th>
+          <th title="勾选=触及止损/止盈直接平这一笔；不勾选=这一层不参与">生效</th>
           <th>口径</th>
           <th>单笔止损</th>
           <th>单笔止盈</th>
-          <th>服务器挂单</th>
           <th>当前持仓</th>
         </tr>
       </thead>
@@ -41,7 +38,7 @@
               <input
                 v-model="risk.draft[s.name].enabled"
                 type="checkbox"
-                :title="risk.draft[s.name].enabled ? '已叠加单笔止盈止损' : '仅按策略自身买卖平仓'"
+                :title="risk.draft[s.name].enabled ? '已生效，触及止损/止盈直接平这一笔' : '未生效，只按策略自身买卖平仓'"
               />
             </td>
             <td>
@@ -78,16 +75,9 @@
               </div>
               <div class="usd-tip">{{ convTip(s.name, 'target') }}</div>
             </td>
-            <td class="center">
-              <input
-                v-model="risk.draft[s.name].server_sl_tp"
-                type="checkbox"
-                :disabled="!risk.draft[s.name].enabled"
-              />
-            </td>
           </template>
           <template v-else>
-            <td colspan="5" class="muted">—</td>
+            <td colspan="4" class="muted">—</td>
           </template>
 
           <td>
@@ -98,11 +88,7 @@
               <span class="mono" :class="pnlClass(p.profit)">{{ signed(p.profit) }}</span>
               <span class="pos-sep">/</span>
               <span class="mono muted">
-                止损 {{ p.stop_usd.toFixed(2) }}<template v-if="p.sl > 0">（价 {{ p.sl.toFixed(2) }}）</template>
-                · 止盈 {{ p.target_usd.toFixed(2) }}<template v-if="p.tp > 0">（价 {{ p.tp.toFixed(2) }}）</template>
-              </span>
-              <span class="badge" :class="p.server_protected ? 'badge-ok' : 'badge-off'">
-                {{ p.server_protected ? '已挂服务器单' : '仅本地判定' }}
+                止损 {{ p.stop_usd.toFixed(2) }} · 止盈 {{ p.target_usd.toFixed(2) }}
               </span>
             </div>
           </td>
@@ -288,27 +274,6 @@ input:disabled {
   margin-top: 3px;
   font-size: 11px;
   color: #64748b;
-}
-
-.badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
-
-.badge-ok {
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.12);
-  border-color: rgba(74, 222, 128, 0.35);
-}
-
-.badge-off {
-  color: #94a3b8;
-  background: rgba(148, 163, 184, 0.12);
-  border-color: rgba(148, 163, 184, 0.3);
 }
 
 .pos-line {
