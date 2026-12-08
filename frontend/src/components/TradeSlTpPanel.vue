@@ -2,19 +2,6 @@
   <section class="card">
     <div class="card-header">
       <h2>单笔止损止盈</h2>
-      <div class="toolbar">
-        <span v-if="risk.dirty" class="dirty-dot">● 有未保存修改</span>
-        <button class="refresh-btn" :disabled="risk.loading" @click="risk.load()">
-          {{ risk.loading ? '刷新中…' : '刷新' }}
-        </button>
-        <button
-          class="refresh-btn primary"
-          :disabled="risk.saving"
-          @click="onSave"
-        >
-          {{ risk.saving ? '保存中…' : '保存' }}
-        </button>
-      </div>
     </div>
 
     <p class="hint">
@@ -128,6 +115,16 @@
       <span v-if="risk.view.updated_at" class="foot-sub">· 配置更新于 {{ risk.view.updated_at }}</span>
       <span class="foot-sub">· 0–100000，步长 0.1，0=不限制；换算按最小手数（0.01 手）估算价差，实际按开仓手数分档</span>
     </p>
+
+    <div class="foot-actions">
+      <span v-if="risk.dirty" class="dirty-dot">● 有未保存修改</span>
+      <button class="refresh-btn" :disabled="risk.loading" @click="risk.load()">
+        {{ risk.loading ? '刷新中…' : '刷新' }}
+      </button>
+      <button class="refresh-btn primary" :disabled="risk.saving" @click="onSave">
+        {{ risk.saving ? '保存中…' : '保存' }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -352,6 +349,20 @@ input:disabled {
   margin: 10px 0 0;
   font-size: 12px;
   color: #94a3b8;
+}
+
+.foot-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.foot-actions .refresh-btn {
+  width: auto;
+  min-width: 64px;
+  padding: 0 12px;
 }
 
 .foot-sub {

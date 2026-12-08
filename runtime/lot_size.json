@@ -13,6 +13,10 @@
     "gold_donchian": {
       "mode": "fixed",
       "fixed_lot": 0.03
+    },
+    "gold_score_gate": {
+      "mode": "auto",
+      "fixed_lot": 0.01
     }
   }
 }

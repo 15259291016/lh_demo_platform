@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-04 11:50:09",
+  "updated_at": "2026-12-07 14:46:13",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
@@ -24,6 +24,14 @@
       "mode": "usd",
       "stop": 20.0,
       "target": 40.0,
+      "server_sl_tp": false
+    },
+    "gold_score_gate": {
+      "label": "评分门槛实验",
+      "enabled": true,
+      "mode": "usd",
+      "stop": 80.0,
+      "target": 60.0,
       "server_sl_tp": false
     }
   }

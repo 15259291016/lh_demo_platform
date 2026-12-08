@@ -700,6 +700,24 @@ def score_gate_save(payload: dict = Body(...)) -> dict:
             raise HTTPException(status_code=422, detail="评分门槛必须在 0-7 之间")
         payload["min_entry_score"] = v
 
+    # 止盈止损核心参数：数值校验，避免非法值写坏独立配置
+    _num_fields = {
+        "rsi_ob": (0.0, 100.0), "rsi_os": (0.0, 100.0), "rsi_period": (2, 100),
+        "atr_period": (1, 100), "risk_pct": (0.01, 100.0),
+        "sl_atr_mult": (0.1, 10.0), "tp1_atr_mult": (0.1, 20.0),
+        "tp2_atr_mult": (0.1, 20.0), "tp3_atr_mult": (0.1, 20.0),
+    }
+    for fld, (lo, hi) in _num_fields.items():
+        if fld in payload:
+            try:
+                nv = float(payload[fld])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{fld} 必须是数字")
+            if not lo <= nv <= hi:
+                raise HTTPException(status_code=422, detail=f"{fld} 必须在 {lo}~{hi} 之间")
+            payload[fld] = nv if fld in ("risk_pct", "sl_atr_mult", "tp1_atr_mult",
+                                         "tp2_atr_mult", "tp3_atr_mult") else int(nv)
+
     try:
         merged = {**current, **payload}
         merged["version"] = 1

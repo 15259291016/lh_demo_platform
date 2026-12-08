@@ -2,22 +2,9 @@
   <section class="card">
     <div class="card-header">
       <h2>单日止盈止损</h2>
-      <div class="toolbar">
-        <span v-if="risk.view && risk.view.principal > 0" class="principal">
-          本金基准 {{ risk.view.principal.toFixed(2) }} USD
-        </span>
-        <span v-if="risk.dirty" class="dirty-dot">● 有未保存修改</span>
-        <button class="refresh-btn" :disabled="risk.loading" @click="risk.load()">
-          {{ risk.loading ? '刷新中…' : '刷新' }}
-        </button>
-        <button
-          class="refresh-btn primary"
-          :disabled="risk.saving"
-          @click="onSave"
-        >
-          {{ risk.saving ? '保存中…' : '保存' }}
-        </button>
-      </div>
+      <span v-if="risk.view && risk.view.principal > 0" class="principal">
+        本金基准 {{ risk.view.principal.toFixed(2) }} USD
+      </span>
     </div>
 
     <p class="hint">
@@ -33,7 +20,12 @@
       <thead>
         <tr>
           <th>策略</th>
-          <th>启用</th>
+          <th>
+            启用
+            <span class="info-icon" tabindex="0" role="img" aria-label="启用说明">ⓘ
+              <span class="info-pop">勾选 = 启用单日止盈止损，触及阈值即锁仓停止当日开仓；不勾选 = 不设限制，策略一直运行不锁仓。</span>
+            </span>
+          </th>
           <th>计算方式</th>
           <th>单日止盈</th>
           <th>单日止损</th>
@@ -113,6 +105,16 @@
       <span v-if="risk.view.updated_at" class="foot-sub">· 配置更新于 {{ risk.view.updated_at }}</span>
       <span class="foot-sub">· 盈亏口径：当日已实现 + 当前浮动</span>
     </p>
+
+    <div class="foot-actions">
+      <span v-if="risk.dirty" class="dirty-dot">● 有未保存修改</span>
+      <button class="refresh-btn" :disabled="risk.loading" @click="risk.load()">
+        {{ risk.loading ? '刷新中…' : '刷新' }}
+      </button>
+      <button class="refresh-btn primary" :disabled="risk.saving" @click="onSave">
+        {{ risk.saving ? '保存中…' : '保存' }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -144,7 +146,7 @@ function badgeText(s) {
   if (s.locked) return s.locked_kind === 'target' ? '已止盈锁定' : '已止损锁定'
   if (s.status === 'target') return '触发止盈'
   if (s.status === 'stop') return '触发止损'
-  if (!s.enabled) return '未启用'
+  if (!s.enabled) return '不限制'
   return '正常'
 }
 
@@ -232,6 +234,49 @@ onBeforeUnmount(() => {
 
 .center {
   text-align: center;
+}
+
+.info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1;
+  cursor: help;
+  position: relative;
+  vertical-align: middle;
+}
+
+.info-icon .info-pop {
+  display: none;
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  padding: 8px 10px;
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: normal;
+  text-align: left;
+  z-index: 50;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  white-space: normal;
+}
+
+.info-icon:hover .info-pop,
+.info-icon:focus .info-pop {
+  display: block;
 }
 
 .run-dot {
@@ -348,6 +393,20 @@ input:disabled {
   margin: 10px 0 0;
   font-size: 12px;
   color: #94a3b8;
+}
+
+.foot-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.foot-actions .refresh-btn {
+  width: auto;
+  min-width: 64px;
+  padding: 0 12px;
 }
 
 .foot-sub {

@@ -186,22 +186,83 @@ DEFAULT_MAGIC = 20260411
 DEFAULT_MIN_SCORE = 3
 
 
-def load_score_config() -> dict:
-    """读取本策略独立配置（带 mtime 缓存，前端改完下一轮热生效）。
+# 独立配置里允许覆盖的交易参数（止盈止损 / RSI / 手数 / 倍率 / 信号过滤等全部参数）。
+# 独立配置里出现的键会覆盖 EXNESS_FUN 继承值，使本策略与 gold_trade 完全解耦；
+# 未出现的键仍继承，避免漏配导致参数归零。
+_OVERRIDABLE_KEYS = (
+    "symbol", "timeframe", "mid_timeframe", "htf_timeframe", "tf_spread_timeframes",
+    "bars", "ema_fast", "ema_slow", "htf_ema", "breakout_bars", "volume_mult",
+    "rsi_ob", "rsi_os", "rsi_period", "atr_period",
+    "risk_pct", "sl_atr_mult",
+    "tp1_atr_mult", "tp2_atr_mult", "tp3_atr_mult",
+    "mid_tp_atr_mult", "mid_tp_close_ratio", "tp3_retrace_points",
+    "min_lot", "max_lot", "max_risk_per_trade", "fee_per_001_lot",
+    "momentum_win_streak", "momentum_mult", "max_momentum_mult", "lot_boost_mult",
+    "close_cooldown_bars", "retrace_cooldown_bars",
+    "pos_usage_low", "pos_usage_high",
+    "pos_mult_low_usage", "pos_mult_mid_usage", "pos_mult_high_usage",
+    "deviation", "loop_seconds", "fast_seconds", "htf_cache_seconds",
+    "enable_adaptive_targets", "min_expected_profit_usd_mult",
+    "enable_range_filter", "range_trend_threshold", "range_width_atr_mult",
+    "enable_reverse_exit", "reverse_body_atr_mult", "reverse_min_hold_bars",
+    "reverse_cooldown_bars", "reverse_rsi_long_exit", "reverse_rsi_short_exit",
+    "reverse_score_loss", "reverse_score_profit",
+    "signal_diag_interval_seconds",
+)
 
-    只负责评分门槛 / dry_run / magic 这三个实验相关参数；
-    其余交易参数仍从 setting.json 的 EXNESS_FUN 节继承，与母本保持同一套逻辑。
+
+def load_score_config() -> dict:
+    """读取本策略独立配置。
+
+    评分门槛 / dry_run / magic 是必有的；此外允许独立配置里携带
+    _OVERRIDABLE_KEYS 里列出的止盈止损等交易参数，用来覆盖母本继承值，
+    使本策略真正独立于 gold_trade。
     """
     fallback = {"min_entry_score": DEFAULT_MIN_SCORE, "dry_run": True, "magic": DEFAULT_MAGIC}
     try:
         raw = json.loads(_SCORE_CONFIG_PATH.read_text(encoding="utf-8"))
-        return {
+        cfg = {
             "min_entry_score": max(0, min(7, int(raw.get("min_entry_score", DEFAULT_MIN_SCORE)))),
             "dry_run": bool(raw.get("dry_run", True)),
             "magic": int(raw.get("magic", DEFAULT_MAGIC)),
         }
+        for k in _OVERRIDABLE_KEYS:
+            if k in raw:
+                cfg[k] = raw[k]
+        return cfg
     except Exception:
         return fallback
+
+
+# ── B 方案止损参数（入场价锚定 + 移动止损 + 保本）──────────────────
+# 不写进 FunConfig：母本 gold_trade.py 保持冻结，这里用独立读取的字典承载，
+# 改 runtime/gold_score_gate.json 即可热生效，下一轮巡检读取新值。
+_B_PLAN_DEFAULTS = {
+    "sl_max_atr_mult": 3.0,        # 止损距离上限（×ATR），超出则放弃该信号
+    "trail_atr_mult": 1.0,         # 跟踪线 = EMA8 ∓ ATR × 此倍率
+    "trail_min_gap_atr": 0.3,      # 跟踪线离现价至少留这么多（×ATR），防止贴脸被扫
+    "breakeven_atr_mult": 1.5,     # 浮盈达到 N×ATR 时把止损移到保本
+    "breakeven_offset_atr": 0.2,   # 保本时留在开仓价外侧的缓冲（×ATR）
+    "partial_tp_enabled": True,    # 三档止盈是否真的分档平仓
+}
+_B_PLAN_CACHE: dict = {"mtime": 0.0, "data": dict(_B_PLAN_DEFAULTS)}
+
+
+def load_b_plan() -> dict:
+    """读取 B 方案止损参数（带 mtime 缓存，避免每个循环都读盘）。"""
+    try:
+        _mt = _SCORE_CONFIG_PATH.stat().st_mtime
+        if _mt != _B_PLAN_CACHE["mtime"]:
+            raw = json.loads(_SCORE_CONFIG_PATH.read_text(encoding="utf-8"))
+            plan = dict(_B_PLAN_DEFAULTS)
+            for k in plan:
+                if k in raw:
+                    plan[k] = raw[k]
+            _B_PLAN_CACHE["data"] = plan
+            _B_PLAN_CACHE["mtime"] = _mt
+    except Exception:
+        pass
+    return _B_PLAN_CACHE["data"]
 
 
 def append_score_record(record: dict) -> None:
@@ -223,6 +284,74 @@ def _record_score_close(ticket: int, profit: float, reason: str) -> None:
         "score": int(st.get("entry_score", 0)),
         "net": round(float(profit), 2), "reason": reason,
     })
+
+
+def _accumulate_score_close(ticket: int, profit: float, reason: str,
+                            final: bool = False) -> None:
+    """分档平仓先累加，最后一档才落一条汇总 close。
+
+    原实现每平一档就写一条 close，同一次交易在流水里出现多条，
+    按笔统计胜率时会被重复计数（一次交易算成两次盈利），实验样本失真。
+    final=True 表示该仓位已全部离场，此时写一条带明细的 close。
+    """
+    st = _POSITION_STATE.get(int(ticket))
+    if st is None:
+        _record_score_close(ticket, profit, reason)
+        return
+    st["closed_net"] = round(float(st.get("closed_net", 0.0)) + float(profit), 2)
+    st.setdefault("closed_parts", []).append(
+        {"reason": reason, "net": round(float(profit), 2)}
+    )
+    if not final:
+        return
+    parts = st["closed_parts"]
+    append_score_record({
+        "event": "close", "ticket": int(ticket),
+        "score": int(st.get("entry_score", 0)),
+        "net": st["closed_net"],
+        "reason": "+".join(str(p["reason"]) for p in parts),
+        "parts": parts,
+    })
+    st["close_recorded"] = True
+
+
+def _finalize_external_closes(cfg: FunConfig) -> int:
+    """策略之外发生的平仓（服务器止损/人工/强平）补写评分流水 close。
+
+    这类平仓走的是「对账」分支，原来只校准了金额和笔数，
+    评分流水里留下有 open 无 close 的残缺记录，按笔统计时会被当成未平仓。
+    用成交历史里该 position 的净盈亏补一条，返回补写条数。
+    """
+    if not _POSITION_STATE:
+        return 0
+    pending = {int(k): v for k, v in _POSITION_STATE.items()
+               if not v.get("close_recorded")}
+    if not pending:
+        return 0
+    try:
+        rounds = get_strategy_rounds(cfg)
+    except Exception:
+        return 0
+    if rounds is None:
+        return 0
+    by_pid = {int(r["position_id"]): r for r in rounds}
+    written = 0
+    for tk, st in pending.items():
+        r = by_pid.get(tk)
+        if not r or not r.get("closed"):
+            continue
+        net = round(float(r["net"]), 2)
+        parts = st.get("closed_parts") or []
+        append_score_record({
+            "event": "close", "ticket": int(tk),
+            "score": int(st.get("entry_score", 0)),
+            "net": net,
+            "reason": "外部平仓（对账补录）",
+            "parts": parts,
+        })
+        st["close_recorded"] = True
+        written += 1
+    return written
 
 
 def _load_momentum_state() -> dict:
@@ -378,6 +507,11 @@ def load_config(setting_path: Path) -> tuple:
     scfg = load_score_config()
     raw = {**raw, "min_entry_score": scfg["min_entry_score"],
            "dry_run": scfg["dry_run"], "magic": scfg["magic"]}
+    # 独立配置里显式给出的止盈止损/RSI/手数等参数，覆盖 EXNESS_FUN 继承值，
+    # 使本策略的止盈止损与黄金快攻解耦。
+    for k in _OVERRIDABLE_KEYS:
+        if k in scfg:
+            raw[k] = scfg[k]
     cfg = FunConfig(
         symbol              = str(raw.get("symbol", "XAUUSDm")),
         timeframe           = str(raw.get("timeframe", "M5")),
@@ -924,11 +1058,25 @@ def get_m5_signal(cfg: FunConfig) -> tuple:
                 print(f"  [过滤] 箱体震荡，禁入  trend={trend_strength_now:.2f}  range={rng_width:.2f} < ATR*{cfg.range_width_atr_mult:.1f}={atr*cfg.range_width_atr_mult:.2f}")
                 return None
 
-    # ══ 步骤3：止损/止盈计算 ═══════════════════════════════════════
+    # ══ 步骤3：止损/止盈计算（B 方案：入场价锚定）═════════════════
+    # 旧逻辑把止损锚在 EMA8，而入场允许偏离 EMA8 达 ±4ATR，导致同一参数下
+    # 实际止损距离在 0.69~2.15 ATR 之间漂移（实测差 3 倍），止盈又按 sl_dist
+    # 等比放大，胜率被"入场时价格离 EMA8 多远"随机决定。改为锚在入场价：
+    # 止损距离恒定 = sl_atr_mult × ATR，并设上限防止异常波动时止损过远。
+    _plan = load_b_plan()
+    _atr = max(float(atr), 1e-8)
+    sl_dist_target = _atr * float(cfg.sl_atr_mult)
+    sl_dist_cap = _atr * float(_plan["sl_max_atr_mult"])
+    if sl_dist_target > sl_dist_cap:
+        print(f"  [过滤] 止损距离 {sl_dist_target:.2f} 超过上限 {sl_dist_cap:.2f}（ATR={_atr:.2f}），放弃")
+        return None
+    if sl_dist_target <= 0:
+        return None
+
     if direction == 1:
-        sl = round(current_ema8 - atr * cfg.sl_atr_mult, 2)
+        sl = round(entry - sl_dist_target, 2)
     else:
-        sl = round(current_ema8 + atr * cfg.sl_atr_mult, 2)
+        sl = round(entry + sl_dist_target, 2)
 
     sl_dist = abs(entry - sl)
     if sl_dist <= 0:
@@ -950,10 +1098,11 @@ def get_m5_signal(cfg: FunConfig) -> tuple:
         elif atr_ratio > 1.2 and trend_strength > 1.2:
             tp1_mult, tp2_mult, tp3_mult = 1.0, 2.2, 3.8
 
-    rr_base  = tp2_mult / cfg.sl_atr_mult
-    tp1_dist = sl_dist * tp1_mult / cfg.sl_atr_mult
-    tp2_dist = sl_dist * rr_base
-    tp3_dist = sl_dist * tp3_mult / cfg.sl_atr_mult
+    # 止盈按 ATR 固定，不再乘 sl_dist/sl_atr_mult：
+    # 旧写法会把止盈距离绑死在止损距离上，止损一放宽止盈就被推到不可能到的地方。
+    tp1_dist = _atr * tp1_mult
+    tp2_dist = _atr * tp2_mult
+    tp3_dist = _atr * tp3_mult
 
     if direction == 1:
         tp1 = round(entry + tp1_dist, 2)
@@ -1102,7 +1251,7 @@ def close_all_positions(cfg: FunConfig, reason: str = "manual-stop") -> float:
         p = close_position(cfg, pos, reason)
         total_profit += p
         STAT.record(p, cfg)
-        _record_score_close(pos.ticket, p, reason)
+        _accumulate_score_close(pos.ticket, p, reason, final=True)
         _POSITION_STATE.pop(pos.ticket, None)
 
     print(f"  [停止处理] 自动平仓完成，累计盈亏={total_profit:.2f}")
@@ -1153,10 +1302,13 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
                   else "无服务器止损/止盈")
 
     if cfg.dry_run:
+        # 模拟单给唯一递增 ticket：固定 999999 会让后开的仓覆盖前一笔的状态
+        _dry_tk = _DRY_SEQ["next"]
+        _DRY_SEQ["next"] += 1
         dir_str = "BUY " if direction == 1 else "SELL"
         print(f"  [DRY] {dir_str} {lot}手  entry={exec_price:.2f}  "
-              f"{_limit_txt}  ({comment})")
-        return 999999
+              f"{_limit_txt}  ({comment})  ticket={_dry_tk}")
+        return _dry_tk
 
     result = mt5.order_send(request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
@@ -1233,6 +1385,8 @@ def modify_sl(cfg: FunConfig, pos, new_sl: float) -> bool:
 _POSITION_STATE: dict = {}
 # 模拟持仓心跳时间戳（模块级，供 manage_open_positions 使用）
 _DRY_HB: dict = {"last": 0.0}
+# 模拟单 ticket 递增（避免所有 DRY 仓共用 999999 互相覆盖状态）
+_DRY_SEQ: dict = {"next": 900001}
 # 真实持仓心跳时间戳
 _LIVE_HB: dict = {"last": 0.0}
 _LIVE_HB_INTERVAL: float = 15.0
@@ -1255,12 +1409,18 @@ def register_position(cfg: FunConfig, ticket: int, direction: int, entry: float,
         "direction": direction,
         "entry":     entry,
         "lot":       lot,
+        "remaining_lot": lot,   # 三档止盈部分平仓后的剩余手数（模拟模式用）
         "peak_price": entry,
         "trail_sl":   sl,
+        "breakeven_done": False,
         "atr":        atr,
         "max_float_profit": 0.0,
         "tp3_reached": False,
         "open_bar_time": datetime.now(),
+        # 评分流水：分档平仓先累加，全部离场时才落一条 close
+        "closed_net": 0.0,
+        "closed_parts": [],
+        "close_recorded": False,
     }
 
 
@@ -1301,11 +1461,16 @@ def recover_position_states(cfg: FunConfig) -> int:
         tp1 = round(entry + direction * atr_now * cfg.tp1_atr_mult, 2)
         tp2 = round(entry + direction * atr_now * cfg.tp2_atr_mult, 2)
         tp3 = round(entry + direction * atr_now * cfg.tp3_atr_mult, 2)
-        # 策略止损点始终按 EMA8±ATR 重算，不能拿服务器上的单笔配置止损代替，
-        # 否则重启后两个止损点会合成一个。
-        sl = (round(ema8_now - direction * atr_now * cfg.sl_atr_mult, 2)
-              if ema8_now > 0
-              else float(p.sl) if p.sl else round(entry - direction * atr_now * cfg.sl_atr_mult, 2))
+        # B 方案：止损锚在入场价（与开仓同一口径）。
+        # 旧逻辑按「当前」EMA8 重算，价格若已越过止损线，重启后这条线会落到
+        # 价格另一侧，一恢复就立刻平仓。改用入场价 + 固定 ATR 距离后不会跳变。
+        _sl_d = min(atr_now * float(cfg.sl_atr_mult),
+                    atr_now * float(load_b_plan()["sl_max_atr_mult"]))
+        sl = round(entry - direction * _sl_d, 2)
+        _srv_sl = float(p.sl or 0.0)
+        if _srv_sl > 0:
+            # 服务器上已有保护时取对持仓更有利的一个，不让重启把保护放宽
+            sl = max(sl, _srv_sl) if direction == 1 else min(sl, _srv_sl)
 
         register_position(cfg, int(p.ticket), direction, entry, float(p.volume),
                           tp1=tp1, tp2=tp2, tp3=tp3, sl=sl, atr=atr_now)
@@ -1434,6 +1599,165 @@ def align_server_levels(cfg: FunConfig, pos_ticket: int) -> bool:
     return True
 
 
+# ── B 方案：移动止损（保本 + EMA8 跟踪）──────────────────────────
+# 原实现里 modify_sl() 有定义但从未被调用，trail_sl / peak_price 只写不读，
+# 所以"EMA8 止损"实际是一条静止的固定线：趋势走完了止损还留在原地，
+# 浮盈回吐没有任何机制拦截。这里把它接上。
+_TRAIL_CACHE: dict = {"bar": -1, "ema": 0.0, "atr": 0.0, "ts": 0.0}
+_TRAIL_REFRESH_SECS: float = 5.0
+
+
+def _trail_context(cfg: FunConfig) -> tuple:
+    """取 EMA8 与 ATR（5 秒节流 + 同一根K线复用），供移动止损使用。"""
+    now = time.time()
+    if now - float(_TRAIL_CACHE["ts"]) < _TRAIL_REFRESH_SECS and _TRAIL_CACHE["ema"] > 0:
+        return float(_TRAIL_CACHE["ema"]), float(_TRAIL_CACHE["atr"])
+
+    rates = get_rates(cfg.symbol, cfg.timeframe, max(cfg.bars, 80))
+    if rates is None or len(rates) < 30:
+        return float(_TRAIL_CACHE["ema"]), float(_TRAIL_CACHE["atr"])
+    try:
+        bar = int(rates["time"][-1])
+    except Exception:
+        bar = -1
+    if bar != _TRAIL_CACHE["bar"] or _TRAIL_CACHE["ema"] <= 0:
+        ema = calc_ema(rates["close"], cfg.ema_fast)
+        atr_arr = calc_atr(rates, cfg.atr_period)
+        _TRAIL_CACHE["bar"] = bar
+        _TRAIL_CACHE["ema"] = float(ema[-1]) if ema is not None and len(ema) else 0.0
+        _TRAIL_CACHE["atr"] = (float(atr_arr[-1])
+                               if atr_arr is not None and len(atr_arr) else 0.0)
+    _TRAIL_CACHE["ts"] = now
+    return float(_TRAIL_CACHE["ema"]), float(_TRAIL_CACHE["atr"])
+
+
+def _compute_trail_sl(cfg: FunConfig, st: dict, close_px: float) -> Optional[float]:
+    """算出应该移到哪里的止损价；不需要移动时返回 None。
+
+    规则按顺序叠加，止损只朝对持仓有利的方向走：
+      ① 保本：浮盈 >= breakeven_atr_mult × ATR → 移到开仓价外侧一点
+      ② 跟踪：EMA8 ∓ trail_atr_mult × ATR，趋势推进时同步上移
+    跟踪线不允许越过现价，否则会变成"移完立刻触发"，等同自杀。
+    """
+    if close_px <= 0:
+        return None
+    d = int(st.get("direction") or 0)
+    entry = float(st.get("entry") or 0.0)
+    cur_sl = float(st.get("sl") or 0.0)
+    if d == 0 or entry <= 0 or cur_sl <= 0:
+        return None
+
+    plan = load_b_plan()
+    ema8, atr_now = _trail_context(cfg)
+    if ema8 <= 0 or atr_now <= 0:
+        return None
+
+    new_sl = cur_sl
+
+    # ① 保本
+    if not st.get("breakeven_done"):
+        if (close_px - entry) * d >= atr_now * float(plan["breakeven_atr_mult"]):
+            be = round(entry + d * atr_now * float(plan["breakeven_offset_atr"]), 2)
+            if (d == 1 and be > new_sl) or (d == -1 and be < new_sl):
+                new_sl = be
+                st["breakeven_done"] = True
+
+    # ② EMA8 跟踪
+    # 只在保本已触发后才启用：价格还在 EMA8 附近时，跟踪线（EMA8∓1ATR）会比
+    # 初始 1.5ATR 止损更贴近现价，开仓就套用等于自己把止损缩到 1ATR，反而更容易被扫。
+    # 另需最小间距：跟踪线贴在现价上（哪怕差 0.1）一个 tick 就出局，间距不够就不动。
+    if st.get("breakeven_done"):
+        trail = round(ema8 - d * atr_now * float(plan["trail_atr_mult"]), 2)
+        gap = atr_now * float(plan.get("trail_min_gap_atr", 0.3))
+        gap_ok = ((close_px - trail) >= gap) if d == 1 else ((trail - close_px) >= gap)
+        if gap_ok and ((d == 1 and trail > new_sl) or (d == -1 and trail < new_sl)):
+            new_sl = trail
+
+    if abs(new_sl - cur_sl) < 0.02:
+        return None
+    return new_sl
+
+
+def _try_partial_tp(cfg: FunConfig, pos, st: dict, price: float, direction: int) -> bool:
+    """三档止盈真正落地：TP1 平 40%、TP2 平 30%、TP3 平剩余。
+
+    原实现里 _partial_close() 从未被调用，TP1/TP2/TP3 实际是装饰品，
+    出场只剩策略止损/单笔金额止盈/反向信号三条。返回是否发生了平仓。
+    """
+    if not bool(load_b_plan().get("partial_tp_enabled", True)):
+        return False
+
+    lot0 = float(st.get("lot") or 0.0)
+    remain = float(st.get("remaining_lot", lot0) or 0.0)
+    if lot0 <= 0 or remain <= 0:
+        return False
+    sym = get_symbol_info(cfg.symbol)
+    step = float(getattr(sym, "volume_step", 0.01) or 0.01)
+    if step <= 0:
+        step = 0.01
+
+    # 能分出几档就只用前几档，最后一档一律平掉剩余，避免出现永远轮不到的空档：
+    #   0.01 手 → 1 档（到止盈1 全平，原实现取整全为 0，止盈整条失效）
+    #   0.02 手 → 2 档（止盈1 平一半，止盈2 全平，原实现止盈3 永远到不了）
+    #   0.03 手以上 → 正常三档
+    all_steps = (
+        ("tp1_price", "tp1_hit",     0.40, "止盈1"),
+        ("tp2_price", "tp2_hit",     0.30, "止盈2"),
+        ("tp3_price", "tp3_reached", 1.00, "止盈3"),
+    )
+    n_steps = max(1, int(round(lot0 / step + 1e-9)))
+    steps = all_steps[:min(3, n_steps)]
+    if len(steps) < 3 and not st.get("tp_merge_logged"):
+        st["tp_merge_logged"] = True
+        if len(steps) == 2:
+            print(f"  [止盈档位] {lot0}手/步长{step} → 2 档：止盈1 平一半，止盈2 全平"
+                  f"（止盈3 已并入）")
+        else:
+            print(f"  [止盈档位] {lot0}手/步长{step} → 1 档：止盈1 全平"
+                  f"（止盈2/3 已并入）")
+
+    for idx, (key, hit_key, ratio, name) in enumerate(steps):
+        if st.get(hit_key):
+            continue
+        px = float(st.get(key) or 0.0)
+        if px <= 0:
+            continue
+        reached = (price >= px) if direction == 1 else (price <= px)
+        if not reached:
+            continue
+
+        is_last = (idx == len(steps) - 1)
+        if is_last:
+            vol = remain
+        else:
+            vol = round(round(lot0 * ratio / step) * step, 2)
+            vol = min(vol, round(remain - step, 2))
+
+        # 不足最小手数：本档合并到下一档处理，避免下单被拒
+        if vol < step or vol <= 0:
+            st[hit_key] = True
+            continue
+
+        if vol >= remain - step * 0.5:
+            net = close_position(cfg, pos, name)
+            STAT.record(net, cfg)
+            _accumulate_score_close(pos.ticket, net, name, final=True)
+            _POSITION_STATE.pop(pos.ticket, None)
+            print(f"  [{name}] ticket={pos.ticket} 触发价={px:.2f} 剩余全平 净利={net:+.2f}")
+            return True
+
+        net = _partial_close(cfg, pos, vol, name)
+        STAT.record(net, cfg)
+        _accumulate_score_close(pos.ticket, net, name, final=False)
+        st[hit_key] = True
+        st["remaining_lot"] = round(remain - vol, 2)
+        print(f"  [{name}] ticket={pos.ticket} 触发价={px:.2f} "
+              f"平 {vol}/{lot0} 手 净利≈{net:+.2f} 剩余={st['remaining_lot']}")
+        return True
+
+    return False
+
+
 def manage_open_positions(cfg: FunConfig) -> None:
     """持仓巡检。
 
@@ -1447,7 +1771,10 @@ def manage_open_positions(cfg: FunConfig) -> None:
     整体强平仍由单日止盈止损统一管理，见 check_daily_target_stop()。
     """
 
-    # ── DRY 模式：无真实持仓，仅输出心跳 ─────────────────────────
+    # ── DRY 模式：内存持仓也做完整出场判定 ───────────────────────
+    # 模拟模式早期只打印浮盈、从不判定出场，导致持仓永远不平，
+    # 既没有平仓盈亏也没有胜率，实验结论无从得出。这里补齐：
+    #   策略止损（EMA8±ATR 价触及 → 全平）→ 三档止盈（TP1 平 40% / TP2 平 30% / TP3 平剩余）
     if cfg.dry_run:
         if not _POSITION_STATE:
             return
@@ -1458,17 +1785,91 @@ def manage_open_positions(cfg: FunConfig) -> None:
         sym = get_symbol_info(cfg.symbol)
         tick_value = sym.trade_tick_value if sym else 1.0
         tick_size = sym.trade_tick_size if sym else 0.01
+        if tick_size <= 0:
+            return
 
+        for _tk, _st in list(_POSITION_STATE.items()):
+            _lot = float(_st.get("lot") or 0.0)
+            if _lot <= 0:
+                _POSITION_STATE.pop(_tk, None)
+                continue
+            _remain = float(_st.get("remaining_lot", _lot))
+            if _remain <= 0.0001:
+                _POSITION_STATE.pop(_tk, None)
+                continue
+
+            _dir = int(_st["direction"])
+            _sl = float(_st.get("sl") or 0.0)
+
+            # B 方案：先更新移动止损（保本 + EMA8 跟踪），再判定是否触发
+            _new_sl = _compute_trail_sl(cfg, _st, price)
+            if _new_sl is not None:
+                print(f"  [DRY移动止损] ticket={_tk} {_sl:.2f} → {_new_sl:.2f}")
+                _st["sl"] = _new_sl
+                _sl = _new_sl
+
+            def _pnl(vol: float, st=_st, lot=_lot) -> float:
+                ticks = (price - float(st["entry"])) * int(st["direction"]) / tick_size
+                return round(ticks * tick_value * lot * (vol / lot), 2)
+
+            # ① 策略止损：优先判定，触发即全平
+            _stop_hit = bool(
+                _sl > 0 and ((_dir == 1 and price <= _sl) or (_dir == -1 and price >= _sl))
+            )
+            if _stop_hit:
+                _gross = _pnl(_remain)
+                _fee = calc_trade_fee(cfg, _remain, 1.0)
+                _net = round(_gross - _fee, 2)
+                print(f"  [DRY平仓-策略止损] ticket={_tk} vol={_remain} "
+                      f"开仓={float(_st['entry']):.2f} 现价={price:.2f} 止损={_sl:.2f} "
+                      f"净利={_net:+.2f}")
+                STAT.record(_net, cfg)
+                _accumulate_score_close(_tk, _net, "策略止损", final=True)
+                _POSITION_STATE.pop(_tk, None)
+                _set_retrace_cooldown(cfg, "策略止损触发（模拟）", bars=cfg.close_cooldown_bars)
+                continue
+
+            # ② 三档止盈：TP1 40% / TP2 30% / TP3 剩余全平
+            for _px_key, _hit_key, _ratio, _name in (
+                ("tp1_price", "tp1_hit", 0.40, "止盈1"),
+                ("tp2_price", "tp2_hit", 0.30, "止盈2"),
+                ("tp3_price", "tp3_reached", 1.00, "止盈3"),
+            ):
+                _px = float(_st.get(_px_key) or 0.0)
+                if _px <= 0 or _st.get(_hit_key):
+                    continue
+                _reached = (price >= _px) if _dir == 1 else (price <= _px)
+                if not _reached:
+                    continue
+                _vol = _remain if _ratio >= 1.0 else min(_remain, round(_lot * _ratio, 2))
+                if _vol <= 0:
+                    _st[_hit_key] = True
+                    continue
+                _gross = _pnl(_vol)
+                _fee = calc_trade_fee(cfg, _vol, 1.0)
+                _net = round(_gross - _fee, 2)
+                _remain = round(_remain - _vol, 2)
+                _st["remaining_lot"] = _remain
+                _st[_hit_key] = True
+                print(f"  [DRY平仓-{_name}] ticket={_tk} vol={_vol}/{_lot} "
+                      f"开仓={float(_st['entry']):.2f} 目标={_px:.2f} 现价={price:.2f} "
+                      f"净利={_net:+.2f}")
+                STAT.record(_net, cfg)
+                _accumulate_score_close(_tk, _net, _name, final=(_remain <= 0.0001))
+                if _remain <= 0.0001:
+                    _POSITION_STATE.pop(_tk, None)
+                    break
+
+        # 心跳：每 15 秒输出一次剩余持仓浮盈
         _hb_now = time.time()
         if _hb_now - _DRY_HB["last"] >= 15.0:
             _DRY_HB["last"] = _hb_now
             for _tk, _st in list(_POSITION_STATE.items()):
-                if tick_size <= 0:
-                    continue
                 ticks = (price - _st["entry"]) * _st["direction"] / tick_size
-                _f = round(ticks * tick_value * _st["lot"], 2)
+                _f = round(ticks * tick_value * float(_st.get("remaining_lot", _st["lot"])), 2)
                 print(f"  [DRY持仓] ticket={_tk} 价格={price:.2f} 开仓={_st['entry']:.2f} "
-                      f"手数={_st['lot']} 浮盈≈{_f:+.2f} "
+                      f"手数={_st.get('remaining_lot', _st['lot'])} 浮盈≈{_f:+.2f} "
+                      f"止损={_st.get('sl', 0):.2f} "
                       f"| 今日已实现={STAT.today_profit:+.2f}")
         return
 
@@ -1482,6 +1883,9 @@ def manage_open_positions(cfg: FunConfig) -> None:
                 print(f"  [对账] 持仓已全部离场，今日已实现 {STAT.today_profit:+.2f} USD")
             except Exception as exc:
                 print(f"  [对账] 读取成交历史失败: {exc}")
+            _fw = _finalize_external_closes(cfg)
+            if _fw:
+                print(f"  [流水] 外部平仓补写 {_fw} 条 close 记录")
             _set_retrace_cooldown(cfg, "检测到外部/人工平仓")
         _POSITION_STATE.clear()
         return
@@ -1508,8 +1912,19 @@ def manage_open_positions(cfg: FunConfig) -> None:
         if tick is not None:
             _close_px = float(tick.bid) if direction == 1 else float(tick.ask)
 
-        # 止损点 A：策略自己的止损价（EMA8 ± ATR×倍数）
+        # 止损点 A：策略自己的止损价（B 方案：入场价锚定 + 移动止损）
         _st = _POSITION_STATE.get(int(pos.ticket), {})
+        # 先推移动止损（保本 / EMA8 跟踪），再判定触发——顺序反了会用上一根K线
+        # 的旧止损线去判断，趋势单会在该保本的时候被打掉
+        _new_sl = _compute_trail_sl(cfg, _st, _close_px)
+        if _new_sl is not None and _st:
+            _old_sl = float(_st.get("sl") or 0.0)
+            if modify_sl(cfg, pos, _new_sl):
+                print(f"  [移动止损] ticket={pos.ticket} {_old_sl:.2f} → {_new_sl:.2f}")
+                _st["sl"] = _new_sl
+                _st["trail_sl"] = _new_sl
+            else:
+                print(f"  [移动止损] ticket={pos.ticket} 改单失败，保持 {_old_sl:.2f}")
         _sl_price = float(_st.get("sl") or 0.0)
         _strategy_hit = bool(
             _close_px > 0 and _sl_price > 0
@@ -1540,13 +1955,16 @@ def manage_open_positions(cfg: FunConfig) -> None:
         elif _cfg_target_hit:
             _kind, _reason = "单笔止盈", _res["reason"]
         else:
+            # 没触发止损/单笔风控 → 检查三档止盈（真实分档平仓）
+            if _try_partial_tp(cfg, pos, _st, _close_px, direction):
+                _closed_any = True
             continue
 
         print(f"  [{_kind}] ticket={pos.ticket} {_reason}")
         _CLOSING[pos.ticket] = time.time()
         _profit = close_position(cfg, pos, _kind)
         STAT.record(_profit, cfg)
-        _record_score_close(pos.ticket, _profit, _kind)
+        _accumulate_score_close(pos.ticket, _profit, _kind, final=True)
         _POSITION_STATE.pop(pos.ticket, None)
         _closed_any = True
         if _kind in ("策略止损", "单笔止损"):
@@ -1555,6 +1973,9 @@ def manage_open_positions(cfg: FunConfig) -> None:
     if _closed_any:
         positions = get_positions(cfg)
         if not positions:
+            _fw = _finalize_external_closes(cfg)
+            if _fw:
+                print(f"  [流水] 外部平仓补写 {_fw} 条 close 记录")
             _POSITION_STATE.clear()
             print(f"  [双止损] 持仓已清空，今日已实现 {STAT.today_profit:+.2f} USD")
             return
@@ -1622,7 +2043,7 @@ def manage_open_positions(cfg: FunConfig) -> None:
         if score >= need_score:
             profit = close_position(cfg, pos, f"方向反转平仓 score={score}")
             STAT.record(profit, cfg)
-            _record_score_close(pos.ticket, profit, "方向反转平仓")
+            _accumulate_score_close(pos.ticket, profit, "方向反转平仓", final=True)
             _set_retrace_cooldown(cfg, "触发方向反转平仓", bars=cfg.reverse_cooldown_bars)
             _POSITION_STATE.pop(pos.ticket, None)
 

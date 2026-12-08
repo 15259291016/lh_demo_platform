@@ -106,9 +106,6 @@
     <!-- ══ 严格唐奇安策略配置 ══ -->
     <DonchianPanel v-if="section === 'strategy'" />
 
-    <!-- ══ 评分门槛实验策略配置 ══ -->
-    <ScoreGatePanel v-if="section === 'strategy'" />
-
     <!-- ══ 策略盈亏统计 ══ -->
     <StrategyStats v-if="section === 'strategy'" />
 
@@ -529,7 +526,6 @@ import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
 import LotModePanel from './LotModePanel.vue'
 import DonchianPanel from './DonchianPanel.vue'
-import ScoreGatePanel from './ScoreGatePanel.vue'
 import OverviewSummary from './OverviewSummary.vue'
 import { strategyLabel } from '../utils/strategyLabels'
 

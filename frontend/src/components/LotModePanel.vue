@@ -2,15 +2,6 @@
   <section class="card">
     <div class="card-header">
       <h2>手数设置</h2>
-      <div class="toolbar">
-        <span v-if="lot.dirty" class="dirty-dot">● 有未保存修改</span>
-        <button class="refresh-btn" :disabled="lot.loading" @click="lot.load()">
-          {{ lot.loading ? '刷新中…' : '刷新' }}
-        </button>
-        <button class="refresh-btn primary" :disabled="lot.saving" @click="onSave">
-          {{ lot.saving ? '保存中…' : '保存' }}
-        </button>
-      </div>
     </div>
 
     <p class="hint">
@@ -93,6 +84,16 @@
       ⚠ XAUUSD 1 手 = 100 盎司，0.01 手约 1 美元/每 1 美元价差；手数翻倍，单笔亏损也翻倍。
       自定义手数过大时，单笔止损（上方「单笔止损止盈」按金额设定）会提前触发。
     </p>
+
+    <div class="foot-actions">
+      <span v-if="lot.dirty" class="dirty-dot">● 有未保存修改</span>
+      <button class="refresh-btn" :disabled="lot.loading" @click="lot.load()">
+        {{ lot.loading ? '刷新中…' : '刷新' }}
+      </button>
+      <button class="refresh-btn primary" :disabled="lot.saving" @click="onSave">
+        {{ lot.saving ? '保存中…' : '保存' }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -171,4 +172,17 @@ td.money em { font-style: normal; color: #64748b; }
 td.money .muted { color: #64748b; }
 .lot-foot { margin: 12px 0 0; font-size: 12px; color: #94a3b8; }
 
+.foot-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.foot-actions .refresh-btn {
+  width: auto;
+  min-width: 64px;
+  padding: 0 12px;
+}
 </style>

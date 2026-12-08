@@ -432,13 +432,15 @@ class StrategyProcessManager:
                 return int(proc.pid)
             found = self._discover_pids()
             pid = found.get(name)
-            if pid and self._pid_alive(pid):
+            identity, _ = self._strategy_process(name, pid)
+            if identity is True or (identity is None and pid and self._pid_alive(pid)):
                 return int(pid)
             time.sleep(0.4)
 
         found = self._discover_pids()
         pid = found.get(name)
-        if pid:
+        identity, _ = self._strategy_process(name, pid)
+        if identity is True or (identity is None and pid and self._pid_alive(pid)):
             return int(pid)
         return int(proc.pid)
 
@@ -539,7 +541,8 @@ class StrategyProcessManager:
                 real_pid = None
                 time.sleep(2.5)
 
-            if not real_pid or not self._pid_alive(real_pid):
+            identity, _ = self._strategy_process(name, real_pid)
+            if not real_pid or (identity is not True and not (identity is None and self._pid_alive(real_pid))):
                 logger.error("策略 %s 启动失败：%s", name, last_err)
                 raise RuntimeError(f"{name} 启动失败：{last_err or '子进程未存活'}。日志：{log_path}")
 
