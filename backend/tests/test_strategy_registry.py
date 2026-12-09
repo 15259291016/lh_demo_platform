@@ -29,7 +29,7 @@ class StrategyRegistryTests(unittest.TestCase):
         self.assertTrue(all(x["configurable"] for x in binance.catalog()))
         self.assertEqual(set(exness.process_definitions()), {
             "gold_trade", "gold_box_hedge", "gold_donchian",
-            "gold_score_gate",
+            "gold_score_gate", "gold_trade_guard",
         })
         self.assertTrue(all(x["qualified_id"].startswith("exness.") for x in exness.catalog()))
         manager = StrategyProcessManager(PROJECT_ROOT, "exness", exness.process_definitions())

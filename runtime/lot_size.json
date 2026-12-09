@@ -19,6 +19,12 @@
     "gold_score_gate": {
       "mode": "auto",
       "fixed_lot": 0.01
+    },
+    "gold_trade_guard": {
+      "mode": "auto",
+      "fixed_lot": 0.03,
+      "max_momentum_mult": 3.0,
+      "max_lot": 0.3
     }
   }
 }

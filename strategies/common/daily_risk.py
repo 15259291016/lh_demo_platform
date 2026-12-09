@@ -67,6 +67,15 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 0.0,
         "stop": 0.0,
     },
+    # 黄金快攻护栏版：与母本当前生效值一致（按本金 60%/20%）
+    "gold_trade_guard": {
+        "label": "黄金快攻护栏版",
+        "section": "gold_trade_guard_params",
+        "enabled": True,
+        "mode": "principal_pct",
+        "target": 60.0,
+        "stop": 20.0,
+    },
 }
 
 VALID_MODES = ("usd", "principal_pct")

@@ -33,6 +33,14 @@
       "mode": "usd",
       "target": 400.0,
       "stop": 60.0
+    },
+    "gold_trade_guard": {
+      "label": "黄金快攻护栏版",
+      "section": "gold_trade_guard_params",
+      "enabled": true,
+      "mode": "principal_pct",
+      "target": 60.0,
+      "stop": 20.0
     }
   }
 }

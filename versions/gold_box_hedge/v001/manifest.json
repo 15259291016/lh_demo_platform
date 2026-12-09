@@ -1,0 +1,51 @@
+{
+  "version": "v001",
+  "strategy": "gold_box_hedge",
+  "label": "黄金箱体对冲",
+  "created_at": "2026-12-09 14:46:03",
+  "note": "基线:当前运行版本",
+  "git_head": "8c5c87b",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_box_hedge.py",
+      "path": "",
+      "snap": "00_gold_box_hedge.py",
+      "sha256": "b4dda5c609dd14a5"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_box_hedge",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "6f6318e92e952c86"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_box_hedge",
+      "snap": "02_lot_size.section.json",
+      "sha256": "22422878097607a9"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_box_hedge",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "7f89b8e04fcbf0b5"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_HEDGE_BOX",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "cc2dd689197d7824"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "ccbcdafce4f40411",
+    "strategies/common/lot_size.py": "554115875c6c2043",
+    "strategies/common/trade_sl_tp.py": "62c26dd23dbf9b6d",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

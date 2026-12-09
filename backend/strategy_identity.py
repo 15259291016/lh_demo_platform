@@ -59,6 +59,17 @@ def _read_map(root_dir: str) -> dict[int, str]:
         except Exception:
             pass
 
+    # 黄金快攻护栏版：magic 在独立参数配置里（与母本 20260328 区分）
+    guard_cfg_path = os.path.join(root_dir, "runtime", "gold_trade_guard_params.json")
+    if os.path.exists(guard_cfg_path):
+        try:
+            with open(guard_cfg_path, "r", encoding="utf-8") as f:
+                gcfg = json.load(f)
+            if gcfg.get("magic") is not None:
+                out[int(gcfg["magic"])] = "gold_trade_guard"
+        except Exception:
+            pass
+
     # EXNESS 主配置里的 magic 视为手动下单
     base = data.get("EXNESS")
     if isinstance(base, dict) and base.get("magic") is not None:
@@ -77,12 +88,13 @@ def magic_map(root_dir: str) -> dict[int, str]:
         mtime = os.path.getmtime(path)
     except OSError:
         mtime = -1.0
-    # 评分策略的 magic 在独立配置里，改动也要让缓存失效
-    score_path = os.path.join(root_dir, "runtime", "gold_score_gate.json")
-    try:
-        mtime += os.path.getmtime(score_path)
-    except OSError:
-        pass
+    # 评分策略、护栏版的 magic 在独立配置里，改动也要让缓存失效
+    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json"):
+        extra_path = os.path.join(root_dir, "runtime", extra)
+        try:
+            mtime += os.path.getmtime(extra_path)
+        except OSError:
+            pass
     with _lock:
         if mtime != _cache_mtime or not _cache:
             _cache = _read_map(root_dir)

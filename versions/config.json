@@ -1,0 +1,77 @@
+{
+  "_doc": "策略版本管理的单一数据源。code=完整快照；sections=从共享json里按路径提取该策略那一节；sensitive=从setting.json提取并脱敏后的参数节。瞬时状态(momentum/scores/pids/state)一律不进版本。",
+  "version": 1,
+  "root": ".",
+  "api_base": "http://127.0.0.1:8000",
+  "strategies": {
+    "gold_trade": {
+      "label": "黄金快攻",
+      "code": ["strategies/gold_trade/gold_trade.py"],
+      "sections": [
+        {"file": "runtime/daily_risk.json", "path": "strategies/gold_trade"},
+        {"file": "runtime/lot_size.json", "path": "strategies/gold_trade"},
+        {"file": "runtime/trade_sl_tp.json", "path": "strategies/gold_trade"}
+      ],
+      "sensitive": [
+        {"file": "setting.json", "path": "EXNESS_FUN"}
+      ],
+      "whole": []
+    },
+    "gold_box_hedge": {
+      "label": "黄金箱体对冲",
+      "code": ["strategies/gold_trade/gold_box_hedge.py"],
+      "sections": [
+        {"file": "runtime/daily_risk.json", "path": "strategies/gold_box_hedge"},
+        {"file": "runtime/lot_size.json", "path": "strategies/gold_box_hedge"},
+        {"file": "runtime/trade_sl_tp.json", "path": "strategies/gold_box_hedge"}
+      ],
+      "sensitive": [
+        {"file": "setting.json", "path": "EXNESS_HEDGE_BOX"}
+      ],
+      "whole": []
+    },
+    "gold_donchian": {
+      "label": "黄金唐奇安",
+      "code": ["strategies/gold_trade/gold_donchian.py"],
+      "sections": [
+        {"file": "runtime/daily_risk.json", "path": "strategies/gold_donchian"},
+        {"file": "runtime/lot_size.json", "path": "strategies/gold_donchian"},
+        {"file": "runtime/trade_sl_tp.json", "path": "strategies/gold_donchian"}
+      ],
+      "sensitive": [
+        {"file": "setting.json", "path": "EXNESS_DONCHIAN"}
+      ],
+      "whole": ["runtime/donchian.json"]
+    },
+    "gold_score_gate": {
+      "label": "黄金评分门槛",
+      "code": ["strategies/gold_trade/gold_score_gate.py"],
+      "sections": [
+        {"file": "runtime/daily_risk.json", "path": "strategies/gold_score_gate"},
+        {"file": "runtime/lot_size.json", "path": "strategies/gold_score_gate"},
+        {"file": "runtime/trade_sl_tp.json", "path": "strategies/gold_score_gate"}
+      ],
+      "sensitive": [
+        {"file": "setting.json", "path": "EXNESS_FUN"}
+      ],
+      "whole": ["runtime/gold_score_gate.json"]
+    },
+    "gold_trade_guard": {
+      "label": "黄金快攻护栏版",
+      "code": ["strategies/gold_trade/gold_trade_guard.py"],
+      "sections": [
+        {"file": "runtime/daily_risk.json", "path": "strategies/gold_trade_guard"},
+        {"file": "runtime/lot_size.json", "path": "strategies/gold_trade_guard"},
+        {"file": "runtime/trade_sl_tp.json", "path": "strategies/gold_trade_guard"}
+      ],
+      "sensitive": [],
+      "whole": ["runtime/gold_trade_guard_params.json", "runtime/gold_trade_guard_v2.json"]
+    }
+  },
+  "shared_modules": [
+    "strategies/common/daily_risk.py",
+    "strategies/common/lot_size.py",
+    "strategies/common/trade_sl_tp.py",
+    "strategies/common/donchian_config.py"
+  ]
+}

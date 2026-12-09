@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "strategies": {
+    "gold_trade": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
+    },
+    "gold_box_hedge": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
+    },
+    "gold_donchian": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
+    },
+    "gold_score_gate": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
+    },
+    "gold_trade_guard": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_trade",
+  "value": {
+    "enabled": true,
+    "label": "黄金快攻",
+    "mode": "usd",
+    "server_sl_tp": false,
+    "stop": 50.0,
+    "target": 150.0
+  }
+}

@@ -13,6 +13,7 @@ def build_exness_registry(project_root: str | Path) -> StrategyRegistry:
         StrategySpec("gold_box_hedge", "exness", "黄金箱体对冲", "黄金箱体对冲策略", "mt5", root / "strategies/gold_trade/gold_box_hedge.py", root / "strategies/gold_trade", None),
         StrategySpec("gold_donchian", "exness", "黄金唐奇安", "黄金唐奇安突破策略", "mt5", root / "strategies/gold_trade/gold_donchian.py", root / "strategies/gold_trade", None),
         StrategySpec("gold_score_gate", "exness", "黄金评分门槛", "黄金评分门槛实验策略", "mt5", root / "strategies/gold_trade/gold_score_gate.py", root / "strategies/gold_trade", None),
+        StrategySpec("gold_trade_guard", "exness", "黄金快攻护栏版", "黄金快攻母本 + 开仓前避峰/插针/高波动护栏(magic 20260412)", "mt5", root / "strategies/gold_trade/gold_trade_guard.py", root / "strategies/gold_trade", None),
     ]
     return StrategyRegistry("exness", root, specs)
 

@@ -410,6 +410,7 @@
             <option value="gold_box_hedge">箱体对冲</option>
             <option value="gold_donchian">唐奇安严格突破</option>
             <option value="gold_score_gate">评分门槛实验</option>
+            <option value="gold_trade_guard">黄金快攻护栏版</option>
             <option value="手动">手动</option>
           </select>
           <span class="updated-at">开平仓后自动刷新</span>
@@ -1318,6 +1319,7 @@ function strategyTagClass(name) {
     gold_box_hedge: 'tag-box',
     gold_donchian: 'tag-don',
     gold_score_gate: 'tag-score',
+    gold_trade_guard: 'tag-guard',
     causal_law: 'tag-causal',
     grid: 'tag-grid',
     btc_trade: 'tag-btc',
@@ -1839,6 +1841,7 @@ onBeforeUnmount(() => {
 .tag-strategy.tag-box    { color: #c4b5fd; border-color: rgba(167,139,250,0.35); background: rgba(76,29,149,0.35); }
 .tag-strategy.tag-don    { color: #6ee7b7; border-color: rgba(52,211,153,0.35); background: rgba(6,78,59,0.35); }
 .tag-strategy.tag-score  { color: #93c5fd; border-color: rgba(147,197,253,0.35); background: rgba(30,58,138,0.35); }
+.tag-strategy.tag-guard  { color: #67e8f9; border-color: rgba(103,232,249,0.35); background: rgba(21,78,99,0.35); }
 .tag-strategy.tag-causal { color: #f9a8d4; border-color: rgba(244,114,182,0.35); background: rgba(131,24,67,0.35); }
 .tag-strategy.tag-grid   { color: #fdba74; border-color: rgba(251,146,60,0.35); background: rgba(124,45,18,0.35); }
 .tag-strategy.tag-btc    { color: #fde68a; border-color: rgba(245,158,11,0.45); background: rgba(146,64,14,0.4); }

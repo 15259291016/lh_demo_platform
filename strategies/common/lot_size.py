@@ -52,6 +52,15 @@ STRATEGY_SPEC: dict[str, dict] = {
         "fixed_lot": 0.01,
         "supports_auto": True,
     },
+    # 黄金快攻护栏版：参数与母本 gold_trade 一致，仅多一层开仓前护栏
+    "gold_trade_guard": {
+        "label": "黄金快攻护栏版",
+        "mode": "auto",
+        "fixed_lot": 0.03,
+        "supports_auto": True,
+        "max_momentum_mult": 3.0,
+        "max_lot": 0.3,
+    },
 }
 
 _CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}

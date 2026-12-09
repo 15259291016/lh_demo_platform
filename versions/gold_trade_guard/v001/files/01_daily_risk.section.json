@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_trade_guard",
+  "value": {
+    "enabled": true,
+    "label": "黄金快攻护栏版",
+    "mode": "principal_pct",
+    "section": "gold_trade_guard_params",
+    "stop": 20.0,
+    "target": 60.0
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "path": "strategies/gold_score_gate",
+  "value": {
+    "fixed_lot": 0.01,
+    "mode": "auto"
+  }
+}

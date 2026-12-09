@@ -73,6 +73,15 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 40.0,
         "server_sl_tp": False,
     },
+    # 黄金快攻护栏版：与母本当前生效值一致（单笔 -50/+150 USD）
+    "gold_trade_guard": {
+        "label": "黄金快攻护栏版",
+        "enabled": True,
+        "mode": "usd",
+        "stop": 50.0,
+        "target": 150.0,
+        "server_sl_tp": False,
+    },
 }
 
 VALID_MODES = ("usd", "price")

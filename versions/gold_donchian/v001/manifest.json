@@ -1,0 +1,58 @@
+{
+  "version": "v001",
+  "strategy": "gold_donchian",
+  "label": "黄金唐奇安",
+  "created_at": "2026-12-09 14:46:03",
+  "note": "基线:当前运行版本",
+  "git_head": "8c5c87b",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_donchian.py",
+      "path": "",
+      "snap": "00_gold_donchian.py",
+      "sha256": "18bde38ee64e630f"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_donchian",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "3cb70ef22ad91a7f"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_donchian",
+      "snap": "02_lot_size.section.json",
+      "sha256": "a5514c9899f080d2"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_donchian",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "4e784de739c1a21a"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_DONCHIAN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "423aadbc4af41a60"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/donchian.json",
+      "path": "",
+      "snap": "05_donchian.json",
+      "sha256": "da77997059dc07ff"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "ccbcdafce4f40411",
+    "strategies/common/lot_size.py": "554115875c6c2043",
+    "strategies/common/trade_sl_tp.py": "62c26dd23dbf9b6d",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

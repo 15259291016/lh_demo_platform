@@ -1,0 +1,51 @@
+{
+  "version": "v001",
+  "strategy": "gold_trade",
+  "label": "黄金快攻",
+  "created_at": "2026-12-09 14:46:02",
+  "note": "基线:回退护栏后的14a6904版,单日风控开启",
+  "git_head": "8c5c87b",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_trade.py",
+      "path": "",
+      "snap": "00_gold_trade.py",
+      "sha256": "e84c0aa6fc845f70"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_trade",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "9f9090b74ad37459"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_trade",
+      "snap": "02_lot_size.section.json",
+      "sha256": "a01a364ae596d9a9"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_trade",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "fc24889df3b9528b"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_FUN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "c3ca0c3c958012f4"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "ccbcdafce4f40411",
+    "strategies/common/lot_size.py": "554115875c6c2043",
+    "strategies/common/trade_sl_tp.py": "62c26dd23dbf9b6d",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}
