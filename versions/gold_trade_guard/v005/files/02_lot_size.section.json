@@ -1,0 +1,9 @@
+{
+  "path": "strategies/gold_trade_guard",
+  "value": {
+    "fixed_lot": 0.03,
+    "max_lot": 0.3,
+    "max_momentum_mult": 3.0,
+    "mode": "auto"
+  }
+}

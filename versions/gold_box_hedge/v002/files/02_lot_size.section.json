@@ -1,0 +1,7 @@
+{
+  "path": "strategies/gold_box_hedge",
+  "value": {
+    "fixed_lot": 0.03,
+    "mode": "fixed"
+  }
+}

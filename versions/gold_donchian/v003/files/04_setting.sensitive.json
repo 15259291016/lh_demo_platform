@@ -1,0 +1,11 @@
+{
+  "path": "EXNESS_DONCHIAN",
+  "value": {
+    "deviation": 30,
+    "dry_run": true,
+    "loop_seconds": 1.0,
+    "magic": 20260410,
+    "symbol": "XAUUSDm",
+    "timeframe": "M5"
+  }
+}

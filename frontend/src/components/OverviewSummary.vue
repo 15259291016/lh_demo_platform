@@ -32,6 +32,24 @@
       </div>
     </div>
 
+    <!-- 手动与策略营收：精简版，完整表格在「策略」页 -->
+    <div class="risk-block" v-if="pnlRows.length">
+      <div class="block-title">手动与策略营收 <em>今日净盈亏（含手续费滑点）</em></div>
+      <div class="pnl-head">
+        <span>合计 <b :class="totalPnl >= 0 ? 'up' : 'down'">{{ fmtPnl(totalPnl) }}</b></span>
+        <span class="hint">{{ totalClosed }} 笔平仓 · 胜率 {{ totalWinRate }}%</span>
+      </div>
+      <div v-for="r in pnlRows" :key="r.name" class="pnl-row">
+        <span class="pnl-name" :class="{ 'is-manual': r.name === 'manual' }">{{ r.label }}</span>
+        <span class="pnl-net" :class="r.net >= 0 ? 'up' : 'down'">{{ fmtPnl(r.net) }}</span>
+        <span class="hint">{{ r.closed }} 笔 · 胜率 {{ r.win_rate }}%</span>
+      </div>
+    </div>
+    <div class="risk-block" v-else-if="pnlSummary">
+      <div class="block-title">手动与策略营收</div>
+      <p class="empty-tip">今日暂无平仓成交</p>
+    </div>
+
     <div class="risk-block" v-if="riskRows.length">
       <div class="block-title">单日风控进度</div>
       <div v-for="r in riskRows" :key="r.name" class="risk-row">
@@ -81,6 +99,28 @@ const risk = ref(null)
 const loading = ref(false)
 const error = ref('')
 let timer = null
+
+// 手动与策略营收（精简版）：与总览页其他模块同为「今日」口径，取自策略页同一接口
+const pnlDays = 1
+const pnlSummary = ref(null)
+const pnlRows = computed(() => {
+  const list = pnlSummary.value?.strategies || []
+  // manual 置顶，其余按净盈亏降序；显示名走注册表（与全局一致）
+  return [...list].sort((a, b) => {
+    if (a.name === 'manual') return -1
+    if (b.name === 'manual') return 1
+    return Number(b.net || 0) - Number(a.net || 0)
+  }).map((s) => ({
+    name: s.name,
+    label: strategyLabel(s.name),
+    net: Number(s.net || 0),
+    closed: Number(s.closed || 0),
+    win_rate: Number(s.win_rate || 0),
+  }))
+})
+const totalPnl = computed(() => Number(pnlSummary.value?.totals?.net || 0))
+const totalClosed = computed(() => Number(pnlSummary.value?.totals?.closed || 0))
+const totalWinRate = computed(() => Number(pnlSummary.value?.totals?.win_rate || 0).toFixed(1))
 
 const account = computed(() => exness.account)
 const positionCount = computed(() => (exness.positions || []).length)
@@ -152,13 +192,15 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [daily, trades] = await Promise.all([
+    const [daily, trades, summary] = await Promise.all([
       api.get('/risk/daily'),
       api.get('/stats/trades', { params: { days: 1, limit: 500 } }),
+      api.get('/stats/summary', { params: { days: pnlDays } }),
       exness.loadStrategies(),
     ])
     risk.value = daily.data
     todayTrades.value = trades.data?.trades || []
+    pnlSummary.value = summary.data
   } catch (e) {
     error.value = e?.response?.data?.detail ?? e.message
   } finally {
@@ -198,6 +240,23 @@ defineExpose({ reload: load })
 
 .risk-block { margin-top: 16px; }
 .block-title { font-size: 12px; color: #94a3b8; margin-bottom: 10px; }
+.block-title em { font-style: normal; font-weight: 400; color: #64748b; margin-left: 6px; }
+
+/* 手动与策略营收（精简版） */
+.pnl-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 8px 10px; margin-bottom: 6px; border-radius: 8px;
+  background: rgba(148, 163, 184, 0.08); font-size: 12px; color: #94a3b8;
+}
+.pnl-head b { font-size: 15px; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.pnl-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-bottom: 1px dashed rgba(148, 163, 184, 0.18); font-size: 12px;
+}
+.pnl-name { flex: 1; color: #cbd5e1; }
+.pnl-name.is-manual { color: #94a3b8; }
+.pnl-net { min-width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.pnl-row .hint { min-width: 120px; text-align: right; }
 
 .risk-row {
   border: 1px solid rgba(148, 163, 184, 0.18);

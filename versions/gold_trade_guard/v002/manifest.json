@@ -1,0 +1,58 @@
+{
+  "version": "v002",
+  "strategy": "gold_trade_guard",
+  "label": "黄金快攻护栏版",
+  "created_at": "2026-12-09 17:43:31",
+  "note": "切dry_run前基线",
+  "git_head": "80088aa",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_trade_guard.py",
+      "path": "",
+      "snap": "00_gold_trade_guard.py",
+      "sha256": "71df47bb1b3e08c1"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_trade_guard",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "e9a8166713e7d918"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_trade_guard",
+      "snap": "02_lot_size.section.json",
+      "sha256": "6f904d775e5cd77e"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_trade_guard",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "d86d5d3ff2309122"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_trade_guard_params.json",
+      "path": "",
+      "snap": "04_gold_trade_guard_params.json",
+      "sha256": "3b917bce55fe7d3f"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_trade_guard_v2.json",
+      "path": "",
+      "snap": "05_gold_trade_guard_v2.json",
+      "sha256": "75bc7f117bc1d3b2"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "3a2974c1293f24fa",
+    "strategies/common/lot_size.py": "c1291d6e374bc885",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

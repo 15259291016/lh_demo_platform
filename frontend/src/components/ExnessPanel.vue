@@ -58,6 +58,9 @@
     <!-- ══ 手数设置（自动 / 自定义） ══ -->
     <LotModePanel v-if="section === 'risk'" />
 
+    <!-- ══ 策略注册与版本管理 ══ -->
+    <StrategyRegistryPanel v-if="section === 'strategy'" />
+
     <!-- ══ 严格唐奇安策略配置 ══ -->
     <DonchianPanel v-if="section === 'strategy'" />
 
@@ -406,12 +409,8 @@
           </select>
           <select v-model="tradeStrategy" @change="reloadTradeMarks">
             <option value="">全部策略</option>
-            <option value="gold_trade">黄金快攻</option>
-            <option value="gold_box_hedge">箱体对冲</option>
-            <option value="gold_donchian">唐奇安严格突破</option>
-            <option value="gold_score_gate">评分门槛实验</option>
-            <option value="gold_trade_guard">黄金快攻护栏版</option>
-            <option value="手动">手动</option>
+            <option v-for="s in registeredStrategies" :key="s.id" :value="s.id">{{ s.name }}</option>
+            <option value="manual">手动</option>
           </select>
           <span class="updated-at">开平仓后自动刷新</span>
           <button class="refresh-btn" @click="reloadTradeMarks">刷新</button>
@@ -428,7 +427,7 @@
             <tr v-for="t in recentTrades" :key="t.position_id || `${t.open_time}-${t.close_time}`">
               <td class="mono">{{ fmtHM(t.open_time) }}</td>
               <td class="mono">{{ t.closed ? fmtHM(t.close_time) : '持仓中' }}</td>
-              <td><span class="tag-strategy">{{ t.strategy || '手动' }}</span></td>
+              <td><span class="tag-strategy" :class="strategyTagClass(t.strategy)">{{ t.strategy ? strategyLabel(t.strategy) : '手动' }}</span></td>
               <td :class="String(t.side).toUpperCase() === 'BUY' ? 'up' : 'down'">{{ t.side }}</td>
               <td class="mono">{{ t.volume }}</td>
               <td class="mono">{{ fmtNum(t.open_price) }}</td>
@@ -485,8 +484,9 @@ import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
 import LotModePanel from './LotModePanel.vue'
 import DonchianPanel from './DonchianPanel.vue'
+import StrategyRegistryPanel from './StrategyRegistryPanel.vue'
 import OverviewSummary from './OverviewSummary.vue'
-import { strategyLabel } from '../utils/strategyLabels'
+import { strategyLabel, registeredStrategies } from '../utils/strategyLabels'
 
 const props = defineProps({
   // 由外层菜单决定渲染哪一块：overview / market / trade / risk / strategy
@@ -610,7 +610,7 @@ function exportTrades() {
   const body = rows.map((t) => [
     t.open_time || '',
     t.closed ? (t.close_time || '') : '',
-    t.strategy || '手动',
+    t.strategy ? strategyLabel(t.strategy) : '手动',
     t.side || '',
     t.volume ?? '',
     fmtNum(t.open_price),

@@ -186,23 +186,10 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useStatsStore } from '../stores/stats'
+import { strategyLabel } from '../utils/strategyLabels'
 
 const stats = useStatsStore()
 const rangeOptions = ref([7, 30, 90])
-
-const LABELS = {
-  gold_trade: '黄金快攻',
-  gold_box_hedge: '箱体对冲',
-  gold_donchian: '唐奇安严格突破',
-  causal_law: '因果律',
-  grid: '顺势网格',
-  manual: '手动下单',
-  unknown: '未知来源',
-}
-
-function strategyLabel(name) {
-  return LABELS[name] || name || '未知'
-}
 
 function fmtMoney(v) {
   const n = Number(v || 0)

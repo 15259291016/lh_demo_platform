@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "strategies": {
+    "gold_trade": {
+      "id": "gold_trade",
+      "name": "黄金快攻",
+      "platform": "exness",
+      "description": "内置策略（黄金快攻）纳入平台统一管理",
+      "script": "strategies/gold_trade/gold_trade.py",
+      "cwd": "strategies/gold_trade",
+      "magic": 20260328,
+      "enabled": true,
+      "builtin": true,
+      "version": {
+        "code": [
+          "strategies/gold_trade/gold_trade.py"
+        ],
+        "sections": [
+          {
+            "file": "runtime/daily_risk.json",
+            "path": "strategies/gold_trade"
+          },
+          {
+            "file": "runtime/lot_size.json",
+            "path": "strategies/gold_trade"
+          },
+          {
+            "file": "runtime/trade_sl_tp.json",
+            "path": "strategies/gold_trade"
+          }
+        ],
+        "sensitive": [
+          {
+            "file": "setting.json",
+            "path": "EXNESS_FUN"
+          }
+        ],
+        "whole": []
+      },
+      "registered_at": "2026-12-09 17:37:26"
+    },
+    "gold_box_hedge": {
+      "id": "gold_box_hedge",
+      "name": "黄金箱体对冲",
+      "platform": "exness",
+      "description": "内置策略（黄金箱体对冲）纳入平台统一管理",
+      "script": "strategies/gold_trade/gold_box_hedge.py",
+      "cwd": "strategies/gold_trade",
+      "magic": 20260409,
+      "enabled": true,
+      "builtin": true,
+      "version": {
+        "code": [
+          "strategies/gold_trade/gold_box_hedge.py"
+        ],
+        "sections": [
+          {
+            "file": "runtime/daily_risk.json",
+            "path": "strategies/gold_box_hedge"
+          },
+          {
+            "file": "runtime/lot_size.json",
+            "path": "strategies/gold_box_hedge"
+          },
+          {
+            "file": "runtime/trade_sl_tp.json",
+            "path": "strategies/gold_box_hedge"
+          }
+        ],
+        "sensitive": [
+          {
+            "file": "setting.json",
+            "path": "EXNESS_HEDGE_BOX"
+          }
+        ],
+        "whole": []
+      },
+      "registered_at": "2026-12-09 17:37:26"
+    },
+    "gold_donchian": {
+      "id": "gold_donchian",
+      "name": "黄金唐奇安",
+      "platform": "exness",
+      "description": "内置策略（黄金唐奇安）纳入平台统一管理",
+      "script": "strategies/gold_trade/gold_donchian.py",
+      "cwd": "strategies/gold_trade",
+      "magic": 20260410,
+      "enabled": true,
+      "builtin": true,
+      "version": {
+        "code": [
+          "strategies/gold_trade/gold_donchian.py"
+        ],
+        "sections": [
+          {
+            "file": "runtime/daily_risk.json",
+            "path": "strategies/gold_donchian"
+          },
+          {
+            "file": "runtime/lot_size.json",
+            "path": "strategies/gold_donchian"
+          },
+          {
+            "file": "runtime/trade_sl_tp.json",
+            "path": "strategies/gold_donchian"
+          }
+        ],
+        "sensitive": [
+          {
+            "file": "setting.json",
+            "path": "EXNESS_DONCHIAN"
+          }
+        ],
+        "whole": [
+          "runtime/donchian.json"
+        ]
+      },
+      "registered_at": "2026-12-09 17:37:26"
+    },
+    "gold_score_gate": {
+      "id": "gold_score_gate",
+      "name": "黄金评分门槛",
+      "platform": "exness",
+      "description": "内置策略（黄金评分门槛）纳入平台统一管理",
+      "script": "strategies/gold_trade/gold_score_gate.py",
+      "cwd": "strategies/gold_trade",
+      "magic": 20260411,
+      "enabled": true,
+      "builtin": true,
+      "version": {
+        "code": [
+          "strategies/gold_trade/gold_score_gate.py"
+        ],
+        "sections": [
+          {
+            "file": "runtime/daily_risk.json",
+            "path": "strategies/gold_score_gate"
+          },
+          {
+            "file": "runtime/lot_size.json",
+            "path": "strategies/gold_score_gate"
+          },
+          {
+            "file": "runtime/trade_sl_tp.json",
+            "path": "strategies/gold_score_gate"
+          }
+        ],
+        "sensitive": [
+          {
+            "file": "setting.json",
+            "path": "EXNESS_FUN"
+          }
+        ],
+        "whole": [
+          "runtime/gold_score_gate.json"
+        ]
+      },
+      "registered_at": "2026-12-09 17:37:26"
+    },
+    "gold_trade_guard": {
+      "id": "gold_trade_guard",
+      "name": "黄金快攻护栏版",
+      "platform": "exness",
+      "description": "内置策略（黄金快攻护栏版）纳入平台统一管理",
+      "script": "strategies/gold_trade/gold_trade_guard.py",
+      "cwd": "strategies/gold_trade",
+      "magic": 20260412,
+      "enabled": true,
+      "builtin": true,
+      "version": {
+        "code": [
+          "strategies/gold_trade/gold_trade_guard.py"
+        ],
+        "sections": [
+          {
+            "file": "runtime/daily_risk.json",
+            "path": "strategies/gold_trade_guard"
+          },
+          {
+            "file": "runtime/lot_size.json",
+            "path": "strategies/gold_trade_guard"
+          },
+          {
+            "file": "runtime/trade_sl_tp.json",
+            "path": "strategies/gold_trade_guard"
+          }
+        ],
+        "sensitive": [],
+        "whole": [
+          "runtime/gold_trade_guard_params.json",
+          "runtime/gold_trade_guard_v2.json"
+        ]
+      },
+      "registered_at": "2026-12-09 17:37:26"
+    }
+  }
+}

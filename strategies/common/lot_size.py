@@ -129,9 +129,12 @@ def _normalize(raw: Any) -> dict:
 
     entries = raw.get("strategies")
     if isinstance(entries, dict):
-        for name in STRATEGY_SPEC:
-            if name in entries:
-                cfg["strategies"][name] = _normalize_entry(name, entries[name])
+        # 遍历文件里的全部策略（而不是只遍历内置 STRATEGY_SPEC）：
+        # 平台注册的策略不在 STRATEGY_SPEC 里，之前这些条目会被静默丢弃，
+        # 导致注册表单填的手数写进去后读不回来。未知策略按 _entry_default
+        # 落到 fixed/0.01，且 supports_auto=False（不会误开自动手数）。
+        for name, item in entries.items():
+            cfg["strategies"][str(name)] = _normalize_entry(str(name), item)
 
     cfg["updated_at"] = str(raw.get("updated_at", "") or "")
     try:
@@ -176,8 +179,8 @@ def save_config(entries: dict[str, dict]) -> dict:
     """按策略合并保存，返回归一化后的完整配置。"""
     cfg = load_config(force=True)
     for name, patch in (entries or {}).items():
-        if name not in STRATEGY_SPEC:
-            continue
+        # 平台注册策略不在 STRATEGY_SPEC 里，也要能写入（其能力声明由
+        # 注册表 params.lot 提供：注册策略固定手数、supports_auto=False）
         merged = dict(cfg["strategies"].get(name, _entry_default(name)))
         if isinstance(patch, dict):
             merged.update({k: v for k, v in patch.items()

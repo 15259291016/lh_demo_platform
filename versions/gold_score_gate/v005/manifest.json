@@ -1,0 +1,58 @@
+{
+  "version": "v005",
+  "strategy": "gold_score_gate",
+  "label": "黄金评分门槛",
+  "created_at": "2026-12-09 17:58:40",
+  "note": "五策略切真实下单(dry_run=False)后的基线",
+  "git_head": "80088aa",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_score_gate.py",
+      "path": "",
+      "snap": "00_gold_score_gate.py",
+      "sha256": "75ceedaa9efb49c8"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_score_gate",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "aef110f1daf0f3dd"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_score_gate",
+      "snap": "02_lot_size.section.json",
+      "sha256": "a5dcea8b32128f2e"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_score_gate",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "24c1c798b5276192"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_FUN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "c3ca0c3c958012f4"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_score_gate.json",
+      "path": "",
+      "snap": "05_gold_score_gate.json",
+      "sha256": "26b609126c301764"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "3a2974c1293f24fa",
+    "strategies/common/lot_size.py": "c1291d6e374bc885",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

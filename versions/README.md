@@ -20,7 +20,7 @@
 ```
 versions/
   config.json              # 声明每个策略管哪些文件（单一数据源，新增策略改这里）
-  registry.json            # 版本索引：各策略有哪些版本、当前激活哪个
+  registry.json            # 版本索引：各策略有哪些版本、最后保存的是哪个（active ≠ 当前运行配置）
   <策略>/vNNN/
     manifest.json          # 元数据 + 文件清单 + sha256
     files/                 # 快照内容
@@ -31,7 +31,7 @@ versions/
 均在**项目根目录**执行：`python tools/strategy_version.py <命令>`
 
 ```bash
-# 列出版本（* 表示当前激活）
+# 列出版本（* 表示最后保存/回退到的版本；下面会显示当前配置是否与之一致）
 python tools/strategy_version.py list
 python tools/strategy_version.py list gold_trade
 

@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_donchian",
+  "value": {
+    "enabled": true,
+    "label": "唐奇安严格突破",
+    "mode": "usd",
+    "section": "EXNESS_DONCHIAN",
+    "stop": 60.0,
+    "target": 200.0
+  }
+}

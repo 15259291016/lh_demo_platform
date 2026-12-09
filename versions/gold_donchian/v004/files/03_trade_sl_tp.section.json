@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_donchian",
+  "value": {
+    "enabled": true,
+    "label": "唐奇安严格突破",
+    "mode": "usd",
+    "server_sl_tp": false,
+    "stop": 20.0,
+    "target": 40.0
+  }
+}

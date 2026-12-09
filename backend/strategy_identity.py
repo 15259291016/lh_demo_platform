@@ -70,6 +70,14 @@ def _read_map(root_dir: str) -> dict[int, str]:
         except Exception:
             pass
 
+    # 平台注册的策略：magic 来自 runtime/strategy_registry.json
+    try:
+        from strategy_registry_store import published_magic_map
+        for magic, sid in published_magic_map(root_dir).items():
+            out.setdefault(magic, sid)
+    except Exception:
+        pass
+
     # EXNESS 主配置里的 magic 视为手动下单
     base = data.get("EXNESS")
     if isinstance(base, dict) and base.get("magic") is not None:
@@ -89,7 +97,7 @@ def magic_map(root_dir: str) -> dict[int, str]:
     except OSError:
         mtime = -1.0
     # 评分策略、护栏版的 magic 在独立配置里，改动也要让缓存失效
-    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json"):
+    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json", "strategy_registry.json"):
         extra_path = os.path.join(root_dir, "runtime", extra)
         try:
             mtime += os.path.getmtime(extra_path)

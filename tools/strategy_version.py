@@ -139,11 +139,42 @@ def git_head() -> str:
         return "unknown"
 
 
+def load_registry_file() -> dict:
+    """平台注册的策略注册表（Web 注册页写入），不存在时返回空。"""
+    path = ROOT / "runtime" / "strategy_registry.json"
+    if not path.exists():
+        return {"version": 1, "strategies": {}}
+    try:
+        data = load_json(path)
+        return data if isinstance(data.get("strategies"), dict) else {"version": 1, "strategies": {}}
+    except Exception:
+        return {"version": 1, "strategies": {}}
+
+
 def load_config() -> dict:
+    """版本配置 = 内置策略(config.json) + 平台注册策略(strategy_registry.json)。
+
+    平台注册的策略由用户在 Web 页手填脚本路径与版本文件清单，这里按其
+    version 字段合并进来，与内置策略走完全相同的 save/diff/rollback 逻辑。
+    """
     if not CFG_PATH.exists():
         print(f"[错误] 缺少版本配置 {CFG_PATH}", file=sys.stderr)
         sys.exit(2)
-    return load_json(CFG_PATH)
+    cfg = load_json(CFG_PATH)
+    reg = load_registry_file()
+    for sid, entry in reg.get("strategies", {}).items():
+        ver = entry.get("version") or {}
+        if not ver.get("code"):
+            continue
+        cfg["strategies"][sid] = {
+            "label": entry.get("name", sid),
+            "code": ver.get("code", []),
+            "sections": ver.get("sections", []),
+            "sensitive": ver.get("sensitive", []),
+            "whole": ver.get("whole", []),
+            "registered": True,
+        }
+    return cfg
 
 
 def load_registry() -> dict:
@@ -229,7 +260,7 @@ def cmd_list(cfg: dict, args) -> None:
         entry = reg["strategies"].get(name, {})
         vers = entry.get("versions", [])
         active = entry.get("active", "-")
-        print(f"\n{name}  ({spec['label']})  当前={active}")
+        print(f"\n{name}  ({spec['label']})  最后保存={active}")
         if not vers:
             print("  (暂无版本，用 save 创建)")
             continue
@@ -238,6 +269,25 @@ def cmd_list(cfg: dict, args) -> None:
             note = load_json(mpath).get("note", "") if mpath.exists() else "?"
             mark = "*" if v == active else " "
             print(f" {mark} {v}  {note}")
+
+        # active 只是"最后 save/rollback 的版本"，不等于"当前实际运行配置"。
+        # 前端热改配置后 active 不会变，这里实时比对并显式提示，避免误读。
+        if active in vers:
+            try:
+                _, cur_items = materialize(cfg, name, "current")
+                _, act_items = materialize(cfg, name, active)
+                cur = render_for_diff(cfg, name, cur_items)
+                act = render_for_diff(cfg, name, act_items)
+                drift = sorted(f for f in set(cur) | set(act) if cur.get(f) != act.get(f))
+                if drift:
+                    print(f"  当前配置: 与 {active} 不一致（热改动未纳入版本）: {', '.join(drift)}")
+                    print(f"            建议 save 新版本，或 rollback {active} 回退")
+                else:
+                    print(f"  当前配置: 与 {active} 一致 ✓")
+            except Exception as e:
+                print(f"  当前配置: 无法比对（{e}）")
+        else:
+            print("  当前配置: 无有效 active 版本可比")
 
 
 def cmd_save(cfg: dict, args) -> None:

@@ -1,0 +1,18 @@
+{
+  "bars": 200,
+  "dry_run": true,
+  "fee_per_001_lot": 0.4,
+  "htf_timeframe": "H1",
+  "magic": 20260412,
+  "mid_timeframe": "M15",
+  "risk_pct": 3.0,
+  "rsi_ob": 65.0,
+  "rsi_os": 35.0,
+  "sl_atr_mult": 0.8,
+  "symbol": "XAUUSDm",
+  "timeframe": "M5",
+  "tp1_atr_mult": 1.0,
+  "tp2_atr_mult": 2.0,
+  "tp3_atr_mult": 2.8,
+  "_note": "护栏版独立参数：复制自黄金快攻母本当前值(EXNESS_FUN)，仅 magic 改为 20260412。改这里只影响 gold_trade_guard。"
+}

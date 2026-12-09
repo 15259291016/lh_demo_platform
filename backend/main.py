@@ -19,6 +19,10 @@ from schemas_exness import ExnessTradeRequest, ExnessTradeResponse
 from stats_service import StrategyStatsService
 from strategy_management.process_manager import StrategyProcessManager
 from strategy_management.registries import build_binance_registry, build_exness_registry
+import strategy_identity
+import strategy_registry_api
+import strategy_registry_store
+from strategy_registry_store import RegistrationError
 
 import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
 import trade_sl_tp  # 单笔止损止盈共享模块
@@ -556,6 +560,16 @@ def exness_strategies_status() -> dict:
 
 @app.post("/api/exness/strategies/{name}/start")
 def exness_strategy_start(name: str) -> dict:
+    # 用户故事：平台注册的策略必须填齐交易参数才能运行，防止裸跑。
+    # 内置策略由项目内置配置保证，不经过注册表，直接放行。
+    try:
+        complete, reason = strategy_registry_store.params_complete(ROOT_DIR, name)
+        if not complete:
+            raise HTTPException(status_code=422, detail=f"策略 {name} 不能直接启动：{reason}。请到「策略注册与版本管理」编辑该策略并填齐参数。")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("启动前核对注册参数失败，保守放行: %s", e)
     try:
         return {"ok": True, **exness_strategy_mgr.start(name)}
     except Exception as e:
@@ -587,6 +601,116 @@ def exness_strategy_logs(name: str, lines: int = Query(default=80, ge=10, le=500
         return {"ok": True, "name": name, "running": status[name]["running"], "lines": tail}
     except Exception as e:
         _raise(e, 502, "策略日志读取失败")
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 平台策略注册与版本管理（用户在 Web 页填脚本路径注册）
+# ══════════════════════════════════════════════════════════════════════
+
+def _sync_registered() -> None:
+    strategy_registry_api.sync_managers(
+        ROOT_DIR, {"exness": exness_strategy_mgr, "binance": binance_strategy_mgr}
+    )
+    # 让 magic 归属识别动态感知注册策略（统计/持仓标签共用）
+    for magic, sid in strategy_registry_store.published_magic_map(ROOT_DIR).items():
+        exness_registry.catalog()  # 确保 registry 已初始化
+        strategy_identity._cache[magic] = sid
+    strategy_identity._cache_mtime = -1.0  # 下次读取时重建，包含新 magic
+
+
+@app.get("/api/strategy-registry")
+def strategy_registry_list() -> dict:
+    try:
+        return strategy_registry_api.list_registered(ROOT_DIR)
+    except Exception as e:
+        _raise(e, 502, "读取策略注册列表失败")
+
+
+@app.post("/api/strategy-registry/validate")
+def strategy_registry_validate(payload: dict = Body(...)) -> dict:
+    try:
+        return strategy_registry_api.preview_registration(ROOT_DIR, payload)
+    except RegistrationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        _raise(e, 422, "策略注册校验失败")
+
+
+@app.post("/api/strategy-registry")
+def strategy_registry_register(payload: dict = Body(...)) -> dict:
+    if not str(payload.get("id", "")).strip():
+        raise HTTPException(status_code=422, detail="策略 ID 不能为空")
+    try:
+        result = strategy_registry_api.register(ROOT_DIR, payload)
+        _sync_registered()
+        return result
+    except RegistrationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        _raise(e, 502, "注册策略失败")
+
+
+@app.put("/api/strategy-registry/{name}")
+def strategy_registry_update(name: str, payload: dict = Body(...)) -> dict:
+    try:
+        result = strategy_registry_api.modify(ROOT_DIR, name, payload)
+        _sync_registered()
+        return result
+    except RegistrationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.delete("/api/strategy-registry/{name}")
+def strategy_registry_delete(name: str) -> dict:
+    status = exness_strategy_mgr.list_status().get(name, {})
+    if status.get("running"):
+        raise HTTPException(status_code=409, detail="请先停止策略，再注销")
+    try:
+        result = strategy_registry_api.unregister(ROOT_DIR, name)
+        _sync_registered()
+        return result
+    except RegistrationError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/strategy-registry/{name}/versions")
+def strategy_versions_list(name: str) -> dict:
+    try:
+        return strategy_registry_api.versions_list(ROOT_DIR, name)
+    except RuntimeError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/strategy-registry/{name}/versions")
+def strategy_versions_save(name: str, payload: dict = Body(...)) -> dict:
+    note = str(payload.get("note", "")).strip()
+    if not note:
+        raise HTTPException(status_code=422, detail="请填写版本说明")
+    try:
+        return strategy_registry_api.versions_save(ROOT_DIR, name, note)
+    except RuntimeError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.get("/api/strategy-registry/{name}/versions/diff")
+def strategy_versions_diff(name: str, a: str = Query(...), b: str = Query(...)) -> dict:
+    try:
+        return strategy_registry_api.versions_diff(ROOT_DIR, name, a, b)
+    except RuntimeError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/strategy-registry/{name}/versions/rollback")
+def strategy_versions_rollback(name: str, payload: dict = Body(...)) -> dict:
+    version = str(payload.get("version", "")).strip()
+    if not version:
+        raise HTTPException(status_code=422, detail="请填写目标版本")
+    try:
+        return strategy_registry_api.versions_rollback(
+            ROOT_DIR, name, version, dry_run=bool(payload.get("dry_run"))
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @app.get("/api/binance/strategies")
@@ -660,16 +784,10 @@ def donchian_get() -> dict:
 
 @app.post("/api/exness/donchian/config")
 def donchian_save(payload: dict = Body(...)) -> dict:
-    """保存配置；真实下单需停止策略并显式二次确认。"""
+    """保存配置；运行中热生效，真实下单需显式二次确认。"""
     current = donchian_config.load_config(force=True)
     if "dry_run" in payload:
         requested = bool(payload["dry_run"])
-        running = bool(exness_strategy_mgr.list_status().get("gold_donchian", {}).get("running"))
-        if running and requested != bool(current["dry_run"]):
-            raise HTTPException(
-                status_code=422,
-                detail="请先停止唐奇安策略，再切换模拟/真实下单，避免运行中热切换造成意外成交",
-            )
         if not requested and bool(current["dry_run"]) and not (
             payload.get("allow_live") is True
             and str(payload.get("live_confirmation") or "").strip().upper() == "LIVE"
@@ -697,7 +815,7 @@ def score_gate_get() -> dict:
 
 @app.post("/api/exness/score-gate/config")
 def score_gate_save(payload: dict = Body(...)) -> dict:
-    """保存评分门槛；真实下单需停止策略并显式二次确认。"""
+    """保存评分门槛；运行中热生效，真实下单需显式二次确认。"""
     path = exness_strategy_mgr.root_dir / "runtime" / "gold_score_gate.json"
     try:
         current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -706,12 +824,6 @@ def score_gate_save(payload: dict = Body(...)) -> dict:
 
     if "dry_run" in payload:
         requested = bool(payload["dry_run"])
-        running = bool(exness_strategy_mgr.list_status().get("gold_score_gate", {}).get("running"))
-        if running and requested != bool(current.get("dry_run", True)):
-            raise HTTPException(
-                status_code=422,
-                detail="请先停止评分策略，再切换模拟/真实下单，避免运行中热切换造成意外成交",
-            )
         if not requested and bool(current.get("dry_run", True)) and not (
             payload.get("allow_live") is True
             and str(payload.get("live_confirmation") or "").strip().upper() == "LIVE"
@@ -901,6 +1013,10 @@ def _build_trade_risk_view() -> dict:
     meta_cache: dict[str, dict] = {}
     status = exness_strategy_mgr.list_status()
     running = {k: bool(v.get("running")) for k, v in status.items()}
+    reg_names = {
+        sid: v.get("name", sid)
+        for sid, v in strategy_registry_store.load_registry(ROOT_DIR)["strategies"].items()
+    }
 
     rows = []
     for name, entry in cfg["strategies"].items():
@@ -935,6 +1051,10 @@ def _build_trade_risk_view() -> dict:
             })
         item = dict(entry)
         item["name"] = name
+        # trade_sl_tp 配置本身不存 label；内置策略有历史 label 字段，
+        # 平台注册策略没有——统一从注册表补，保证各面板显示名一致。
+        if not item.get("label"):
+            item["label"] = reg_names.get(name, name)
         item["magic"] = magic
         item["running"] = running.get(name, False)
         item["positions"] = pos_rows
@@ -1036,9 +1156,16 @@ def lot_get() -> dict:
         except Exception:
             vpu = None
 
+        # 显示名：内置策略取 STRATEGY_SPEC.label，注册策略取注册表里的 name
+        reg_names = {
+            sid: v.get("name", sid)
+            for sid, v in strategy_registry_store.load_registry(ROOT_DIR)["strategies"].items()
+        }
         rows = []
-        for name, spec in lot_size.STRATEGY_SPEC.items():
-            entry = cfg["strategies"].get(name, {})
+        for name, entry in cfg["strategies"].items():
+            if name not in lot_size.STRATEGY_SPEC and name not in reg_names:
+                continue  # 既非内置也非注册：历史残留条目，不展示
+            spec = lot_size.STRATEGY_SPEC.get(name, {})
             # 单笔止损金额（仅 usd 口径能直接换算成价差）
             stop_usd = None
             try:
@@ -1049,7 +1176,7 @@ def lot_get() -> dict:
                 stop_usd = None
             rows.append({
                 "name": name,
-                "label": spec.get("label", name),
+                "label": spec.get("label") or reg_names.get(name, name),
                 "mode": entry.get("mode", "fixed"),
                 # 自动计算时不对前端暴露固定手数，输入框留空，避免误以为它还在生效
                 "fixed_lot": entry.get("fixed_lot", 0.01) if entry.get("mode") == "fixed" else None,
@@ -1083,7 +1210,9 @@ def lot_save(payload: dict = Body(...)) -> dict:
 
     cleaned: dict[str, dict] = {}
     for name, patch in strategies.items():
-        if name not in lot_size.STRATEGY_SPEC:
+        # 平台注册策略不在 STRATEGY_SPEC 里，但在注册表已有手数条目时允许调整
+        known = name in lot_size.STRATEGY_SPEC or name in strategy_registry_store.load_registry(ROOT_DIR)["strategies"]
+        if not known:
             raise HTTPException(status_code=422, detail=f"未知策略 {name}")
         if not isinstance(patch, dict):
             raise HTTPException(status_code=422, detail=f"{name} 配置格式错误")
@@ -1093,8 +1222,9 @@ def lot_save(payload: dict = Body(...)) -> dict:
             mode = str(patch["mode"]).lower().strip()
             if mode not in lot_size.VALID_MODES:
                 raise HTTPException(status_code=422, detail=f"{name}.mode 仅支持 auto / fixed")
-            if mode == "auto" and not lot_size.STRATEGY_SPEC[name].get("supports_auto"):
-                raise HTTPException(status_code=422, detail=f"{name} 不支持自动计算手数")
+            spec = lot_size.STRATEGY_SPEC.get(name, {})
+            if mode == "auto" and not spec.get("supports_auto"):
+                raise HTTPException(status_code=422, detail=f"{name} 不支持自动计算手数（新注册策略仅支持固定手数）")
             item["mode"] = mode
         if "fixed_lot" in patch:
             try:
@@ -1135,6 +1265,14 @@ def on_startup() -> None:
     Binance 时也把 terminal64.exe 拉起来。只有显式开启才自动登录。
     用户在前端选择 Exness 并登录时，走 /api/auth/exness/login 按需连接。
     """
+    # 平台注册的策略注入启停管理器（不影响内置策略）
+    try:
+        strategy_registry_api.sync_managers(
+            ROOT_DIR, {"exness": exness_strategy_mgr, "binance": binance_strategy_mgr}
+        )
+    except Exception as e:
+        logger.warning("同步平台注册策略失败: %s", e)
+
     cfg = exn.cfg or {}
     if not cfg.get("auto_login", False):
         logger.info("EXNESS.auto_login 未开启，跳过启动自动登录（等待前端选择平台）")

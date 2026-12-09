@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_trade",
+  "value": {
+    "enabled": true,
+    "label": "黄金快攻",
+    "mode": "principal_pct",
+    "section": "EXNESS_FUN",
+    "stop": 20.0,
+    "target": 60.0
+  }
+}

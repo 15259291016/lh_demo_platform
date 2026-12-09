@@ -45,6 +45,7 @@ logs/
 runtime/daily_risk_state.json
 runtime/strategy_pids.json
 runtime/exness_strategy_pids.json
+runtime/binance_strategy_pids.json
 runtime/gold_score_gate_scores.jsonl
 runtime/binance_event_paper.sqlite3*
 runtime/box_pair.json

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-03 17:20:57",
+  "strategy": "gold_donchian",
+  "label": "唐奇安严格突破",
+  "symbol": "XAUUSDm",
+  "timeframe": "M5",
+  "donchian_period": 20,
+  "magic": 20260410,
+  "deviation": 30,
+  "loop_seconds": 1.0,
+  "dry_run": false,
+  "use_closed_bar_only": true,
+  "reverse_on_opposite": true,
+  "max_positions": 1,
+  "allow_extra_indicator_filters": false
+}

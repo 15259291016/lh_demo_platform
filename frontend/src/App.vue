@@ -154,6 +154,8 @@ import { useAuthStore } from './stores/auth'
 import { useExnessStore } from './stores/exness'
 import { useMarketStore } from './stores/market'
 import { useTradeStore } from './stores/trade'
+import axios from 'axios'
+import { refreshStrategyLabels } from './utils/strategyLabels'
 
 // 按平台懒加载：选 Binance 不会下载 ExnessPanel（含图表库），反之亦然
 const ExnessPanel = defineAsyncComponent(() => import('./components/ExnessPanel.vue'))
@@ -352,9 +354,16 @@ watch(
   },
 )
 
+// 平台注册策略的显示名：注册表 API 无需 MT5 登录，启动时注入一次即可
+// 注册/编辑/注销后的即时刷新由 StrategyRegistryPanel 自己调用 refreshStrategyLabels
+async function loadRegisteredLabels() {
+  await refreshStrategyLabels()
+}
+
 onMounted(async () => {
   // 本地选择已在 setup 阶段恢复
   auth.loadFromLocal()
+  loadRegisteredLabels()
 
   // 同时探测两个平台的配置状态（都只返回布尔/展示信息，不含密钥或密码）
   const [keys] = await Promise.all([auth.detectBinanceKeys(), auth.detectExnessCred()])

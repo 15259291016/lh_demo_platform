@@ -3,33 +3,53 @@
   "strategies": {
     "gold_trade": {
       "versions": [
-        "v001"
+        "v001",
+        "v002",
+        "v003",
+        "v004",
+        "v005"
       ],
-      "active": "v001"
+      "active": "v005"
     },
     "gold_box_hedge": {
       "versions": [
-        "v001"
+        "v001",
+        "v002",
+        "v003",
+        "v004",
+        "v005"
       ],
-      "active": "v001"
+      "active": "v005"
     },
     "gold_donchian": {
       "versions": [
-        "v001"
+        "v001",
+        "v002",
+        "v003",
+        "v004",
+        "v005"
       ],
-      "active": "v001"
+      "active": "v005"
     },
     "gold_score_gate": {
       "versions": [
-        "v001"
+        "v001",
+        "v002",
+        "v003",
+        "v004",
+        "v005"
       ],
-      "active": "v001"
+      "active": "v005"
     },
     "gold_trade_guard": {
       "versions": [
-        "v001"
+        "v001",
+        "v002",
+        "v003",
+        "v004",
+        "v005"
       ],
-      "active": "v001"
+      "active": "v005"
     }
   }
 }

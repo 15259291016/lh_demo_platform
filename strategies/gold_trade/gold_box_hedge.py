@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import lot_size  # 手数模式（按策略独立配置）  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈（按策略独立配置）  # noqa: E402
+import hot_config  # setting.json 交易参数热读取  # noqa: E402
 
 
 TIMEFRAME_MAP = {
@@ -760,7 +761,7 @@ def daily_guard(cfg: BoxHedgeConfig) -> dict:
 
 
 
-def run(cfg: BoxHedgeConfig):
+def run(cfg: BoxHedgeConfig, cfg_reloader: "hot_config.StrategyConfigReloader | None" = None):
     print("\n" + "#" * 64)
     print(f"  黄金箱体对冲策略已启动  品种={cfg.symbol} 周期={cfg.timeframe} DRY={cfg.dry_run}")
     _le = lot_size.get_entry("gold_box_hedge")
@@ -782,6 +783,10 @@ def run(cfg: BoxHedgeConfig):
         print(f"[恢复] 读取今日已实现失败: {exc}")
 
     while True:
+        # 配置热读取：改 setting.json 后下一轮生效，无需重启
+        if cfg_reloader is not None:
+            cfg = cfg_reloader.refresh(cfg)
+
         # 单日止盈止损：已触发则当日不再开仓
         lock = daily_risk.get_lock("gold_box_hedge")
         if lock:
@@ -992,9 +997,10 @@ def main():
         setting_path = Path(__file__).resolve().parents[2] / "setting.json"
 
     login, password, server, path, cfg = load_config(setting_path)
+    cfg_reloader = hot_config.StrategyConfigReloader("黄金箱体对冲", setting_path, load_config)
     try:
         connect_mt5(login, password, server, path)
-        run(cfg)
+        run(cfg, cfg_reloader)
     except KeyboardInterrupt:
         print("\n[stop] user interrupted")
     finally:

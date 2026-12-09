@@ -61,6 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
+import hot_config  # setting.json 交易参数热读取  # noqa: E402
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1923,7 +1924,7 @@ def _resolve_position_ticket(cfg: FunConfig, order_ticket: int, direction: int, 
     return int(best.ticket)
 
 
-def run_loop(cfg: FunConfig) -> None:
+def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | None" = None) -> None:
     print("\n" + "▓" * 55)
     print(f"  黄金快攻策略 已启动")
     print(f"  品种={cfg.symbol}  执行框架={cfg.timeframe}")
@@ -1980,6 +1981,10 @@ def run_loop(cfg: FunConfig) -> None:
         try:
             STAT.cycle_count += 1
             ts = datetime.now().strftime('%H:%M:%S')
+
+            # ── 配置热读取：改 setting.json 后下一轮生效，无需重启 ──
+            if cfg_reloader is not None:
+                cfg = cfg_reloader.refresh(cfg)
 
             # ── 连胜倍率上限热生效：用户下调上限后立即钳回并落盘 ──
             _cap = _momentum_cap(cfg)
@@ -2134,6 +2139,7 @@ def main() -> None:
     setting_path = resolve_setting_path(args.setting)
 
     login, password, server, mt5_path, cfg = load_config(setting_path)
+    cfg_reloader = hot_config.StrategyConfigReloader("黄金快攻", setting_path, load_config)
     connect_mt5(login, password, server, mt5_path)
 
     # 启动即对账：重启后今日已发生的盈亏必须继承，否则日风控额度被重置
@@ -2167,7 +2173,7 @@ def main() -> None:
         print("[风控] 如需继续交易，请在前端「单日止盈止损」面板点『恢复交易』")
 
     try:
-        run_loop(cfg)
+        run_loop(cfg, cfg_reloader)
     finally:
         mt5.shutdown()
         print("[MT5] 已断开连接")

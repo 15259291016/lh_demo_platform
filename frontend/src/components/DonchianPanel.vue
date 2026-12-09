@@ -62,13 +62,13 @@
         <button class="mode-btn" :class="draft.dry_run ? 'dry' : 'live'" type="button" @click="toggleMode">
           {{ draft.dry_run ? '模拟运行（不下真单）' : '真实下单（危险）' }}
         </button>
-        <em>切换真实下单需停止策略并二次确认</em>
+        <em>运行中可直接热切换；切真实需二次确认</em>
       </label>
     </div>
 
     <div class="save-row">
       <span v-if="dirty" class="dirty-tip">● 有未保存修改</span>
-      <span class="save-note">保存后策略下一轮热生效；运行中不许切换模拟/真实。</span>
+      <span class="save-note">保存后策略下一轮热生效；运行中也能切换模拟/真实（切真实需二次确认）。</span>
       <button class="save-btn" type="button" @click="save" :disabled="saving">
         {{ saving ? '保存中…' : '保存' }}
       </button>
@@ -138,7 +138,7 @@ function toggleMode() {
   }
   const ok = window.confirm(
     '⚠️ 真实下单会向 MT5 发送实际买卖订单，可能造成真实资金亏损。\n\n' +
-    '请先确认策略已停止、品种与手数正确。确认继续切换到真实下单吗？'
+    '运行中切换会立即生效，无需重启。请确认当前没有非本策略预期的持仓，且品种与手数正确。\n\n确认继续切换到真实下单吗？'
   )
   if (!ok) return
   draft.value = { ...draft.value, dry_run: false }
@@ -166,7 +166,7 @@ async function save() {
     const wasDry = Boolean(view.value?.config?.dry_run)
     if (wasDry) {
       const ok = window.confirm(
-        '⚠️ 再次确认：保存后启动策略将会真实下单。\n\n' +
+        '⚠️ 再次确认：保存后策略将在下一轮巡检开始真实下单（运行中无需重启）。\n\n' +
         `品种 ${draft.value.symbol} · ${draft.value.timeframe} · N=${draft.value.donchian_period}。\n` +
         '确认保存吗？'
       )
@@ -193,7 +193,7 @@ async function save() {
     syncDraft()
     showToast('ok', payload.dry_run
       ? '保存成功，策略下一轮按新参数模拟运行'
-      : '保存成功；真实下单已启用，启动策略前请再次核对账户')
+      : '保存成功；真实下单已启用，运行中下一轮巡检生效，请再次核对账户')
   } catch (e) {
     const msg = failText(e?.response?.data?.detail ?? e.message)
     error.value = msg

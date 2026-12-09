@@ -67,6 +67,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
+import hot_config  # 独立配置 / setting.json 交易参数热读取  # noqa: E402
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -2547,7 +2548,7 @@ def _resolve_position_ticket(cfg: FunConfig, order_ticket: int, direction: int, 
     return int(best.ticket)
 
 
-def run_loop(cfg: FunConfig) -> None:
+def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | None" = None) -> None:
     print("\n" + "▓" * 55)
     print(f"  评分门槛策略(方案A) 已启动")
     print(f"  ★ 入场评分门槛={cfg.min_entry_score}分（满分7分；母本gold_trade为0=不过滤）")
@@ -2614,6 +2615,10 @@ def run_loop(cfg: FunConfig) -> None:
         try:
             STAT.cycle_count += 1
             ts = datetime.now().strftime('%H:%M:%S')
+
+            # ── 配置热读取：runtime/gold_score_gate.json 或 setting.json 改后下一轮生效 ──
+            if cfg_reloader is not None:
+                cfg = cfg_reloader.refresh(cfg)
 
             # ── 管理已有持仓（分批止盈/保本）──────────────────────
             manage_open_positions(cfg)
@@ -2768,6 +2773,9 @@ def main() -> None:
     setting_path = resolve_setting_path(args.setting)
 
     login, password, server, mt5_path, cfg = load_config(setting_path)
+    cfg_reloader = hot_config.StrategyConfigReloader(
+        "评分门槛", setting_path, load_config, extra_paths=[_SCORE_CONFIG_PATH]
+    )
     connect_mt5(login, password, server, mt5_path)
 
     # 启动即对账：重启后今日已发生的盈亏必须继承，否则日风控额度被重置
@@ -2801,7 +2809,7 @@ def main() -> None:
         print("[风控] 如需继续交易，请在前端「单日止盈止损」面板点『恢复交易』")
 
     try:
-        run_loop(cfg)
+        run_loop(cfg, cfg_reloader)
     finally:
         mt5.shutdown()
         print("[MT5] 已断开连接")
