@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updated_at": "2026-12-08 10:25:32",
+  "updated_at": "2026-12-08 14:40:00",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
-      "enabled": false,
+      "enabled": true,
       "mode": "usd",
-      "stop": 20.0,
-      "target": 40.0,
+      "stop": 50.0,
+      "target": 150.0,
       "server_sl_tp": false
     },
     "gold_box_hedge": {

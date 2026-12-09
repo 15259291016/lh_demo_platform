@@ -265,6 +265,111 @@ def load_b_plan() -> dict:
     return _B_PLAN_CACHE["data"]
 
 
+# ── 持仓中插针平仓（针对 12-04 21:30 那类一笔吃掉整波回撤的事件）─────
+# 与母本的「开仓前插针禁入」互补：这里管的是已持仓时突然出现的反向插针。
+# 只拦逆持仓方向的插针——顺势大K线是盈利机会，不该平。
+# 独立配置、mtime 缓存热生效，改 runtime/gold_score_gate.json 下一轮巡检生效。
+_EXIT_SPIKE_DEFAULTS = {
+    "enabled": True,
+    "min_points": 15.0,          # 逆行插针绝对下限（点）
+    "atr_mult": 3.0,             # 逆行插针相对 ATR 倍率
+    "lookback_m1": 2,            # 检查最近 N 根已收盘 M1
+    "cooldown_minutes": 15,      # 触发后禁开仓冷却（分钟）
+    "min_hold_seconds": 60,      # 开仓后至少持有这么久才检查，避免刚开仓就被同根K线打掉
+    "only_in_profit": False,     # True=仅在浮盈时启动保护（避免把已亏损单在无意义位置平掉）
+}
+_EXIT_SPIKE_CACHE: dict = {"mtime": 0.0, "data": dict(_EXIT_SPIKE_DEFAULTS)}
+_EXIT_SPIKE_LAST_LOG: float = 0.0   # 日志节流，避免每轮刷屏
+
+
+def load_exit_spike() -> dict:
+    """读取持仓插针平仓参数（带 mtime 缓存）。"""
+    try:
+        _mt = _SCORE_CONFIG_PATH.stat().st_mtime
+        if _mt != _EXIT_SPIKE_CACHE["mtime"]:
+            raw = json.loads(_SCORE_CONFIG_PATH.read_text(encoding="utf-8"))
+            plan = dict(_EXIT_SPIKE_DEFAULTS)
+            block = raw.get("exit_spike")
+            if isinstance(block, dict):
+                for k in plan:
+                    if k in block:
+                        plan[k] = block[k]
+            _EXIT_SPIKE_CACHE["data"] = plan
+            _EXIT_SPIKE_CACHE["mtime"] = _mt
+    except Exception:
+        pass
+    return _EXIT_SPIKE_CACHE["data"]
+
+
+def check_exit_spike(cfg: "FunConfig", direction: int, entry_price: float,
+                     opened_at: Optional[datetime], atr: float,
+                     unrealized: float = 0.0) -> tuple:
+    """持仓中检测逆持仓方向的 M1 插针。
+
+    返回 (是否触发平仓, 原因字符串)。
+    判定口径：最近 lookback_m1 根已收盘 M1 里，逆着持仓方向的最大单根振幅
+    （多单看 high-close 的向下插针，空单看 close-low 的向上插针）
+    ≥ max(min_points, atr_mult × ATR) 即触发。
+
+    只检测逆方向：顺势大K线是盈利机会，不触发。
+    """
+    global _EXIT_SPIKE_LAST_LOG
+    p = load_exit_spike()
+    if not bool(p.get("enabled")):
+        return False, ""
+    # 仅浮盈时保护：浮亏单不启动插针平仓（默认关闭，插针会扩大亏损必须拦）
+    if bool(p.get("only_in_profit", False)) and unrealized <= 0:
+        return False, ""
+
+    # 开仓保护期：太年轻的单不检查，避免同根K线的正常波动被误判为插针
+    min_hold = float(p.get("min_hold_seconds", 60) or 0)
+    if opened_at is not None and min_hold > 0:
+        try:
+            if (datetime.now() - opened_at).total_seconds() < min_hold:
+                return False, ""
+        except Exception:
+            pass
+
+    try:
+        n = max(1, int(p.get("lookback_m1", 2)))
+        mp = float(p.get("min_points", 15.0))
+        am = float(p.get("atr_mult", 3.0))
+    except (TypeError, ValueError):
+        return False, ""
+    # 显式 None/0 判断：0 是合法值（表示关掉该项），不能被 or 吞掉
+    limit = max(mp if mp > 0 else float("inf"), (am if am > 0 else 0.0) * max(atr, 0.0))
+    if not (0 < limit < float("inf")):
+        return False, ""
+
+    rates = get_rates(cfg.symbol, "M1", max(50, n + 2))
+    if rates is None:
+        return False, ""
+    worst = 0.0
+    worst_bar = None
+    for b in rates[-(n + 1):-1]:   # 排除当前未完成K线
+        hi, lo, op, cl = float(b["high"]), float(b["low"]), float(b["open"]), float(b["close"])
+        # 逆行幅度 = 逆持仓方向K线的整根振幅（12-04 21:30 是 55.81 点光头大阳线，
+        # 影线只有 2.54 点——只看影线会完全漏掉，必须用整根 high-low）。
+        # 方向过滤：多单只认阴线（向下），空单只认阳线（向上），
+        # 避免把顺势大K线误判为插针。
+        adverse = 0.0
+        if direction == 1 and cl < op:
+            adverse = hi - lo
+        elif direction == -1 and cl > op:
+            adverse = hi - lo
+        if adverse > worst:
+            worst, worst_bar = adverse, b
+    if worst < limit:
+        return False, ""
+
+    now_ts = time.time()
+    if now_ts - _EXIT_SPIKE_LAST_LOG >= 2.0:
+        _EXIT_SPIKE_LAST_LOG = now_ts
+        print(f"  [持仓插针] {'多单' if direction == 1 else '空单'} 逆行插针 {worst:.1f}点 "
+              f"≥ 阈值 {limit:.1f}点（{n}根M1内），触发保护平仓")
+    return True, f"逆行插针{worst:.1f}点≥{limit:.1f}点"
+
+
 def append_score_record(record: dict) -> None:
     """把一条成交的评分记录追加到 JSONL（开仓与平仓各一条，按 ticket 关联）。"""
     try:
@@ -1812,6 +1917,27 @@ def manage_open_positions(cfg: FunConfig) -> None:
                 ticks = (price - float(st["entry"])) * int(st["direction"]) / tick_size
                 return round(ticks * tick_value * lot * (vol / lot), 2)
 
+            # 持仓插针保护：与真实模式同一套判定，DRY 也能验证效果
+            _sp_unreal = round((price - float(_st["entry"])) * _dir / tick_size * tick_value * _remain, 2)
+            _sp_hit, _sp_reason = check_exit_spike(
+                cfg, _dir, float(_st["entry"]),
+                _st.get("open_bar_time"), float(_st.get("atr") or 0.0),
+                unrealized=_sp_unreal)
+            if _sp_hit:
+                _gross = _pnl(_remain)
+                _fee = calc_trade_fee(cfg, _remain, 1.0)
+                _net = round(_gross - _fee, 2)
+                print(f"  [DRY平仓-插针保护] ticket={_tk} {_sp_reason} "
+                      f"开仓={float(_st['entry']):.2f} 现价={price:.2f} 净利={_net:+.2f}")
+                STAT.record(_net, cfg)
+                _accumulate_score_close(_tk, _net, "插针保护", final=True)
+                _POSITION_STATE.pop(_tk, None)
+                _sp = load_exit_spike()
+                _cool_min = max(0, int(float(_sp.get("cooldown_minutes", 15))))
+                _set_retrace_cooldown(cfg, "持仓插针保护平仓（模拟）",
+                                      bars=max(1, int(_cool_min * 60.0 / max(1, timeframe_minutes(cfg.timeframe)))))
+                continue
+
             # ① 策略止损：优先判定，触发即全平
             _stop_hit = bool(
                 _sl > 0 and ((_dir == 1 and price <= _sl) or (_dir == -1 and price >= _sl))
@@ -1911,6 +2037,37 @@ def manage_open_positions(cfg: FunConfig) -> None:
         _close_px = 0.0
         if tick is not None:
             _close_px = float(tick.bid) if direction == 1 else float(tick.ask)
+
+        # 止损点 0：持仓中插针保护——逆持仓方向的M1插针立即市价平仓 + 冷却
+        # 与开仓前禁入互补，专治 12-04 21:30 那类一笔吃掉整波回撤的极端插针
+        _st_for_spike = _POSITION_STATE.get(int(pos.ticket), {})
+        _spike_atr = float(_st_for_spike.get("atr") or 0.0)
+        if _spike_atr <= 0:
+            # 重启接管的存量仓可能没有 atr 快照，从 M5 现算（与信号同一周期口径）
+            try:
+                _atr_rates = get_rates(cfg.symbol, cfg.timeframe, cfg.bars)
+                if _atr_rates is not None:
+                    _spike_atr = float(calc_atr(_atr_rates, cfg.atr_period)[-2])
+            except Exception:
+                _spike_atr = 0.0
+        _sp_hit, _sp_reason = check_exit_spike(
+            cfg, direction, float(pos.price_open),
+            _st_for_spike.get("open_bar_time"), _spike_atr,
+            unrealized=float(getattr(pos, "profit", 0.0) or 0.0))
+        if _sp_hit:
+            print(f"  [持仓插针平仓] ticket={pos.ticket} {_sp_reason}")
+            _CLOSING[pos.ticket] = time.time()
+            _profit = close_position(cfg, pos, "插针保护")
+            STAT.record(_profit, cfg)
+            _accumulate_score_close(pos.ticket, _profit, "插针保护", final=True)
+            _POSITION_STATE.pop(pos.ticket, None)
+            _closed_any = True
+            _sp = load_exit_spike()
+            _cool_min = max(0, int(float(_sp.get("cooldown_minutes", 15))))
+            _set_retrace_cooldown(
+                cfg, "持仓插针保护平仓",
+                bars=max(1, int(_cool_min * 60.0 / max(1, timeframe_minutes(cfg.timeframe)))))
+            continue
 
         # 止损点 A：策略自己的止损价（B 方案：入场价锚定 + 移动止损）
         _st = _POSITION_STATE.get(int(pos.ticket), {})
@@ -2406,7 +2563,15 @@ def run_loop(cfg: FunConfig) -> None:
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     _sl_entry = trade_sl_tp.get_entry("gold_score_gate")
     print(f"  {trade_sl_tp.describe(_sl_entry)}")
-    print(f"  出场顺序：策略止损 / 单笔止损止盈（先触发先平）→ 单日止损止盈（强平全部）→ 反向信号")
+    _esp = load_exit_spike()
+    if _esp.get("enabled"):
+        print(f"  ★ 持仓插针保护=启用 逆行M1≥{_esp.get('min_points')}点或≥{_esp.get('atr_mult')}×ATR"
+              f"（最近{_esp.get('lookback_m1')}根）→ 市价平仓+冷却{_esp.get('cooldown_minutes')}分钟"
+              f"（持有<{_esp.get('min_hold_seconds')}秒不检查）")
+    else:
+        print("  持仓插针保护=未启用")
+    print(f"  出场顺序：持仓插针保护（逆行插针先平）→ 策略止损 / 单笔止损止盈（先触发先平）"
+          f"→ 单日止损止盈（强平全部）→ 反向信号")
 
     _dr = daily_risk.get_entry("gold_score_gate") or {}
     _dr_mode = str(_dr.get("mode", "usd")).lower().strip()

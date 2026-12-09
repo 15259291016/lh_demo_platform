@@ -30,6 +30,8 @@ STRATEGY_SPEC: dict[str, dict] = {
         "supports_auto": True,
         # 连胜倍率上限（自动手数模式下生效）：1.0~10.0，1.0 表示不叠加
         "max_momentum_mult": 3.0,
+        # 单笔最大手数硬顶（自动/固定模式都生效）：0.01~10.0
+        "max_lot": 0.3,
     },
     "gold_box_hedge": {
         "label": "箱体对冲",
@@ -64,6 +66,8 @@ def _entry_default(name: str) -> dict:
     }
     if "max_momentum_mult" in spec:
         out["max_momentum_mult"] = float(spec["max_momentum_mult"])
+    if "max_lot" in spec:
+        out["max_lot"] = float(spec["max_lot"])
     return out
 
 
@@ -96,6 +100,12 @@ def _normalize_entry(name: str, raw: Any) -> dict:
             except (TypeError, ValueError):
                 cap = out["max_momentum_mult"]
             out["max_momentum_mult"] = min(10.0, max(1.0, cap))
+        if "max_lot" in out:
+            try:
+                ml = round(float(raw.get("max_lot", out["max_lot"])), 2)
+            except (TypeError, ValueError):
+                ml = out["max_lot"]
+            out["max_lot"] = min(10.0, max(0.01, ml))
     return out
 
 
@@ -162,7 +172,7 @@ def save_config(entries: dict[str, dict]) -> dict:
         merged = dict(cfg["strategies"].get(name, _entry_default(name)))
         if isinstance(patch, dict):
             merged.update({k: v for k, v in patch.items()
-                           if k in ("mode", "fixed_lot", "max_momentum_mult")})
+                           if k in ("mode", "fixed_lot", "max_momentum_mult", "max_lot")})
         cfg["strategies"][name] = _normalize_entry(name, merged)
 
     cfg["version"] = VERSION

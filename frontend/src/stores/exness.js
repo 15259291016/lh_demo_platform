@@ -136,12 +136,31 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  // 网格监控唯一写入口：原地更新、保持对象引用稳定，避免整块替换导致面板重挂载。
+  // 字段级 diff：只有值真的变化才赋值，减少无谓的响应式触发（100ms 推送下尤其重要）。
+  function applyGridStatus(data) {
+    if (!data) return
+    const cur = gridStatus.value
+    if (!cur || typeof cur !== 'object') {
+      gridStatus.value = { ...data }
+      return
+    }
+    for (const [key, val] of Object.entries(data)) {
+      const old = cur[key]
+      if (Array.isArray(val)) {
+        if (JSON.stringify(old) !== JSON.stringify(val)) cur[key] = val
+      } else if (old !== val) {
+        cur[key] = val
+      }
+    }
+  }
+
   async function loadGridStatus() {
     gridError.value = ''
     gridLoading.value = true
     try {
       const { data } = await api.get('/grid/status')
-      gridStatus.value = data
+      applyGridStatus(data)
     } catch (e) {
       gridError.value = e?.response?.data?.detail ?? e.message
     } finally {
@@ -174,11 +193,7 @@ export const useExnessStore = defineStore('exness', () => {
       try {
         const payload = JSON.parse(evt.data)
         if (payload?.type === 'grid_status') {
-          if (gridStatus.value) {
-            Object.assign(gridStatus.value, payload.data)
-          } else {
-            gridStatus.value = payload.data
-          }
+          applyGridStatus(payload.data)
         } else if (payload?.type === 'error') {
           gridError.value = payload.message || '实时推送异常'
         }

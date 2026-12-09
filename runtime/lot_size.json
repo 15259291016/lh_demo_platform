@@ -1,11 +1,12 @@
 {
   "version": 2,
-  "updated_at": "2026-12-08 10:34:35",
+  "updated_at": "2026-12-08 14:40:00",
   "strategies": {
     "gold_trade": {
       "mode": "auto",
       "fixed_lot": 0.03,
-      "max_momentum_mult": 3.0
+      "max_momentum_mult": 3.0,
+      "max_lot": 0.3
     },
     "gold_box_hedge": {
       "mode": "fixed",

@@ -69,5 +69,21 @@
   "breakeven_atr_mult": 1.0,
   "breakeven_offset_atr": 0.2,
   "partial_tp_enabled": true,
-  "trail_min_gap_atr": 0.3
+  "trail_min_gap_atr": 0.3,
+  "exit_spike": {
+    "_note": "持仓中逆行插针保护：只平逆持仓方向的M1插针，顺势大K线不平。专治12-04那种一笔吃掉整波回撤的极端插针。与开仓前禁入互补。",
+    "enabled": true,
+    "min_points": 15.0,
+    "_min_points_note": "逆行插针绝对下限（点）：最近N根M1里单根振幅≥此值即触发；设0表示只用ATR倍率判定",
+    "atr_mult": 3.0,
+    "_atr_mult_note": "逆行插针相对ATR倍率：阈值取 max(min_points, atr_mult×ATR)；当前约3×ATR≈9-15点",
+    "lookback_m1": 2,
+    "_lookback_m1_note": "检查最近几根已收盘M1（不含当前未完成K线）",
+    "cooldown_minutes": 15,
+    "_cooldown_minutes_note": "插针平仓后禁开仓冷却分钟数，防止立刻反手被二次插针",
+    "min_hold_seconds": 60,
+    "_min_hold_seconds_note": "开仓后至少持有60秒才检查，避免刚开仓就被同一根K线的正常波动打掉",
+    "only_in_profit": false,
+    "_only_in_profit_note": "false=浮亏时也保护（插针会扩大亏损，必须拦）；true=仅浮盈时保护"
+  }
 }

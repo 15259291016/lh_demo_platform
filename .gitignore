@@ -44,6 +44,12 @@ logs/
 # ── 运行时瞬时状态（进程号、当日风控锁定等，不应进版本库）──
 runtime/daily_risk_state.json
 runtime/strategy_pids.json
+runtime/exness_strategy_pids.json
+runtime/gold_score_gate_scores.jsonl
 runtime/binance_event_paper.sqlite3*
 runtime/box_pair.json
 runtime/setting.json.bak_*
+
+# ── 诊断脚本与项目数据（非产品代码）──
+wbcheck/
+.workbuddy/

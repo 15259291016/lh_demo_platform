@@ -187,6 +187,145 @@ def _momentum_cap(cfg: "FunConfig") -> float:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 单笔最大手数硬顶：来自手数面板（runtime/lot_size.json），热生效
+# ════════════════════════════════════════════════════════════════════════════
+def _max_lot_cap(cfg: "FunConfig") -> float:
+    """单笔手数上限，优先读手数面板配置，回落策略默认 0.5。
+
+    自动/固定两种模式都生效；配置被误填时按默认值处理，避免放大仓位。
+    """
+    # 异常时回落到 STRATEGY_SPEC 的保守默认（0.3），不回落到 cfg.max_lot(0.5)，
+    # 避免配置损坏时把用户设定的 0.3 上限悄悄放宽。
+    fallback = float(lot_size.STRATEGY_SPEC.get("gold_trade", {}).get("max_lot", 0.3))
+    try:
+        entry = lot_size.get_entry("gold_trade") or {}
+        cap = float(entry.get("max_lot", fallback))
+        if 0.01 <= cap <= 10.0:
+            return cap
+    except Exception:
+        pass
+    return fallback
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 避峰 / 插针过滤 + 高波动时段禁入（黄金快攻专属，热生效）
+# 配置：runtime/gold_trade_guard.json
+# 阈值依据：3000 根 M1 振幅中位 2.18 点、p99 8.25 点，>20 点仅 12-04 21:30
+#           那根 55.81 点插针，故 15 点 / 3×ATR 几乎不会误伤正常行情。
+# ════════════════════════════════════════════════════════════════════════════
+_GUARD_PATH = Path(__file__).resolve().parents[2] / "runtime" / "gold_trade_guard.json"
+_GUARD_CACHE: dict = {"mtime": 0.0, "ts": 0.0, "data": None}
+_GUARD_TTL = 1.0
+_GUARD_BLOCK_UNTIL = 0.0   # 插针触发后的禁入截止（epoch 秒）
+
+_GUARD_DEFAULT = {
+    "enabled": True,
+    "spike": {"enabled": True, "lookback_m1": 3, "min_points": 15.0,
+              "atr_mult": 3.0, "cooldown_minutes": 15},
+    "high_vol": {"enabled": True,
+                 "block_ranges": [[21, 25, 22, 0], [2, 0, 2, 30]],
+                 "atr_ratio_threshold": 1.5, "atr_lookback": 30},
+}
+
+
+def _load_guard() -> dict:
+    """读取避峰/插针配置，带 mtime 缓存；文件改动 1 秒内热生效。"""
+    import copy
+    now_t = time.time()
+    try:
+        mtime = _GUARD_PATH.stat().st_mtime
+    except OSError:
+        return copy.deepcopy(_GUARD_DEFAULT)
+    if (not _GUARD_CACHE["data"] is None
+            and _GUARD_CACHE["mtime"] == mtime
+            and now_t - _GUARD_CACHE["ts"] < _GUARD_TTL):
+        return _GUARD_CACHE["data"]
+    try:
+        raw = json.loads(_GUARD_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return copy.deepcopy(_GUARD_DEFAULT)
+    merged = copy.deepcopy(_GUARD_DEFAULT)
+    if isinstance(raw, dict):
+        merged.update({k: v for k, v in raw.items() if k in merged})
+        for key in ("spike", "high_vol"):
+            if isinstance(raw.get(key), dict):
+                merged[key].update({k: v for k, v in raw[key].items() if k in merged[key]})
+    _GUARD_CACHE.update({"mtime": mtime, "ts": now_t, "data": merged})
+    return merged
+
+
+def _guard_describe(g: dict) -> str:
+    """启动横幅用的一行摘要。"""
+    parts = []
+    sp = g.get("spike") or {}
+    if sp.get("enabled"):
+        parts.append(f"插针≥{sp.get('min_points')}点或≥{sp.get('atr_mult')}×ATR"
+                     f"（最近{sp.get('lookback_m1')}根M1）→冷却{sp.get('cooldown_minutes')}分钟")
+    hv = g.get("high_vol") or {}
+    if hv.get("enabled"):
+        ranges = ",".join(f"{a:02d}:{b:02d}-{c:02d}:{d:02d}"
+                          for a, b, c, d in (hv.get("block_ranges") or []))
+        parts.append(f"时段禁入[{ranges}]；ATR突增≥{hv.get('atr_ratio_threshold')}×")
+    return "；".join(parts) or "未配置"
+
+
+def _guard_check(cfg: "FunConfig", atr: float, atr_arr) -> tuple:
+    """开仓前护栏。返回 (是否允许开仓, 拒绝原因)。"""
+    global _GUARD_BLOCK_UNTIL
+    g = _load_guard()
+    if not g.get("enabled"):
+        return True, ""
+
+    now_ts = time.time()
+    if now_ts < _GUARD_BLOCK_UNTIL:
+        return False, f"插针后冷却中（剩余{int(_GUARD_BLOCK_UNTIL - now_ts)}秒）"
+
+    hv = g.get("high_vol") or {}
+    if hv.get("enabled"):
+        now = datetime.now()
+        cur = now.hour * 60 + now.minute
+        for item in (hv.get("block_ranges") or []):
+            try:
+                a, b, c, d = [int(x) for x in item]
+            except (TypeError, ValueError):
+                continue
+            start, end = a * 60 + b, c * 60 + d
+            hit = (start <= cur < end) if start <= end else (cur >= start or cur < end)
+            if hit:
+                return False, f"高波动时段禁入（{a:02d}:{b:02d}-{c:02d}:{d:02d}）"
+        lookback = max(5, int(hv.get("atr_lookback") or 30))
+        thr = float(hv.get("atr_ratio_threshold") or 1.5)
+        if len(atr_arr) >= cfg.atr_period + lookback + 1:
+            avg = float(np.mean(atr_arr[-(lookback + 1):-1]))
+            if avg > 0 and atr / avg >= thr:
+                return False, (f"ATR突增 {atr / avg:.2f}×"
+                               f"（当前{atr:.2f} vs 近{lookback}根均值{avg:.2f}）")
+
+    sp = g.get("spike") or {}
+    if sp.get("enabled"):
+        _n = sp.get("lookback_m1")
+        _mp = sp.get("min_points")
+        _am = sp.get("atr_mult")
+        _cool = sp.get("cooldown_minutes")
+        n = max(1, int(_n if _n is not None else 3))
+        rates = get_rates(cfg.symbol, "M1", max(50, n + 2))  # get_rates 要求 ≥50 根
+        if rates is None:
+            print("  [护栏] M1 K线拉取失败，插针检测跳过")
+        else:
+            # 显式 None 判断：配置里的 0 是合法值（表示禁用该项阈值），不能被 or 吞掉
+            limit = max(float(_mp if _mp is not None else 15.0),
+                        float(_am if _am is not None else 3.0) * atr)
+            rngs = [float(b["high"]) - float(b["low"]) for b in rates[-n:]]
+            worst = max(rngs) if rngs else 0.0
+            if worst >= limit:
+                cool = max(1, int(_cool if _cool is not None else 15))
+                _GUARD_BLOCK_UNTIL = now_ts + cool * 60
+                return False, (f"检测到插针：最近{n}根M1最大振幅{worst:.1f}点 ≥ {limit:.1f}点，"
+                               f"冷却{cool}分钟")
+    return True, ""
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # 仓位倍率持久化：重启后不把连胜复利倍率打回 1.0x
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -870,6 +1009,12 @@ def get_m5_signal(cfg: FunConfig) -> tuple:
     if direction == 0:
         return None
 
+    # 避峰/插针过滤 + 高波动时段禁入（配置热生效；只拦开仓，不影响已持仓的止损止盈管理）
+    ok, reason = _guard_check(cfg, atr, atr_arr)
+    if not ok:
+        print(f"  [过滤] {reason}，放弃开仓")
+        return None
+
     # 箱体/震荡过滤：趋势弱且区间窄时禁入
     if cfg.enable_range_filter:
         trend_strength_now = abs(current_ema8 - current_ema21) / max(atr, 1e-8)
@@ -975,7 +1120,8 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
     if lot_size.get_entry("gold_trade").get("mode") == "fixed":
         sym = get_symbol_info(cfg.symbol)
         lot = lot_size.resolve_lot("gold_trade", sym, cfg.min_lot) or cfg.min_lot
-        return lot, 1.0, 0.0
+        # 单笔手数硬顶（面板可调，热生效），固定模式同样受约束
+        return min(lot, _max_lot_cap(cfg)), 1.0, 0.0
 
     equity = get_equity()
     if equity <= 0:
@@ -1021,7 +1167,7 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
     if step > 0:
         lot = round(lot / step) * step
 
-    lot = max(cfg.min_lot, min(lot, cfg.max_lot))
+    lot = max(cfg.min_lot, min(lot, _max_lot_cap(cfg)))
     return round(lot, 2), pos_mult, usage
 
 
@@ -1882,6 +2028,12 @@ def daily_risk_check(cfg: FunConfig) -> tuple:
     # 真实模式先对账：服务器/人工平仓不会走 STAT.record
     sync_today_from_history(cfg)
 
+    # 未启用单日止盈止损：完全放行，忽略当日历史锁定、也不触发新的强平。
+    # 必须放在 lock 判定之前，否则关掉开关后旧 lock 仍会继续拦截交易。
+    _dr_entry = daily_risk.get_entry("gold_trade") or {}
+    if not _dr_entry.get("enabled", False):
+        return True, ""
+
     # 当日已触发过止盈或止损：直接停止（次日 0 点按日期自动解除）
     lock = daily_risk.get_lock("gold_trade")
     if lock:
@@ -1934,7 +2086,10 @@ def run_loop(cfg: FunConfig) -> None:
     else:
         print("  手数模式=自动（净值 × 风险% × 复利 × 占用倍率）")
     print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={_momentum_cap(cfg):.2f}x（手数面板可调）  当前={STAT.current_mult:.1f}x（重启已恢复）")
+    print(f"  单笔最大手数={_max_lot_cap(cfg):.2f}（手数面板可调，自动/固定模式都生效）")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
+    _guard = _load_guard()
+    print(f"  避峰/插针过滤: {'启用' if _guard.get('enabled') else '关闭'}  {_guard_describe(_guard)}")
     _sl_entry = trade_sl_tp.get_entry("gold_trade")
     print(f"  {trade_sl_tp.describe(_sl_entry)}")
     print(f"  出场顺序：策略止损 / 单笔止损止盈（先触发先平）→ 单日止损止盈（强平全部）→ 反向信号")
@@ -1953,9 +2108,9 @@ def run_loop(cfg: FunConfig) -> None:
         else:
             print(f"  单日止盈={_t_usd:.2f} USD  单日止损={_s_usd:.2f} USD")
     else:
-        print("  单日止盈止损=未启用")
+        print("  单日止盈止损=未启用（一直运行，不受当日盈亏限制）")
     _lock = daily_risk.get_lock("gold_trade")
-    if _lock:
+    if _lock and _dr.get("enabled", False):
         print(f"  [锁定] 今日已触发：{_lock.get('reason', '')}（次日自动解除，或在前端点恢复交易）")
     print(f"  轮询间隔: 寻信号={cfg.fast_seconds}s  持仓中={cfg.loop_seconds}s  HTF缓存={cfg.htf_cache_seconds}s")
     print(f"  DRY_RUN={cfg.dry_run}")
@@ -2159,12 +2314,14 @@ def main() -> None:
     except Exception as exc:
         print(f"[恢复] 接管持仓失败（不影响运行）: {exc}")
 
-    # 当日止盈/止损已触发过的，重启后仍保持停止状态
-    _lock = daily_risk.get_lock("gold_trade")
-    if _lock:
-        kind_txt = "止盈" if _lock.get("kind") == "target" else "止损"
-        print(f"[风控] 今日已触发单日{kind_txt}，保持停止交易：{_lock.get('reason', '')}")
-        print("[风控] 如需继续交易，请在前端「单日止盈止损」面板点『恢复交易』")
+    # 当日止盈/止损已触发过的，重启后仍保持停止状态（仅在本策略启用单日风控时）
+    _dr_entry = daily_risk.get_entry("gold_trade") or {}
+    if _dr_entry.get("enabled", False):
+        _lock = daily_risk.get_lock("gold_trade")
+        if _lock:
+            kind_txt = "止盈" if _lock.get("kind") == "target" else "止损"
+            print(f"[风控] 今日已触发单日{kind_txt}，保持停止交易：{_lock.get('reason', '')}")
+            print("[风控] 如需继续交易，请在前端「单日止盈止损」面板点『恢复交易』")
 
     try:
         run_loop(cfg)

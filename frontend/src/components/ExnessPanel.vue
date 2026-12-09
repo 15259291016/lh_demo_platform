@@ -87,69 +87,72 @@
     <OverviewSummary v-if="section === 'overview'" />
 
     <!-- ══ 网格策略监控面板 ══ -->
+    <!-- ══ 网格策略监控面板 ══ -->
     <section class="card grid-monitor" v-if="section === 'overview'">
       <div class="card-header">
         <h2>⚡ 顺势网格策略监控</h2>
         <div style="display:flex;gap:8px;align-items:center">
-          <span v-if="exness.gridStatus" class="updated-at">更新: {{ fmtTime(exness.gridStatus.updated_at) }}</span>
+          <span class="updated-at">更新: {{ gridView.updated_at ? fmtTime(gridView.updated_at) : '--:--:--' }}</span>
           <button class="refresh-btn" @click="exness.loadGridStatus">刷新</button>
           <button class="refresh-btn" @click="gridCollapsed = !gridCollapsed">{{ gridCollapsed ? '展开' : '折叠' }}</button>
         </div>
       </div>
       <p v-if="exness.gridError" class="error-tip">{{ exness.gridError }}</p>
 
-      <div v-if="gridCollapsed && exness.gridStatus" class="grid-strip">
-        <span class="strip-item">现价 <b class="mono">{{ exness.gridStatus.current_price }}</b></span>
-        <span class="strip-item">浮动 <b class="mono" :class="exness.gridStatus.floating_pnl > 0 ? 'up' : exness.gridStatus.floating_pnl < 0 ? 'down' : ''">{{ fmtPnl(exness.gridStatus.floating_pnl) }}</b></span>
-        <span class="strip-item">持仓 <b class="mono">{{ exness.gridStatus.position_count }}</b></span>
-        <span class="strip-item">净值 <b class="mono">{{ exness.gridStatus.equity }}</b></span>
+      <!-- 折叠条：结构常驻，仅用 v-show 切换，避免数据变化时整块挂载/卸载 -->
+      <div v-show="gridCollapsed" class="grid-strip">
+        <span class="strip-item">现价 <b class="mono">{{ gridView.current_price }}</b></span>
+        <span class="strip-item">浮动 <b class="mono" :class="gridView.floating_pnl > 0 ? 'up' : gridView.floating_pnl < 0 ? 'down' : ''">{{ fmtPnl(gridView.floating_pnl) }}</b></span>
+        <span class="strip-item">持仓 <b class="mono">{{ gridView.position_count }}</b></span>
+        <span class="strip-item">净值 <b class="mono">{{ gridView.equity }}</b></span>
         <span class="strip-item muted">面板已折叠（点击“展开”查看监控明细）</span>
       </div>
 
-      <div v-if="!gridCollapsed && exness.gridStatus" class="grid-dashboard">
+      <!-- 主面板：结构常驻；数据走 gridView 占位，gridStatus 从无到有不再替换整块 DOM -->
+      <div v-show="!gridCollapsed" class="grid-dashboard">
         <!-- 顶部核心指标 -->
         <div class="metrics-row">
-          <div class="metric-card" :class="pnlClass(exness.gridStatus.total_pnl)">
+          <div class="metric-card" :class="pnlClass(gridView.total_pnl)">
             <div class="metric-label">综合盈亏</div>
-            <div class="metric-value">{{ fmtPnl(exness.gridStatus.total_pnl) }}</div>
-            <div class="metric-sub">今日实现 {{ fmtPnl(exness.gridStatus.today_realized) }}</div>
+            <div class="metric-value">{{ fmtPnl(gridView.total_pnl) }}</div>
+            <div class="metric-sub">今日实现 {{ fmtPnl(gridView.today_realized) }}</div>
           </div>
-          <div class="metric-card" :class="pnlClass(exness.gridStatus.floating_pnl)">
+          <div class="metric-card" :class="pnlClass(gridView.floating_pnl)">
             <div class="metric-label">浮动盈亏</div>
-            <div class="metric-value">{{ fmtPnl(exness.gridStatus.floating_pnl) }}</div>
-            <div class="metric-sub">{{ exness.gridStatus.position_count }} 个持仓</div>
+            <div class="metric-value">{{ fmtPnl(gridView.floating_pnl) }}</div>
+            <div class="metric-sub">{{ gridView.position_count }} 个持仓</div>
           </div>
-          <div class="metric-card trend-card" :class="exness.gridStatus.trend">
+          <div class="metric-card trend-card" :class="gridView.trend">
             <div class="metric-label">主趋势</div>
             <div class="metric-value trend-val">
-              {{ trendIcon(exness.gridStatus.trend) }}
+              {{ trendIcon(gridView.trend) }}
             </div>
-            <div class="metric-sub">EMA50={{ exness.gridStatus.ema50 }}</div>
+            <div class="metric-sub">EMA50={{ gridView.ema50 }}</div>
           </div>
           <div class="metric-card neutral-card">
             <div class="metric-label">ATR步长</div>
-            <div class="metric-value">{{ exness.gridStatus.atr_step_points }}<span class="unit">pts</span></div>
-            <div class="metric-sub">挂单 {{ exness.gridStatus.order_count }} 个</div>
+            <div class="metric-value">{{ gridView.atr_step_points }}<span class="unit">pts</span></div>
+            <div class="metric-sub">挂单 {{ gridView.order_count }} 个</div>
           </div>
           <div class="metric-card neutral-card">
             <div class="metric-label">当前价格</div>
-            <div class="metric-value price-val">{{ exness.gridStatus.current_price }}</div>
-            <div class="metric-sub">{{ exness.gridStatus.symbol }}</div>
+            <div class="metric-value price-val">{{ gridView.current_price }}</div>
+            <div class="metric-sub">{{ gridView.symbol }}</div>
           </div>
           <div class="metric-card neutral-card">
             <div class="metric-label">账户净值</div>
-            <div class="metric-value">{{ exness.gridStatus.equity }}</div>
-            <div class="metric-sub">余额 {{ exness.gridStatus.balance }}</div>
+            <div class="metric-value">{{ gridView.equity }}</div>
+            <div class="metric-sub">余额 {{ gridView.balance }}</div>
           </div>
         </div>
 
-        <!-- 网格持仓列表 -->
-        <div v-if="exness.gridStatus.positions.length" class="grid-section">
-          <div class="section-title">网格持仓 ({{ exness.gridStatus.positions.length }})</div>
+        <!-- 网格持仓列表：容器常驻，空态用占位行填充，行数变化不再整块出现/消失 -->
+        <div class="grid-section">
+          <div class="section-title">网格持仓 ({{ gridView.positions.length }})</div>
           <table class="grid-table">
             <thead><tr><th>方向</th><th>手数</th><th>开仓价</th><th>现价</th><th>TP</th><th>SL</th><th>浮盈</th></tr></thead>
             <tbody>
-              <tr v-for="p in exness.gridStatus.positions" :key="p.ticket">
+              <tr v-for="p in gridView.positions" :key="p.ticket">
                 <td><span class="badge" :class="p.type === 'BUY' ? 'badge-buy' : 'badge-sell'">{{ p.type }}</span></td>
                 <td>{{ p.volume }}</td>
                 <td>{{ p.price_open }}</td>
@@ -158,33 +161,33 @@
                 <td class="sl">{{ p.sl }}</td>
                 <td :class="p.profit >= 0 ? 'up' : 'down'">{{ fmtPnl(p.profit) }}</td>
               </tr>
+              <tr v-if="!gridView.positions.length" class="placeholder-row">
+                <td colspan="7">— 暂无持仓 —</td>
+              </tr>
             </tbody>
           </table>
         </div>
 
-        <!-- 挂单列表 -->
-        <div v-if="exness.gridStatus.pending_orders.length" class="grid-section">
-          <div class="section-title">网格挂单 ({{ exness.gridStatus.pending_orders.length }})</div>
+        <!-- 网格挂单列表：容器常驻，空态用占位行填充 -->
+        <div class="grid-section">
+          <div class="section-title">网格挂单 ({{ gridView.pending_orders.length }})</div>
           <table class="grid-table">
             <thead><tr><th>类型</th><th>手数</th><th>挂单价</th><th>TP</th><th>SL</th></tr></thead>
             <tbody>
-              <tr v-for="o in exness.gridStatus.pending_orders" :key="o.ticket">
+              <tr v-for="o in gridView.pending_orders" :key="o.ticket">
                 <td><span class="badge" :class="o.type === 'BUY_LIMIT' ? 'badge-buy' : 'badge-sell'">{{ o.type }}</span></td>
                 <td>{{ o.volume }}</td>
                 <td>{{ o.price }}</td>
                 <td class="tp">{{ o.tp }}</td>
                 <td class="sl">{{ o.sl }}</td>
               </tr>
+              <tr v-if="!gridView.pending_orders.length" class="placeholder-row">
+                <td colspan="5">— 暂无挂单 —</td>
+              </tr>
             </tbody>
           </table>
         </div>
-
-        <div v-if="!exness.gridStatus.positions.length && !exness.gridStatus.pending_orders.length" class="empty-hint">
-          策略未运行或暂无持仓/挂单
-        </div>
       </div>
-
-      <div v-else-if="!gridCollapsed && !exness.gridError" class="kline-loading">加载网格状态中…</div>
     </section>
 
     <!-- 账户信息 -->
@@ -492,6 +495,35 @@ const props = defineProps({
 const exness = useExnessStore()
 
 const nonBtcStrategies = computed(() => exness.strategies || {})
+
+// 网格监控常驻视图：gridStatus 未到达或字段缺失时用占位值补齐，
+// 让模板结构始终稳定，数据刷新只改文本、不卸载 DOM（消除闪烁）。
+const GRID_PLACEHOLDER = {
+  symbol: '--',
+  current_price: '--',
+  equity: '--',
+  balance: '--',
+  total_pnl: 0,
+  floating_pnl: 0,
+  today_realized: 0,
+  position_count: 0,
+  order_count: 0,
+  trend: 'neutral',
+  ema50: '--',
+  atr_step_points: '--',
+  updated_at: '',
+  positions: [],
+  pending_orders: [],
+}
+const gridView = computed(() => {
+  const g = exness.gridStatus || {}
+  return {
+    ...GRID_PLACEHOLDER,
+    ...g,
+    positions: Array.isArray(g.positions) ? g.positions : [],
+    pending_orders: Array.isArray(g.pending_orders) ? g.pending_orders : [],
+  }
+})
 
 const chartEl = ref(null)
 const gridCollapsed = ref(false)
@@ -1470,35 +1502,9 @@ function startTickWs() {
       if (payload?.type !== 'tick') return
       wsLastTickAt.value = Date.now()
 
-      // 价格每个 tick 都更新（即使没有 last_bar）
-      if (payload.tick) {
-        const t = payload.tick
-        const mid = (Number(t.bid || 0) + Number(t.ask || 0)) / 2
-        if (Number.isFinite(mid) && mid > 0) {
-          if (exness.gridStatus) {
-            exness.gridStatus.current_price = Number(mid.toFixed(2))
-          } else {
-            exness.gridStatus = {
-              symbol: payload.symbol || exness.klinesSymbol,
-              current_price: Number(mid.toFixed(2)),
-              balance: 0,
-              equity: 0,
-              floating_pnl: 0,
-              today_realized: 0,
-              today_trades: 0,
-              total_pnl: 0,
-              trend: 'neutral',
-              ema50: 0,
-              atr_step_points: 0,
-              positions: [],
-              pending_orders: [],
-              position_count: 0,
-              order_count: 0,
-              updated_at: new Date().toISOString(),
-            }
-          }
-        }
-      }
+      // tick 只负责 K 线 / 账户 / 成交标记。网格监控数据只由 /ws/exness/grid
+      // 与 /api/grid/status 写入 gridStatus——两条流口径不同（全部持仓 vs 仅网格
+      // magic），此前每 100ms 互相覆盖 positions，导致持仓表格行数反复横跳（闪烁）。
 
       const bar = payload.last_bar
       if (!bar || !candleSeries) return
@@ -1538,27 +1544,15 @@ function startTickWs() {
           exness.account.updated_at = brief.updated_at
         }
 
-        // 同步到网格卡片，保证总览面板实时变化
-        if (exness.gridStatus) {
-          exness.gridStatus.balance = brief.balance
-          exness.gridStatus.equity = brief.equity
-          exness.gridStatus.updated_at = brief.updated_at
-        }
+        // 注意：不要再写 gridStatus。账户卡片走 exness.account，
+        // 网格卡片的余额/净值/更新时间统一由 grid 数据流提供。
       }
 
       if (Array.isArray(payload.positions)) {
         exness.positions = payload.positions
         onPositionsChanged(payload.positions)
-
-        // 持仓浮盈/总盈亏实时同步到下方总览卡片（原地更新，避免整块闪烁）
-        const floating = payload.positions.reduce((s, p) => s + Number(p?.profit || 0), 0)
-        if (exness.gridStatus) {
-          const todayRealized = Number(exness.gridStatus.today_realized || 0)
-          exness.gridStatus.floating_pnl = Number(floating.toFixed(2))
-          exness.gridStatus.position_count = payload.positions.length
-          exness.gridStatus.total_pnl = Number((todayRealized + floating).toFixed(2))
-          exness.gridStatus.positions = payload.positions
-        }
+        // 这里的 positions 是「全部策略持仓」，仅用于 K 线成交标记；
+        // 网格持仓列表必须由 gridStatus.positions（仅网格 magic）提供，切勿混写。
       }
     } catch {
       // ignore
@@ -2048,5 +2042,15 @@ onBeforeUnmount(() => {
 .tp { color: #22c55e; }
 .sl { color: #f43f5e; }
 .empty-hint { text-align: center; padding: 24px 0; color: #475569; font-size: 13px; }
+
+/* 占位行：持仓/挂单为空时保留结构，避免行数变化导致整块闪烁 */
+.placeholder-row td {
+  text-align: center;
+  padding: 12px 8px;
+  color: #475569;
+  font-size: 12px;
+}
+/* 数值等宽：刷新时只变数字、不抖动宽度 */
+.grid-table td, .metric-value { font-variant-numeric: tabular-nums; }
 </style>
 
