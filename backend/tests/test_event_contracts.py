@@ -22,8 +22,9 @@ class EventContractsTests(unittest.TestCase):
                     [('BTCUSDT', 'win', '8.00', 'event_direction')] * 205
                     + [('ETHUSDT', 'loss', '-10.00', None), ('ETHUSDT', 'tie', '0.00', None)],
                 )
-            with patch.object(service, 'settle_due', return_value=[]):
+            with patch.object(service, 'settle_due', return_value=[]) as settle:
                 default = service.list()
+                settle.assert_not_called()  # 查询接口只读，不触发外部行情或结算
                 self.assertEqual(len(default['contracts']), 200)
                 stats = {'total': 207, 'strategy': 205, 'manual': 2, 'pending': 0,
                          'wins': 205, 'losses': 1, 'ties': 1}
@@ -50,6 +51,7 @@ class EventContractsTests(unittest.TestCase):
                 def futures_aggregate_trades(self, **kwargs):
                     return [{'p': '110', 'T': kwargs['startTime'] + 5}]
             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
+                self.assertEqual(service.settle_due(), [])
                 snapshot = service.list()
                 result = {r['id']: r for r in snapshot['contracts']}
                 self.assertEqual((result[up['id']]['status'], result[up['id']]['profit']), ('win', '8.00'))
@@ -98,7 +100,25 @@ class EventContractsTests(unittest.TestCase):
                     return []
             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
                 self.assertEqual(service.settle_due(), [contract['id']])
-                self.assertEqual(service.list()['contracts'][0]['status'], 'open')
+                snapshot = service.list()
+                self.assertEqual(snapshot['contracts'][0]['status'], 'open')
+                self.assertEqual(snapshot['contracts'][0]['failure_count'], 1)
+                self.assertEqual(snapshot['settlement_errors'], [contract['id']])
+
+    def test_trade_before_expiry_is_not_used_for_settlement(self):
+        """结算只认成交时间 >= 到期点的首笔成交，不能用到期前候选价。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            service = EventContracts(tmp)
+            with patch.object(service, 'quote', return_value={'price': '100', 'time': 1000000}), patch('event_contracts.time.time', return_value=1000):
+                contract = service.open('BTCUSDT', 'UP', 10)
+            class Client:
+                def futures_aggregate_trades(self, **kwargs):
+                    return [{'p': '99', 'T': kwargs['startTime'] - 1},
+                            {'p': '110', 'T': kwargs['startTime']}]
+            with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
+                self.assertEqual(service.settle_due(), [])
+                result = service.by_id(contract['id'])
+            self.assertEqual((result['status'], result['settlement_price']), ('win', '110'))
 
     def test_legacy_spot_position_keeps_original_price_source(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,6 +131,7 @@ class EventContractsTests(unittest.TestCase):
                 def futures_aggregate_trades(self, **kwargs):
                     raise AssertionError('legacy spot contracts must not use futures')
             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=601):
+                service.settle_due()
                 result = service.list()['contracts'][0]
             self.assertEqual((result['price_source'], result['status']), ('spot', 'win'))
 

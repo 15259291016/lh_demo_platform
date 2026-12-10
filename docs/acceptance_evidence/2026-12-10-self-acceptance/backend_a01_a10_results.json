@@ -1,0 +1,691 @@
+{
+  "generated_at_beijing": "2026-12-10 14:40:21",
+  "a01_to_a10": [
+    {
+      "case": "A01 开仓占用 30.00 U、可用 470.00 U",
+      "status": "PASS",
+      "detail": "reserved=30 available=470.00"
+    },
+    {
+      "case": "A01 赢/输/平分别结算",
+      "status": "PASS",
+      "detail": "['win', 'loss', 'tie']"
+    },
+    {
+      "case": "A01 无结算失败且净盈亏 -2.00 U",
+      "status": "PASS",
+      "detail": "errors=[] pnl=-2.00"
+    },
+    {
+      "case": "A01 结算后账面/可用 498.00 U、占用 0",
+      "status": "PASS",
+      "detail": "{'initial_balance': '500.00', 'reserved': '0', 'realized_pnl': '-2.00', 'wallet_balance': '498.00', 'available_balance': '498.00'}"
+    },
+    {
+      "case": "A02 并发+重启三笔只入账一次",
+      "status": "PASS",
+      "detail": "states=['win', 'loss', 'tie'] profits=['8.00', '-10.00', '0.00'] again=[]"
+    },
+    {
+      "case": "A02 入账时间与首次成功一致且余额不重复变化",
+      "status": "PASS",
+      "detail": "times=[1800000600001, 1800000600002, 1800000600003] wallet=498.00"
+    },
+    {
+      "case": "A03 故障可见且保留最后成功价",
+      "status": "PASS",
+      "detail": "{'symbol': 'BTCUSDT', 'status': 'unavailable', 'source': 'usdm_futures', 'last_price': '100', 'last_trade_at_ms': 1800000000000, 'last_success_at_ms': 1796884788642, 'last_attempt_at_ms': 1796884788655, 'failure_code': 'ReadTimeout', 'as_of_ms': 1800000001000}"
+    },
+    {
+      "case": "A03 手动/自动均不得用缓存价开仓",
+      "status": "PASS",
+      "detail": "contracts=0"
+    },
+    {
+      "case": "A03 运营卡与报价详情只读、不触发外部行情",
+      "status": "PASS",
+      "detail": "unavailable"
+    },
+    {
+      "case": "A04 失败保持 open 且占用本金、记录重试计划",
+      "status": "PASS",
+      "detail": "count=1 next=1800000615001"
+    },
+    {
+      "case": "A04 到期 60 秒提示、300 秒高亮积压口径正确",
+      "status": "PASS",
+      "detail": "60s=60000 300s=300000"
+    },
+    {
+      "case": "A04 恢复后按原到期点首笔合格成交、只结算一次",
+      "status": "PASS",
+      "detail": "seen=[1800000600000] status=win"
+    },
+    {
+      "case": "A05 现货单按现货价、合约单按合约价各自结算",
+      "status": "PASS",
+      "detail": "[{'market': 'spot', 'symbol': 'BTCUSDT', 'start_time': 1800000600000}, {'market': 'usdm_futures', 'symbol': 'BTCUSDT', 'start_time': 1800000600000}]"
+    },
+    {
+      "case": "A05 两条行情入口分别调用且忽略到期前候选",
+      "status": "PASS",
+      "detail": "[{'market': 'spot', 'symbol': 'BTCUSDT', 'start_time': 1800000600000}, {'market': 'usdm_futures', 'symbol': 'BTCUSDT', 'start_time': 1800000600000}]"
+    },
+    {
+      "case": "A06 上一天只记开仓、不记次日收益",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "case": "A06 次日记策略结算收益、手动单不进策略漏斗",
+      "status": "PASS",
+      "detail": "{'hold': 0, 'directional': 0, 'opened': 0, 'blocked': 0, 'failed_attempts': 0, 'settled': 1, 'wins': 1, 'losses': 0, 'ties': 0, 'realized_pnl': '8.00', 'blocked_by_reason': {}, 'decision_freshness': 'fresh'}"
+    },
+    {
+      "case": "A06 手动与跨日积压共用资金/积压",
+      "status": "PASS",
+      "detail": "{'overdue_count': 2, 'oldest_delay_ms': 660002, 'manual_count': 1, 'strategy_count': 1, 'overdue_principal': '20.00'}"
+    },
+    {
+      "case": "A06 策略结算下钻与卡片同口径（策略 1 / 全部 2）",
+      "status": "PASS",
+      "detail": "card=1 strategy=1 all=2"
+    },
+    {
+      "case": "A06 跨日积压下钻覆盖全部到期单（卡 2 / 明细 2）",
+      "status": "PASS",
+      "detail": "card=2 overdue_only=2 inherited_window=1"
+    },
+    {
+      "case": "A07 BTC 漏斗计数正确",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "case": "A07 ETH 无决策与覆盖情况",
+      "status": "PASS",
+      "detail": "{'hold': 0, 'directional': 0, 'opened': 0, 'blocked': 0, 'failed_attempts': 0, 'settled': 0, 'wins': 0, 'losses': 0, 'ties': 0, 'realized_pnl': '0.00', 'blocked_by_reason': {}, 'decision_freshness': 'fresh'}"
+    },
+    {
+      "case": "A07 明细与卡片同口径",
+      "status": "PASS",
+      "detail": "{'hold': 2, 'directional': 3, 'opened': 1, 'blocked': 2}"
+    },
+    {
+      "case": "A07 采样边界：恰好等于采样时刻不计入",
+      "status": "PASS",
+      "detail": "card=0 detail=0"
+    },
+    {
+      "case": "A07 采样边界：早 1 毫秒计入且卡片明细一致",
+      "status": "PASS",
+      "detail": "card=1 detail=1"
+    },
+    {
+      "case": "A07 采样边界：UTC 跨日归属不串日",
+      "status": "PASS",
+      "detail": "prev=1/1 next=0/0"
+    },
+    {
+      "case": "A08 保存配置不自动恢复且连亏重置点不变",
+      "status": "PASS",
+      "detail": "paused=consecutive_losses reset=7/123 audits=1"
+    },
+    {
+      "case": "A08 显式恢复生效并留痕",
+      "status": "PASS",
+      "detail": ""
+    },
+    {
+      "case": "A08 保存与恢复均有审计",
+      "status": "PASS",
+      "detail": "[('resume', 'resumed'), ('configure', 'saved')]"
+    },
+    {
+      "case": "A09 新增到期积压使恢复被拒绝",
+      "status": "PASS",
+      "detail": "[{'code': 'settlement_pending', 'label': '存在到期待结算订单', 'count': 1}]"
+    },
+    {
+      "case": "A09 阻塞结果进审计",
+      "status": "PASS",
+      "detail": "['settlement_pending']"
+    },
+    {
+      "case": "A09 当日亏损仍达限额时保持暂停",
+      "status": "PASS",
+      "detail": "daily_loss_limit"
+    },
+    {
+      "case": "A10 账本读取失败固定提示不泄露路径",
+      "status": "PASS",
+      "detail": "事件合约运营数据读取失败，请稍后重试"
+    },
+    {
+      "case": "A10 HTTP 契约（401/200/422）",
+      "status": "PASS",
+      "detail": "{'before_login': 401, 'operations': 200, 'quote': 200, 'decisions': 200, 'audit': 200, 'bad_result': 422, 'bad_range': 422}"
+    },
+    {
+      "case": "A10 错误响应不泄露路径或凭据",
+      "status": "PASS",
+      "detail": "[]"
+    },
+    {
+      "case": "A10 模型离线时运营与订单可查",
+      "status": "PASS",
+      "detail": ""
+    }
+  ],
+  "a01_to_a10_summary": "35/35 PASS",
+  "a11": {
+    "case": "A11",
+    "checked_at_beijing": "2026-12-10 14:39:51",
+    "environment": "当前自测环境；未使用跨市场兜底",
+    "market": "Binance U 本位永续主网公开行情（fapi.binance.com）",
+    "required_flow": "完整 10 分钟 BTCUSDT 本地模拟单：开仓价/成交时间/到期点/结算成交/余额对账",
+    "probes": [
+      {
+        "endpoint": "https://fapi.binance.com/fapi/v1/time",
+        "started_at_beijing": "2026-12-10 14:39:51",
+        "error_type": "ReadTimeout",
+        "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+        "elapsed_seconds": 10.015
+      },
+      {
+        "endpoint": "https://fapi.binance.com/fapi/v1/recentTrades?symbol=BTCUSDT&limit=1",
+        "started_at_beijing": "2026-12-10 14:39:51",
+        "error_type": "ReadTimeout",
+        "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+        "elapsed_seconds": 10.022
+      },
+      {
+        "endpoint": "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1",
+        "started_at_beijing": "2026-12-10 14:39:51",
+        "error_type": "ReadTimeout",
+        "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+        "elapsed_seconds": 10.022
+      }
+    ],
+    "result": "BLOCKED",
+    "reason": "同源 U 本位主网公开行情端点不可达；未做测试网或现货跨市场兜底。",
+    "retest": {
+      "owner": "行情与结算负责人",
+      "plan": "在可访问 fapi.binance.com 的环境重复 A11；保持原 600000ms 到期点，等待结算任务正常执行；采集最近成交/聚合成交请求、订单 ID、开仓/结算价与时间、余额前后值。"
+    }
+  },
+  "evidence": {
+    "A01 开仓占用 30.00 U、可用 470.00 U": {
+      "orders": [
+        {
+          "id": 1,
+          "symbol": "BTCUSDT",
+          "direction": "UP",
+          "amount": "10",
+          "payout_rate": "0.8",
+          "entry_price": "100",
+          "opened_at": 1800000000000,
+          "expires_at": 1800000600000,
+          "status": "open",
+          "settlement_price": null,
+          "settlement_at": null,
+          "profit": null,
+          "price_source": "usdm_futures",
+          "settled_recorded_at": null,
+          "strategy_id": null,
+          "signal_candle": null
+        },
+        {
+          "id": 2,
+          "symbol": "BTCUSDT",
+          "direction": "UP",
+          "amount": "10",
+          "payout_rate": "0.8",
+          "entry_price": "100",
+          "opened_at": 1800000000000,
+          "expires_at": 1800000600000,
+          "status": "open",
+          "settlement_price": null,
+          "settlement_at": null,
+          "profit": null,
+          "price_source": "usdm_futures",
+          "settled_recorded_at": null,
+          "strategy_id": null,
+          "signal_candle": null
+        },
+        {
+          "id": 3,
+          "symbol": "BTCUSDT",
+          "direction": "UP",
+          "amount": "10",
+          "payout_rate": "0.8",
+          "entry_price": "100",
+          "opened_at": 1800000000000,
+          "expires_at": 1800000600000,
+          "status": "open",
+          "settlement_price": null,
+          "settlement_at": null,
+          "profit": null,
+          "price_source": "usdm_futures",
+          "settled_recorded_at": null,
+          "strategy_id": null,
+          "signal_candle": null
+        }
+      ],
+      "expiry_ms": 1800000600000,
+      "account_before": {
+        "initial_balance": "500.00",
+        "reserved": "30",
+        "realized_pnl": "0",
+        "wallet_balance": "500.00",
+        "available_balance": "470.00"
+      }
+    },
+    "A01 赢/输/平分别结算": {
+      "settlement_trades": [
+        "101",
+        "99",
+        "100"
+      ],
+      "statuses": [
+        "win",
+        "loss",
+        "tie"
+      ]
+    },
+    "A01 结算后账面/可用 498.00 U、占用 0": {
+      "account_after": {
+        "initial_balance": "500.00",
+        "reserved": "0",
+        "realized_pnl": "-2.00",
+        "wallet_balance": "498.00",
+        "available_balance": "498.00"
+      },
+      "details": [
+        {
+          "id": 1,
+          "status": "win",
+          "settlement_price": "101",
+          "settlement_at": 1800000600001,
+          "profit": "8.00"
+        },
+        {
+          "id": 2,
+          "status": "loss",
+          "settlement_price": "99",
+          "settlement_at": 1800000600002,
+          "profit": "-10.00"
+        },
+        {
+          "id": 3,
+          "status": "tie",
+          "settlement_price": "100",
+          "settlement_at": 1800000600003,
+          "profit": "0.00"
+        }
+      ]
+    },
+    "A02 并发+重启三笔只入账一次": {
+      "callers": 2,
+      "market_calls": [
+        {
+          "price": "101",
+          "start_time": 1800000600000,
+          "at": 1800000600001
+        },
+        {
+          "price": "99",
+          "start_time": 1800000600000,
+          "at": 1800000600002
+        },
+        {
+          "price": "100",
+          "start_time": 1800000600000,
+          "at": 1800000600003
+        }
+      ],
+      "again_errors": [],
+      "final": [
+        {
+          "id": 1,
+          "status": "win",
+          "settlement_price": "101",
+          "settlement_at": 1800000600001,
+          "profit": "8.00"
+        },
+        {
+          "id": 2,
+          "status": "loss",
+          "settlement_price": "99",
+          "settlement_at": 1800000600002,
+          "profit": "-10.00"
+        },
+        {
+          "id": 3,
+          "status": "tie",
+          "settlement_price": "100",
+          "settlement_at": 1800000600003,
+          "profit": "0.00"
+        }
+      ]
+    },
+    "A02 入账时间与首次成功一致且余额不重复变化": {
+      "settlement_at_ms": [
+        1800000600001,
+        1800000600002,
+        1800000600003
+      ],
+      "wallet_balance": "498.00"
+    },
+    "A03 故障可见且保留最后成功价": {
+      "last_success_quote": {
+        "symbol": "BTCUSDT",
+        "price": "100",
+        "time": 1800000000000,
+        "fetched_at_ms": 1796884788642,
+        "source": "Binance U本位永续合约主网公开成交价"
+      },
+      "quote_status": {
+        "symbol": "BTCUSDT",
+        "status": "unavailable",
+        "source": "usdm_futures",
+        "last_price": "100",
+        "last_trade_at_ms": 1800000000000,
+        "last_success_at_ms": 1796884788642,
+        "last_attempt_at_ms": 1796884788655,
+        "failure_code": "ReadTimeout",
+        "as_of_ms": 1800000001000
+      }
+    },
+    "A03 手动/自动均不得用缓存价开仓": {
+      "manual_blocked": true,
+      "auto_blocked": true,
+      "contract_count": 0
+    },
+    "A03 运营卡与报价详情只读、不触发外部行情": {
+      "quote_status": {
+        "symbol": "BTCUSDT",
+        "status": "unavailable",
+        "source": "usdm_futures",
+        "last_price": "100",
+        "last_trade_at_ms": 1800000000000,
+        "last_success_at_ms": 1796884788642,
+        "last_attempt_at_ms": 1800000000000,
+        "failure_code": "ReadTimeout",
+        "as_of_ms": 1800000001000
+      },
+      "orders_count": 0
+    },
+    "A04 失败保持 open 且占用本金、记录重试计划": {
+      "contract_id": 1,
+      "failure": {
+        "id": 1,
+        "symbol": "BTCUSDT",
+        "direction": "UP",
+        "amount": "10",
+        "payout_rate": "0.8",
+        "entry_price": "100",
+        "opened_at": 1800000000000,
+        "expires_at": 1800000600000,
+        "status": "open",
+        "settlement_price": null,
+        "settlement_at": null,
+        "profit": null,
+        "price_source": "usdm_futures",
+        "settled_recorded_at": null,
+        "strategy_id": null,
+        "signal_candle": null,
+        "failure_code": "ReadTimeout",
+        "last_attempt_at_ms": 1800000600001,
+        "next_attempt_at_ms": 1800000615001,
+        "failure_count": 1
+      },
+      "reserved": "10"
+    },
+    "A04 到期 60 秒提示、300 秒高亮积压口径正确": {
+      "at_60s": {
+        "overdue_count": 1,
+        "oldest_delay_ms": 60000,
+        "manual_count": 1,
+        "strategy_count": 0,
+        "overdue_principal": "10.00"
+      },
+      "at_300s": {
+        "overdue_count": 1,
+        "oldest_delay_ms": 300000,
+        "manual_count": 1,
+        "strategy_count": 0,
+        "overdue_principal": "10.00"
+      }
+    },
+    "A04 恢复后按原到期点首笔合格成交、只结算一次": {
+      "requested_start_times": [
+        1800000600000
+      ],
+      "again_errors": [],
+      "status": "win",
+      "settlement_at_ms": 1800000600000
+    },
+    "A05 现货单按现货价、合约单按合约价各自结算": {
+      "market_calls": [
+        {
+          "market": "spot",
+          "symbol": "BTCUSDT",
+          "start_time": 1800000600000
+        },
+        {
+          "market": "usdm_futures",
+          "symbol": "BTCUSDT",
+          "start_time": 1800000600000
+        }
+      ],
+      "spot": {
+        "id": 1,
+        "price_source": "spot",
+        "status": "win",
+        "settlement_price": "110",
+        "settlement_at": 1800000600000
+      },
+      "futures": {
+        "id": 2,
+        "price_source": "usdm_futures",
+        "status": "loss",
+        "settlement_price": "90",
+        "settlement_at": 1800000600000
+      }
+    },
+    "A06 手动与跨日积压共用资金/积压": {
+      "utc_day_start_ms": 1799971200000,
+      "previous_day": "2027-01-14",
+      "current_day": "2027-01-15",
+      "boundary_open_at_ms": 1799971199999,
+      "settlement": {
+        "overdue_count": 2,
+        "oldest_delay_ms": 660002,
+        "manual_count": 1,
+        "strategy_count": 1,
+        "overdue_principal": "20.00"
+      },
+      "account": {
+        "initial_balance": "500.00",
+        "reserved": "20.00",
+        "realized_pnl": "-2.00",
+        "wallet_balance": "498.00",
+        "available_balance": "478.00"
+      }
+    },
+    "A06 策略结算下钻与卡片同口径（策略 1 / 全部 2）": {
+      "card_settled": 1,
+      "strategy_matches": 1,
+      "all_matches": 2
+    },
+    "A06 跨日积压下钻覆盖全部到期单（卡 2 / 明细 2）": {
+      "card_overdue": 2,
+      "overdue_only_matches": 2,
+      "inherited_window_matches": 1
+    },
+    "A07 明细与卡片同口径": {
+      "matches": {
+        "hold": 2,
+        "directional": 3,
+        "opened": 1,
+        "blocked": 2
+      },
+      "all_decisions": 5,
+      "coverage": "fresh"
+    },
+    "A07 采样边界：恰好等于采样时刻不计入": {
+      "decided_at_ms": 1799974800000,
+      "as_of_ms": 1799974800000,
+      "card": 0,
+      "detail_matches": 0
+    },
+    "A07 采样边界：早 1 毫秒计入且卡片明细一致": {
+      "decided_at_ms": 1799974799999,
+      "as_of_ms": 1799974800000,
+      "card": 1,
+      "detail_matches": 1
+    },
+    "A07 采样边界：UTC 跨日归属不串日": {
+      "decided_at_ms": 1799971199998,
+      "previous_as_of_ms": 1799971199999,
+      "previous_day_card": 1,
+      "previous_day_matches": 1,
+      "next_as_of_ms": 1799974800000,
+      "next_day_card": 0,
+      "next_day_matches": 0
+    },
+    "A08 保存配置不自动恢复且连亏重置点不变": {
+      "initial": {
+        "paused": "consecutive_losses",
+        "streak_reset_id": 7,
+        "streak_reset_at": 123
+      },
+      "saved": {
+        "paused": "consecutive_losses",
+        "config": {
+          "btc_amount": "12.00",
+          "eth_amount": "10.00",
+          "daily_loss_limit": "50.00",
+          "daily_profit_limit": null,
+          "consecutive_losses": 3
+        },
+        "streak_reset_id": 7,
+        "streak_reset_at": 123
+      },
+      "audit_actions": [
+        "configure"
+      ]
+    },
+    "A08 保存与恢复均有审计": {
+      "events": [
+        {
+          "id": 2,
+          "at_ms": 1800000000000,
+          "action": "resume",
+          "channel": "web",
+          "result": "resumed",
+          "reason": null
+        },
+        {
+          "id": 1,
+          "at_ms": 1800000000000,
+          "action": "configure",
+          "channel": "web",
+          "result": "saved",
+          "reason": null
+        }
+      ]
+    },
+    "A09 新增到期积压使恢复被拒绝": {
+      "resume_preview": {
+        "pause_reason": "consecutive_losses",
+        "daily_pnl": "0",
+        "daily_loss_limit": "30",
+        "daily_profit_limit": null,
+        "overdue_count": 1,
+        "blockers": [
+          {
+            "code": "settlement_pending",
+            "label": "存在到期待结算订单",
+            "count": 1
+          }
+        ],
+        "can_resume": false
+      },
+      "http_semantics": "409"
+    },
+    "A09 当日亏损仍达限额时保持暂停": {
+      "resume_blocked": "daily_loss_limit",
+      "paused": "daily_loss_limit",
+      "audit": [
+        {
+          "id": 1,
+          "at_ms": 1800000000000,
+          "action": "resume",
+          "channel": "web",
+          "actor": null,
+          "before_json": "\"consecutive_losses\"",
+          "after_json": "\"daily_loss_limit\"",
+          "result": "blocked",
+          "reason": "daily_loss_limit"
+        }
+      ]
+    },
+    "A10 HTTP 契约（401/200/422）": {
+      "status_codes": {
+        "before_login": 401,
+        "operations": 200,
+        "quote": 200,
+        "decisions": 200,
+        "audit": 200,
+        "bad_result": 422,
+        "bad_range": 422
+      },
+      "response_excerpts": {
+        "operations": "{\"as_of_ms\":1796884791644,\"as_of_beijing\":\"2026-12-10 14:39:51\",\"utc_day_start_ms\":1796860800000,\"utc_day\":\"2026-12-10\",\"process\":{\"code\":\"no_decisions\",\"label\":\"暂无决策记录\",\"sampled_at_ms\":1796884791580,\"coverage_60m\":{\"status\":\"none\",\"intervals\":[],\"gaps\":[]}},\"quotes\":{\"BTCUSDT\":{\"symbol\":\"BTCUSDT\",\"",
+        "quote": "{\"symbol\":\"BTCUSDT\",\"status\":\"unknown\",\"source\":\"usdm_futures\",\"last_price\":null,\"last_trade_at_ms\":null,\"last_success_at_ms\":null,\"last_attempt_at_ms\":null,\"failure_code\":null,\"as_of_ms\":1796884791670}",
+        "decisions": "{\"decisions\":[],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":0}}",
+        "audit": "{\"events\":[],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":0}}",
+        "bad_result": "{\"detail\":[{\"type\":\"literal_error\",\"loc\":[\"query\",\"result\"],\"msg\":\"Input should be 'hold', 'opened', 'blocked' or 'directional'\",\"input\":\"bogus\",\"ctx\":{\"expected\":\"'hold', 'opened', 'blocked' or 'directional'\"}}]}",
+        "bad_range": "{\"detail\":\"时间范围无效，from_ms 必须小于 to_ms\"}"
+      }
+    },
+    "A11": {
+      "case": "A11",
+      "checked_at_beijing": "2026-12-10 14:39:51",
+      "environment": "当前自测环境；未使用跨市场兜底",
+      "market": "Binance U 本位永续主网公开行情（fapi.binance.com）",
+      "required_flow": "完整 10 分钟 BTCUSDT 本地模拟单：开仓价/成交时间/到期点/结算成交/余额对账",
+      "probes": [
+        {
+          "endpoint": "https://fapi.binance.com/fapi/v1/time",
+          "started_at_beijing": "2026-12-10 14:39:51",
+          "error_type": "ReadTimeout",
+          "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+          "elapsed_seconds": 10.015
+        },
+        {
+          "endpoint": "https://fapi.binance.com/fapi/v1/recentTrades?symbol=BTCUSDT&limit=1",
+          "started_at_beijing": "2026-12-10 14:39:51",
+          "error_type": "ReadTimeout",
+          "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+          "elapsed_seconds": 10.022
+        },
+        {
+          "endpoint": "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1",
+          "started_at_beijing": "2026-12-10 14:39:51",
+          "error_type": "ReadTimeout",
+          "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+          "elapsed_seconds": 10.022
+        }
+      ],
+      "result": "BLOCKED",
+      "reason": "同源 U 本位主网公开行情端点不可达；未做测试网或现货跨市场兜底。",
+      "retest": {
+        "owner": "行情与结算负责人",
+        "plan": "在可访问 fapi.binance.com 的环境重复 A11；保持原 600000ms 到期点，等待结算任务正常执行；采集最近成交/聚合成交请求、订单 ID、开仓/结算价与时间、余额前后值。"
+      }
+    }
+  }
+}

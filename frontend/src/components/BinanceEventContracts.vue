@@ -15,11 +15,25 @@
       <label>每日止盈（USDT） <input v-model="riskDraft.daily_profit_limit" type="number" min="0.01" max="100000" step="0.01" placeholder="未启用"></label>
       <label>每日止损（USDT） <input v-model="riskDraft.daily_loss_limit" type="number" min="0.01" max="100000" step="0.01"></label>
       <label>连续亏损暂停 <input v-model.number="riskDraft.consecutive_losses" type="number" min="1" step="1"></label>
-      <button type="submit" class="refresh-btn" :disabled="riskBusy">确认保存并恢复</button>
+      <button type="submit" class="refresh-btn" :disabled="saveBusy || resumeBusy">{{ saveBusy ? '保存中…' : '仅保存配置' }}</button>
       <span>风控状态：{{ pauseLabels[risk.paused] ?? risk.paused ?? '未暂停' }}</span>
-      <button v-if="risk.paused" type="button" class="refresh-btn" :disabled="riskBusy" @click="resumeRisk">手动恢复</button>
     </form>
     <p v-if="risk?.config" class="notice">当前生效配置：BTC 每笔 {{ risk.config.btc_amount }} U · ETH 每笔 {{ risk.config.eth_amount }} U · 每日止损 {{ risk.config.daily_loss_limit }} U · 每日止盈 {{ risk.config.daily_profit_limit ?? '未启用' }} U · 连亏暂停 {{ risk.config.consecutive_losses }} 笔</p>
+    <div v-if="risk?.paused" class="resume-box">
+      <b>恢复前确认：{{ pauseLabels[risk.paused] ?? risk.paused }}</b>
+      <span>UTC 日盈亏 {{ risk.resume_preview?.daily_pnl ?? '—' }} U · 日止损 {{ risk.resume_preview?.daily_loss_limit ?? '—' }} U · 日止盈 {{ risk.resume_preview?.daily_profit_limit ?? '未启用' }} U · 到期待结算 {{ risk.resume_preview?.overdue_count ?? 0 }} 笔</span>
+      <span v-if="risk.resume_preview?.blockers?.length" class="error-tip">当前阻塞：{{ risk.resume_preview.blockers.map(b => b.label).join('、') }}</span>
+      <button type="button" class="refresh-btn" :disabled="saveBusy || resumeBusy" @click="resumeRisk">{{ resumeBusy ? '恢复中…' : '恢复策略' }}</button>
+    </div>
+    <p v-else-if="risk" class="notice">当前未暂停，无需恢复；保存配置不会触发恢复。</p>
+    <div v-if="auditEvents.length" class="audit-box">
+      <b>操作审计（最近 {{ auditEvents.length }} 条，UTC 时间按北京时间展示）</b>
+      <ul>
+        <li v-for="event in auditEvents" :key="event.id">
+          {{ date(event.at_ms) }} · {{ event.action === 'configure' ? '保存配置' : '恢复策略' }} · {{ event.channel }} · {{ event.result }}{{ event.reason ? ' · ' + (pauseLabels[event.reason] ?? event.reason) : '' }}
+        </li>
+      </ul>
+    </div>
     <p v-if="riskMessage" class="notice" role="status">{{ riskMessage }}</p>
     <div class="diagnosis-entry">
       <button type="button" class="refresh-btn" :disabled="diagLoading" @click="toggleDiagnosis">
@@ -73,9 +87,13 @@
           <p class="notice">数据覆盖 {{ coverageLabel(diag.window.coverage) }} · 未归属失败 {{ diag.window.unattributed_failed_attempts }} · 日盈亏限额按 UTC 自然日统计</p>
         </div>
         <div class="diag-block">
-          <h4>依据 <small>点证据可跳到相关记录</small></h4>
+          <h4>依据 <small>点证据可跳到相关记录</small>
+            <button type="button" class="link-btn" @click="evidenceFilter = evidenceFilter === 'error' ? 'all' : 'error'">
+              {{ evidenceFilter === 'error' ? '显示全部' : '只看失败' }}
+            </button>
+          </h4>
           <ul class="evidence-list">
-            <li v-for="e in diag.evidence.slice(0, 20)" :key="e.evidence_id">
+            <li v-for="e in visibleEvidence" :key="e.evidence_id">
               <span class="diag-chip">{{ e.kind }}</span> {{ e.at_beijing }} · {{ evidenceText(e, diag) }}
               <button v-if="e.target && e.target.type === 'order'" type="button" class="link-btn" @click="showOrder(e.target.contract_id)">查看订单</button>
               <button v-else-if="e.target && e.target.type === 'risk_section'" type="button" class="link-btn" @click="scrollRisk">查看风控</button>
@@ -100,7 +118,7 @@
     <div class="form">
       <label>标的 <select v-model="symbol" @change="refreshQuote"><option>BTCUSDT</option><option>ETHUSDT</option></select></label>
       <label>模拟金额（USDT）<input v-model.number="amount" type="number" min="0.01" max="100000" step="0.01"></label>
-      <span>最新成交价：<b>{{ quote?.price || '获取中' }}</b></span>
+      <span>行情：{{ quoteLabel }}<b v-if="quote?.last_price"> {{ quote.last_price }}</b><small v-if="quote?.last_trade_at_ms">（成交 {{ date(quote.last_trade_at_ms) }}）</small><small v-if="quote?.failure_code"> · {{ quote.failure_code }}</small></span>
       <button class="refresh-btn" :disabled="busy" @click="open('UP')">模拟上涨</button>
       <button class="refresh-btn" :disabled="busy" @click="open('DOWN')">模拟下跌</button>
     </div>
@@ -132,8 +150,15 @@
           <option v-for="(label, value) in statuses" :key="value" :value="value">{{ label }}</option>
         </select>
       </label>
-      <span class="empty-tip">时间均为北京时间</span>
+      <label>时间维度
+        <select v-model="timeField" @change="refresh(1, true)">
+          <option value="">不按时间</option><option value="opened">开仓时间</option><option value="settled">结算行情时间</option>
+        </select>
+      </label>
+      <label><input type="checkbox" v-model="overdueOnly" @change="refresh(1, true)"> 仅到期待结算</label>
+      <span class="empty-tip">筛选时间为 UTC 毫秒，展示为北京时间{{ drilldownWindowText ? ' · ' + drilldownWindowText : '' }}</span>
     </div>
+    <p v-if="overdueOnly" class="notice">待结算列表刷新时刻 {{ overdueRefreshedAt ? date(overdueRefreshedAt) : '读取中' }}（北京时间）；本金仍占用，后端按订单退避重试。</p>
     <p v-if="settlementErrors.length" class="error-tip">{{ settlementErrors.length }} 笔到期记录暂未获取结算行情，系统将重试。</p>
     <div v-if="orderFocus" class="order-locate">
       <b>已定位订单 #{{ orderFocus.id }} <small>{{ orderFocus.strategy_id ? '策略自动' : '手动' }}</small></b>
@@ -141,6 +166,7 @@
       <span>{{ orderFocus.symbol }} · {{ orderFocus.direction === 'UP' ? '看涨' : '看跌' }} · 本金 {{ money(orderFocus.amount) }} U · 状态 {{ statuses[orderFocus.status] ?? orderFocus.status }}</span>
       <span>开仓 {{ date(orderFocus.opened_at) }} · 到期 {{ date(orderFocus.expires_at) }} · 结算 {{ date(orderFocus.settlement_at) }} · 净盈亏 <b :class="tone(orderFocus.profit)">{{ money(orderFocus.profit, true) }} U</b></span>
       <span>开仓价 {{ orderFocus.entry_price }} · 结算价 {{ orderFocus.settlement_price ?? '—' }}</span>
+      <span v-if="orderFocus.failure_count">结算失败：{{ orderFocus.failure_code }} · 连续 {{ orderFocus.failure_count }} 次 · 最近尝试 {{ date(orderFocus.last_attempt_at_ms) }} · 下次计划 {{ date(orderFocus.next_attempt_at_ms) }}</span>
     </div>
     <div v-if="contracts.length" class="table-wrap">
       <table class="ui-table">
@@ -161,7 +187,9 @@
             <td>{{ date(item.settlement_at) }}<small v-if="item.settled_recorded_at">入账 {{ date(item.settled_recorded_at) }}</small></td>
             <td>{{ item.entry_price }}<small>{{ priceSources[item.price_source] ?? '—' }}</small></td>
             <td>{{ item.settlement_price ?? '—' }}</td>
-            <td>{{ item.status === 'open' && item.expires_at <= serverTime ? '到期待结算' : statuses[item.status] ?? item.status }}</td>
+            <td>{{ item.status === 'open' && item.expires_at <= serverTime ? '到期待结算' : statuses[item.status] ?? item.status }}
+              <small v-if="item.failure_count">重试 {{ item.failure_count }} · 下次 {{ date(item.next_attempt_at_ms) }}</small>
+            </td>
             <td :class="tone(item.profit)">{{ money(item.profit, true) }}</td>
           </tr>
         </tbody>
@@ -175,24 +203,94 @@
       <button class="refresh-btn" :disabled="loadingOrders || pagination.page === pagination.pages" @click="refresh(pagination.page + 1)">下一页</button>
     </div>
   </section>
+
+  <section v-if="decisionPanelOpen" class="card decision-panel">
+    <div class="header">
+      <h2>决策明细 <small>与运营卡同口径（UTC 日起点至采样时刻）</small></h2>
+      <button type="button" class="refresh-btn" @click="decisionPanelOpen = false">关闭</button>
+    </div>
+    <p class="notice">{{ decisionWindowText }}</p>
+    <div class="form order-filters">
+      <label>标的
+        <select v-model="decisionFilters.symbol" @change="loadDecisions(1, true)">
+          <option value="">全部</option><option>BTCUSDT</option><option>ETHUSDT</option>
+        </select>
+      </label>
+      <label>结果
+        <select v-model="decisionFilters.result" @change="loadDecisions(1, true)">
+          <option value="">全部</option><option value="hold">观望</option><option value="opened">已开仓</option>
+          <option value="blocked">拦截</option><option value="directional">方向信号</option>
+        </select>
+      </label>
+      <button type="button" class="refresh-btn" :disabled="decisionLoading" @click="loadDecisions(1, true)">查询</button>
+    </div>
+    <p v-if="decisionError" class="error-tip">{{ decisionError }}</p>
+    <div v-if="decisions.length" class="table-wrap">
+      <table class="ui-table">
+        <thead><tr><th scope="col">决策时间</th><th scope="col">标的</th><th scope="col">方向</th><th scope="col">结果</th><th scope="col">原因</th><th scope="col">关联订单</th></tr></thead>
+        <tbody>
+          <tr v-for="row in decisions" :key="row.id">
+            <td>{{ date(row.decided_at_ms) }}</td><td>{{ row.symbol }}</td>
+            <td>{{ row.direction === 'HOLD' ? '观望' : row.direction === 'UP' ? '看涨' : '看跌' }}</td>
+            <td>{{ resultLabels[row.result] ?? row.result }}</td><td>{{ row.reason || '—' }}</td>
+            <td><button v-if="row.contract_id" type="button" class="link-btn" @click="showOrder(row.contract_id)">#{{ row.contract_id }}</button><span v-else>—</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p v-else-if="decisionLoading" class="empty-tip" role="status">正在读取决策…</p>
+    <p v-else class="empty-tip">没有符合条件的决策记录。</p>
+    <div v-if="decisionPagination?.matches" class="pagination">
+      <span>筛选结果 {{ decisionPagination.matches }} 笔 · 第 {{ decisionPagination.page }} / {{ decisionPagination.pages }} 页</span>
+      <button class="refresh-btn" :disabled="decisionLoading || decisionPagination.page === 1" @click="loadDecisions(decisionPagination.page - 1)">上一页</button>
+      <button class="refresh-btn" :disabled="decisionLoading || decisionPagination.page === decisionPagination.pages" @click="loadDecisions(decisionPagination.page + 1)">下一页</button>
+    </div>
+  </section>
 </template>
 <script setup>
 import axios from 'axios'
-import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import EventContractAccount from './EventContractAccount.vue'
 import { date, money, tone } from '../composables/useBinanceDemoPerformance'
+const props = defineProps({
+  drilldown: { type: Object, default: null },
+})
 const api = axios.create({ baseURL: '/api/binance/event-contracts', timeout: 20000 })
 const symbol = ref('BTCUSDT'), amount = ref(10), quote = ref(null), contracts = ref([]), settlementErrors = ref([]), error = ref(''), busy = ref(false)
+const quoteLabel = computed(() => ({
+  fresh: '行情新鲜', stale: '报价待更新', unavailable: '行情不可用', unknown: '尚未采集',
+}[quote.value?.status] ?? '读取中'))
 const account = ref(null), accountError = ref('')
 const summary = ref(null), pagination = ref(null), serverTime = ref(0), loadingOrders = ref(false)
 const filters = reactive({ source: 'all', symbol: '', status: '' })
+const timeField = ref('')
+const fromMs = ref(null)
+const toMs = ref(null)
+const overdueOnly = ref(false)
+const overdueRefreshedAt = ref(0)
 const statuses = { open: '待结算', win: '盈利', loss: '亏损', tie: '平价' }
 const priceSources = { spot: '现货行情', usdm_futures: 'U 本位永续行情' }
 const percent = new Intl.NumberFormat('zh-CN', { style: 'percent' })
 const risk = ref(null)
 const riskDraft = ref(null)
 const riskBusy = ref(false)
+const saveBusy = ref(false)
+const resumeBusy = ref(false)
 const riskMessage = ref('')
+const auditEvents = ref([])
+const decisions = ref([])
+const decisionPagination = ref(null)
+const decisionLoading = ref(false)
+const decisionError = ref('')
+const decisionPanelOpen = ref(false)
+const decisionFilters = reactive({ symbol: '', result: '' })
+const decisionWindow = reactive({ from_ms: null, to_ms: null })
+const decisionWindowText = computed(() => decisionWindow.from_ms == null
+  ? '未指定窗口'
+  : `${date(decisionWindow.from_ms)} 至 ${date(decisionWindow.to_ms)}（北京时间）`)
+const drilldownWindowText = computed(() => fromMs.value == null
+  ? ''
+  : `${date(fromMs.value)} 至 ${date(toMs.value)}`)
 const pauseLabels = {
   daily_profit_limit: '已达每日止盈',
   daily_loss_limit: '已达每日止损',
@@ -212,6 +310,11 @@ const explainBusy = ref(false)
 const explainError = ref('')
 const explanation = ref(null)
 const orderFocus = ref(null)
+const evidenceFilter = ref('all')
+const visibleEvidence = computed(() => {
+  const list = (diag.value?.evidence || []).filter((e) => evidenceFilter.value !== 'error' || e.kind === 'error')
+  return list.slice(0, 20)
+})
 function resultLabel(v) { return resultLabels[v] ?? v }
 function statusTone(code) { return ['ready', 'no_decisions'].includes(code) ? 'gain' : 'loss' }
 function freshnessLabel(v) { return { fresh: '新鲜', stale: '待更新', missing: '无记录' }[v] ?? v ?? '未知' }
@@ -351,15 +454,27 @@ async function loadRisk() {
 async function saveRisk() {
   const limit = riskDraft.value.daily_profit_limit
   const config = { ...riskDraft.value, daily_profit_limit: limit === '' ? null : limit }
-  await updateRisk(() => api.put('/strategy-risk', config, { params: { resume: true } }), true)
+  // 新流程：只保存配置，不传 resume，也不改变暂停状态。
+  await updateRisk(() => api.put('/strategy-risk', config), 'save')
 }
 
 async function resumeRisk() {
-  await updateRisk(() => api.post('/strategy-risk/resume'), false)
+  const preview = risk.value?.resume_preview || {}
+  const lines = [
+    `当前暂停：${pauseLabels[risk.value?.paused] ?? risk.value?.paused ?? '未知'}`,
+    `UTC 日盈亏：${preview.daily_pnl ?? '—'} U，日止损 ${preview.daily_loss_limit ?? '—'} U，日止盈 ${preview.daily_profit_limit ?? '未启用'} U`,
+    `到期待结算：${preview.overdue_count ?? 0} 笔`,
+  ]
+  if (preview.blockers?.length) lines.push(`当前阻塞：${preview.blockers.map((b) => b.label).join('、')}`)
+  lines.push('确认恢复？后端会重新复核，仍有阻塞时保持暂停。')
+  if (!window.confirm(lines.join('\n'))) return
+  await updateRisk(() => api.post('/strategy-risk/resume'), 'resume')
 }
 
-async function updateRisk(send, saving) {
-  if (riskBusy.value) return
+async function updateRisk(send, kind) {
+  const busy = kind === 'save' ? saveBusy : resumeBusy
+  if (riskBusy.value || busy.value) return
+  busy.value = true
   riskBusy.value = true
   riskRevision += 1
   riskMessage.value = ''
@@ -367,17 +482,97 @@ async function updateRisk(send, saving) {
   try {
     const { data } = await send()
     risk.value = data
-    if (saving) riskDraft.value = { ...data.config }
-    const blocked = data.resume_blocked && pauseLabels[data.resume_blocked]
-    const prefix = saving ? '风控设置已保存。' : ''
-    riskMessage.value = prefix + (blocked ? `暂未恢复开仓。${blocked}。` : '策略可在下一次符合条件的信号开仓。')
+    if (kind === 'save') {
+      riskDraft.value = { ...data.config }
+      riskMessage.value = '配置已保存，原暂停状态保持不变；需要恢复请点“恢复策略”。'
+    } else {
+      const blocked = data.resume_blocked && (pauseLabels[data.resume_blocked] ?? data.resume_blocked)
+      riskMessage.value = blocked ? `未恢复：${blocked}。请处理阻塞后重试。`
+        : (data.paused ? `仍在暂停：${pauseLabels[data.paused] ?? data.paused}。`
+          : '策略已恢复，下一次符合条件的信号可开仓。')
+    }
+    if (!data.resume_blocked) {
+      if (diagOpen.value) loadDiagnosis()
+      window.dispatchEvent(new Event('event-operations-refreshed'))
+    }
   } catch (e) {
     const detail = e.response?.data?.detail
     error.value = Array.isArray(detail) ? '请检查风控金额，限额须大于 0 且最多两位小数。' : detail || e.message
+    if (kind === 'resume' && e.response?.status === 409) {
+      riskMessage.value = `恢复被拒绝：${detail || '存在阻塞'}`
+    }
   } finally {
+    busy.value = false
     riskBusy.value = false
+    loadAudit()
   }
 }
+
+async function loadAudit() {
+  try {
+    const { data } = await api.get('/risk-audit', { params: { page_size: 5 } })
+    auditEvents.value = data.events || []
+  } catch {
+    // 审计是辅助信息，主流程不受影响。
+  }
+}
+
+async function loadDecisions(page = 1, clear = false) {
+  if (decisionWindow.from_ms == null) return
+  if (clear) {
+    decisions.value = []
+    decisionPagination.value = null
+  }
+  decisionLoading.value = true
+  decisionError.value = ''
+  try {
+    const { data } = await api.get('/decisions', {
+      params: {
+        symbol: decisionFilters.symbol || undefined, result: decisionFilters.result || undefined,
+        from_ms: decisionWindow.from_ms, to_ms: decisionWindow.to_ms, page, page_size: 10,
+      },
+    })
+    decisions.value = data.decisions
+    decisionPagination.value = data.pagination
+  } catch (e) {
+    decisionError.value = e.response?.data?.detail || e.message
+  } finally {
+    decisionLoading.value = false
+  }
+}
+
+function scrollToEvidence() {
+  if (!diagOpen.value) return
+  document.querySelector('.diagnosis .evidence-list')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+watch(() => props.drilldown, (payload) => {
+  if (!payload) return
+  if (payload.kind === 'decisions') {
+    decisionWindow.from_ms = payload.from_ms ?? null
+    decisionWindow.to_ms = payload.to_ms ?? null
+    decisionFilters.symbol = payload.symbol || ''
+    decisionFilters.result = payload.result || ''
+    decisionPanelOpen.value = true
+    loadDecisions(1, true)
+  } else if (payload.kind === 'orders') {
+    // 总览策略结算卡带 source=strategy；订单页自己的来源筛选仍可手动改回全部/手动。
+    filters.source = payload.source || 'all'
+    filters.symbol = payload.symbol || ''
+    filters.status = ''
+    timeField.value = payload.overdue_only ? '' : (payload.time_field || '')
+    fromMs.value = payload.from_ms ?? null
+    toMs.value = payload.to_ms ?? null
+    overdueOnly.value = !!payload.overdue_only
+    refresh(1, true)
+  } else if (payload.kind === 'diagnosis') {
+    diagOpen.value = true
+    evidenceFilter.value = payload.evidence === 'error' ? 'error' : 'all'
+    loadDiagnosis().then(scrollToEvidence)
+  } else if (payload.kind === 'account') {
+    document.querySelector('.events')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}, { immediate: true })
 async function refreshQuote() { quote.value = null; try { const { data } = await api.get('/quote', { params: { symbol: symbol.value } }); quote.value = data } catch (e) { error.value = e.response?.data?.detail || e.message } }
 let orderRequest
 async function refresh(page = pagination.value?.page ?? 1, clearPage = false) {
@@ -392,9 +587,15 @@ async function refresh(page = pagination.value?.page ?? 1, clearPage = false) {
   try {
     const { data } = await api.get('', {
       signal: request.signal,
-      params: { page, page_size: 15, source: filters.source, symbol: filters.symbol || undefined, status: filters.status || undefined },
+      params: {
+        page, page_size: 15, source: filters.source, symbol: filters.symbol || undefined,
+        status: filters.status || undefined, time_field: timeField.value || undefined,
+        from_ms: fromMs.value ?? undefined, to_ms: toMs.value ?? undefined,
+        overdue_only: overdueOnly.value,
+      },
     })
     if (orderRequest !== request) return
+    if (overdueOnly.value) overdueRefreshedAt.value = data.server_time
     contracts.value = data.contracts
     settlementErrors.value = data.settlement_errors
     account.value = data.account
@@ -414,6 +615,7 @@ onMounted(() => {
   refresh()
   refreshQuote()
   loadRisk()
+  loadAudit()
   timer = setInterval(() => {
     if (!loadingOrders.value) refresh()
     refreshQuote()
@@ -462,6 +664,10 @@ input, select { padding: 8px; border-radius: 5px; }
 .order-focus { outline: 2px solid #7cb7ff; outline-offset: -2px; }
 .order-locate { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; padding: 10px 14px; border: 1px solid #38506e; border-radius: 8px; background: #111d30; font-size: 13px; }
 .order-locate small { color: #94a3b8; }
+.resume-box, .audit-box { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; padding: 12px 14px; border: 1px solid #38506e; border-radius: 8px; background: #111d30; font-size: 13px; }
+.audit-box ul { margin: 0; padding-left: 18px; color: #b5c5dc; line-height: 1.7; }
+.decision-panel { margin-top: 18px; }
+.decision-panel h4 small, .decision-panel h2 small { color: #94a3b8; font-weight: 400; }
 @media (max-width: 640px) {
   .diagnosis-entry, .diag-grid { flex-direction: column; align-items: flex-start; }
   .diag-grid { grid-template-columns: 1fr; }

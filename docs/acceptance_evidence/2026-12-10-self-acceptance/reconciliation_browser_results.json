@@ -1,0 +1,276 @@
+{
+  "generated_at": "2026-12-10T06:38:57.601Z",
+  "target": {
+    "vite": "http://127.0.0.1:5178/",
+    "backend": "http://127.0.0.1:8012",
+    "chrome": "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  },
+  "checks": [
+    {
+      "id": "对账样本加载",
+      "status": "PASS",
+      "detail": "{\"btc_settled\":1,\"btc_hold\":3,\"overdue_count\":2,\"as_of_ms\":1796884732644,\"utc_day_start_ms\":1796860800000}",
+      "at": "2026-12-10T06:38:52.704Z",
+      "evidence": {
+        "screenshot": "reconcile_overview.png"
+      }
+    },
+    {
+      "id": "A06 策略结算下钻请求与笔数",
+      "status": "PASS",
+      "detail": "card=1 detail=1 rows=1",
+      "at": "2026-12-10T06:38:53.941Z",
+      "evidence": {
+        "card": {
+          "btc_settled": 1,
+          "btc_hold": 3,
+          "overdue_count": 2,
+          "as_of_ms": 1796884732644,
+          "utc_day_start_ms": 1796860800000
+        },
+        "detail_matches": 1,
+        "rows": 1,
+        "request_url": "http://127.0.0.1:5178/api/binance/event-contracts?page=1&page_size=15&source=strategy&symbol=BTCUSDT&time_field=settled&from_ms=1796860800000&to_ms=1796884731522&overdue_only=false",
+        "query": {
+          "page": "1",
+          "page_size": "15",
+          "source": "strategy",
+          "symbol": "BTCUSDT",
+          "time_field": "settled",
+          "from_ms": "1796860800000",
+          "to_ms": "1796884731522",
+          "overdue_only": "false"
+        },
+        "screenshot": "reconcile_settled_drilldown.png"
+      }
+    },
+    {
+      "id": "A06 跨日积压下钻请求与笔数",
+      "status": "PASS",
+      "detail": "card=2 detail=2 rows=2 from_ms=false refresh=\"待结算列表刷新时刻 2026/12/10 14:38:54（北京时间）；本金仍占用，后端按订单退避重试。\"",
+      "at": "2026-12-10T06:38:55.761Z",
+      "evidence": {
+        "card": {
+          "btc_settled": 1,
+          "btc_hold": 3,
+          "overdue_count": 2,
+          "as_of_ms": 1796884732644,
+          "utc_day_start_ms": 1796860800000
+        },
+        "detail_matches": 2,
+        "rows": 2,
+        "request_url": "http://127.0.0.1:5178/api/binance/event-contracts?page=1&page_size=15&source=all&overdue_only=true",
+        "query": {
+          "page": "1",
+          "page_size": "15",
+          "source": "all",
+          "overdue_only": "true"
+        },
+        "has_from_ms": false,
+        "refresh_line": "待结算列表刷新时刻 2026/12/10 14:38:54（北京时间）；本金仍占用，后端按订单退避重试。",
+        "checkbox_all": [
+          true
+        ],
+        "notices": [
+          "新订单使用 Binance U本位永续合约公开成交价，与页面顶部选择的连接模式无关；历史现货模拟订单仍按原价格来源结算。",
+          "模拟规则：持有 10 分钟；上涨或下跌判断正确盈利本金的 80%，错误亏损本金，平价退回本金。到期取对应市场到期后的第一笔聚合成交价；后端运行时自动结算，行情不可用时重试。实际产品规则可能不同。",
+          "策略在 Binance「策略」菜单启动；当前模型未经校准，结果仅供模拟研究。到期订单未结算时停止新开仓；已开仓本金计入亏损预算。",
+          "当前生效配置：BTC 每笔 10 U · ETH 每笔 10 U · 每日止损 30 U · 每日止盈 未启用 U · 连亏暂停 3 笔",
+          "当前未暂停，无需恢复；保存配置不会触发恢复。",
+          "待结算列表刷新时刻 2026/12/10 14:38:54（北京时间）；本金仍占用，后端按订单退避重试。"
+        ],
+        "body_has_refresh": true,
+        "events_text_head": "量化交易看板\nBinance\n◎\n总览\n▤\n交易看板\n◷\n事件合约\n⚙\n策略\n↗\n合约模拟收益\n✻\nAI 研判\nBinanceExness\n⏻\n退出登录\n事件合约\n\nBTC / ETH 10 分钟模拟事件合约\n\n账户实时通道已连接\n连接模式\n测试网 Testnet\n主网 Mainnet\n刷新数据\n10 分钟事件合约 · 模拟\n刷新订单\n事件合约模拟账户\n\n系统账本 · 模拟 USDT · 手动和策略订单共用余额\n\n可用余额\n478.00\n待结算本金\n20.00\n账面余额\n498.00\n已结算盈亏\n-2.00\n初始模拟资金\n500.00\n\n新订单使用 Binance U本位永续合约公开成交价，与页面顶部选择的连接模式无关；历史现货模拟订单仍按原价格来源结算。\n\n模拟规则：持有 10 分钟；上涨或下跌判断正确盈利本金的 80%，错误亏损本金，平价退回本金。到期取对应市场到期后的第一笔聚合成交价；后端运行时自动结算，行情不可用时重试。实际产品规则可能不同。\n\n十分钟模拟策略风控（UTC 自然日）\n\n策略在 Binance「策略」菜单启动；当前模型未经校准，结果仅供模拟研究。到期订单未结算时停止新开仓；已开仓本金计入亏损预算。\n\nBTC 每笔\nETH 每笔\n每日止盈（USDT）\n每日止损（USDT）\n连续亏损暂停\n仅保存配置\n风控状态：未暂停\n\n当前生效配置：BTC 每笔 10 U · E",
+        "screenshot": "reconcile_overdue_drilldown.png"
+      }
+    },
+    {
+      "id": "A07 决策下钻同口径",
+      "status": "PASS",
+      "detail": "card=3 detail=3",
+      "at": "2026-12-10T06:38:57.600Z",
+      "evidence": {
+        "card": {
+          "btc_settled": 1,
+          "btc_hold": 3,
+          "overdue_count": 2,
+          "as_of_ms": 1796884732644,
+          "utc_day_start_ms": 1796860800000
+        },
+        "detail_matches": 3,
+        "request_url": "http://127.0.0.1:5178/api/binance/event-contracts/decisions?symbol=BTCUSDT&result=hold&from_ms=1796860800000&to_ms=1796884735962&page=1&page_size=10",
+        "query": {
+          "symbol": "BTCUSDT",
+          "result": "hold",
+          "from_ms": "1796860800000",
+          "to_ms": "1796884735962",
+          "page": "1",
+          "page_size": "10"
+        },
+        "screenshot": "reconcile_decision_drilldown.png"
+      }
+    }
+  ],
+  "network": [
+    {
+      "at": "2026-12-10T06:38:51.294Z",
+      "id": "29220.48",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/account",
+      "status": 200,
+      "responseBody": "{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0}"
+    },
+    {
+      "at": "2026-12-10T06:38:51.294Z",
+      "id": "29220.49",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/operations",
+      "status": 200,
+      "responseBody": "{\"as_of_ms\":1796884731522,\"as_of_beijing\":\"2026-12-10 14:38:51\",\"utc_day_start_ms\":1796860800000,\"utc_day\":\"2026-12-10\",\"process\":{\"code\":\"settlement_pending\",\"label\":\"有到期订单待结算\",\"sampled_at_ms\":1796884731428,\"coverage_60m\":{\"status\":\"complete\",\"intervals\":[{\"from_ms\":1796881131428,\"to_ms\":1796884731428,\"from_beijing\":\"2026-12-10 13:38:51\",\"to_beijing\":\"2026-12-10 14:38:51\"}],\"gaps\":[]}},\"quotes\":{\"BTCUSDT\":{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884731522},\"ETHUSDT\":{\"symbol\":\"ETHUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"200\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884731522}},\"symbols\":{\"BTCUSDT\":{\"hold\":3,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":1,\"wins\":1,\"losses\":0,\"ties\":0,\"realized_pnl\":\"8.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"fresh\"},\"ETHUSDT\":{\"hold\":0,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":0,\"wins\":0,\"losses\":0,\"ties\":0,\"realized_pnl\":\"0.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"missing\"}},\"unattributed_failed_attempts\":0,\"settlement\":{\"overdue_count\":2,\"oldest_delay_ms\":23941522,\"manual_count\":1,\"strategy_count\":1,\"overdue_principal\":\"20.00\"},\"account\":{\"initial_balance\":\"500.00\",\"reserved\":\"20.00\",\"realized_pnl\":\"-2.00\",\"wallet_balance\":\"498.00\",\"available_balance\":\"478.00\"}}"
+    },
+    {
+      "at": "2026-12-10T06:38:52.580Z",
+      "id": "29220.50",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/operations",
+      "status": 200,
+      "responseBody": "{\"as_of_ms\":1796884732644,\"as_of_beijing\":\"2026-12-10 14:38:52\",\"utc_day_start_ms\":1796860800000,\"utc_day\":\"2026-12-10\",\"process\":{\"code\":\"settlement_pending\",\"label\":\"有到期订单待结算\",\"sampled_at_ms\":1796884732582,\"coverage_60m\":{\"status\":\"complete\",\"intervals\":[{\"from_ms\":1796881132582,\"to_ms\":1796884732582,\"from_beijing\":\"2026-12-10 13:38:52\",\"to_beijing\":\"2026-12-10 14:38:52\"}],\"gaps\":[]}},\"quotes\":{\"BTCUSDT\":{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884732644},\"ETHUSDT\":{\"symbol\":\"ETHUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"200\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884732644}},\"symbols\":{\"BTCUSDT\":{\"hold\":3,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":1,\"wins\":1,\"losses\":0,\"ties\":0,\"realized_pnl\":\"8.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"fresh\"},\"ETHUSDT\":{\"hold\":0,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":0,\"wins\":0,\"losses\":0,\"ties\":0,\"realized_pnl\":\"0.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"missing\"}},\"unattributed_failed_attempts\":0,\"settlement\":{\"overdue_count\":2,\"oldest_delay_ms\":23942644,\"manual_count\":1,\"strategy_count\":1,\"overdue_principal\":\"20.00\"},\"account\":{\"initial_balance\":\"500.00\",\"reserved\":\"20.00\",\"realized_pnl\":\"-2.00\",\"wallet_balance\":\"498.00\",\"available_balance\":\"478.00\"}}"
+    },
+    {
+      "at": "2026-12-10T06:38:52.835Z",
+      "id": "29220.54",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts?page=1&page_size=15&source=strategy&symbol=BTCUSDT&time_field=settled&from_ms=1796860800000&to_ms=1796884731522&overdue_only=false",
+      "status": 200,
+      "responseBody": "{\"contracts\":[{\"id\":1,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796883528018,\"expires_at\":1796883828018,\"status\":\"win\",\"settlement_price\":\"110\",\"settlement_at\":1796884128018,\"profit\":\"8.00\",\"price_source\":\"usdm_futures\",\"settled_recorded_at\":1796884128028,\"strategy_id\":\"event_direction\",\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":null,\"next_attempt_at_ms\":null,\"failure_count\":null}],\"settlement_errors\":[],\"server_time\":1796884732836,\"account\":{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0},\"summary\":{\"total\":4,\"strategy\":2,\"manual\":2,\"pending\":2,\"wins\":1,\"losses\":1,\"ties\":0},\"pagination\":{\"page\":1,\"pages\":1,\"matches\":1}}"
+    },
+    {
+      "at": "2026-12-10T06:38:52.835Z",
+      "id": "29220.55",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/quote?symbol=BTCUSDT",
+      "status": 200,
+      "responseBody": "{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884732836}"
+    },
+    {
+      "at": "2026-12-10T06:38:52.835Z",
+      "id": "29220.56",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/strategy-risk",
+      "status": 200,
+      "responseBody": "{\"id\":1,\"config\":{\"btc_amount\":\"10\",\"eth_amount\":\"10\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"consecutive_losses\":3},\"paused\":null,\"streak_reset_id\":0,\"streak_reset_at\":0,\"resume_preview\":{\"pause_reason\":null,\"daily_pnl\":\"8.00\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"overdue_count\":2,\"blockers\":[{\"code\":\"settlement_pending\",\"label\":\"存在到期待结算订单\",\"count\":2}],\"can_resume\":false}}"
+    },
+    {
+      "at": "2026-12-10T06:38:52.835Z",
+      "id": "29220.57",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/risk-audit?page_size=5",
+      "status": 200,
+      "responseBody": "{\"events\":[],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":0}}"
+    },
+    {
+      "at": "2026-12-10T06:38:53.989Z",
+      "id": "29220.62",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/account",
+      "status": 200,
+      "responseBody": "{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0}"
+    },
+    {
+      "at": "2026-12-10T06:38:53.989Z",
+      "id": "29220.63",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/operations",
+      "status": 200,
+      "responseBody": "{\"as_of_ms\":1796884734145,\"as_of_beijing\":\"2026-12-10 14:38:54\",\"utc_day_start_ms\":1796860800000,\"utc_day\":\"2026-12-10\",\"process\":{\"code\":\"settlement_pending\",\"label\":\"有到期订单待结算\",\"sampled_at_ms\":1796884734003,\"coverage_60m\":{\"status\":\"complete\",\"intervals\":[{\"from_ms\":1796881134003,\"to_ms\":1796884734003,\"from_beijing\":\"2026-12-10 13:38:54\",\"to_beijing\":\"2026-12-10 14:38:54\"}],\"gaps\":[]}},\"quotes\":{\"BTCUSDT\":{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884734145},\"ETHUSDT\":{\"symbol\":\"ETHUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"200\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884734145}},\"symbols\":{\"BTCUSDT\":{\"hold\":3,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":1,\"wins\":1,\"losses\":0,\"ties\":0,\"realized_pnl\":\"8.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"fresh\"},\"ETHUSDT\":{\"hold\":0,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":0,\"wins\":0,\"losses\":0,\"ties\":0,\"realized_pnl\":\"0.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"missing\"}},\"unattributed_failed_attempts\":0,\"settlement\":{\"overdue_count\":2,\"oldest_delay_ms\":23944145,\"manual_count\":1,\"strategy_count\":1,\"overdue_principal\":\"20.00\"},\"account\":{\"initial_balance\":\"500.00\",\"reserved\":\"20.00\",\"realized_pnl\":\"-2.00\",\"wallet_balance\":\"498.00\",\"available_balance\":\"478.00\"}}"
+    },
+    {
+      "at": "2026-12-10T06:38:54.744Z",
+      "id": "29220.64",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts?page=1&page_size=15&source=all&overdue_only=true",
+      "status": 200,
+      "responseBody": "{\"contracts\":[{\"id\":4,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796883828018,\"expires_at\":1796884428018,\"status\":\"open\",\"settlement_price\":null,\"settlement_at\":null,\"profit\":null,\"price_source\":\"usdm_futures\",\"settled_recorded_at\":null,\"strategy_id\":\"event_direction\",\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":null,\"next_attempt_at_ms\":null,\"failure_count\":null},{\"id\":3,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796860200000,\"expires_at\":1796860790000,\"status\":\"open\",\"settlement_price\":null,\"settlement_at\":null,\"profit\":null,\"price_source\":\"usdm_futures\",\"settled_recorded_at\":null,\"strategy_id\":null,\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":1796884729787,\"next_attempt_at_ms\":1796884729787,\"failure_count\":0}],\"settlement_errors\":[],\"server_time\":1796884734746,\"account\":{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0},\"summary\":{\"total\":4,\"strategy\":2,\"manual\":2,\"pending\":2,\"wins\":1,\"losses\":1,\"ties\":0},\"pagination\":{\"page\":1,\"pages\":1,\"matches\":2}}"
+    },
+    {
+      "at": "2026-12-10T06:38:54.745Z",
+      "id": "29220.65",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/quote?symbol=BTCUSDT",
+      "status": 200,
+      "responseBody": "{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884734747}"
+    },
+    {
+      "at": "2026-12-10T06:38:54.745Z",
+      "id": "29220.66",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/strategy-risk",
+      "status": 200,
+      "responseBody": "{\"id\":1,\"config\":{\"btc_amount\":\"10\",\"eth_amount\":\"10\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"consecutive_losses\":3},\"paused\":null,\"streak_reset_id\":0,\"streak_reset_at\":0,\"resume_preview\":{\"pause_reason\":null,\"daily_pnl\":\"8.00\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"overdue_count\":2,\"blockers\":[{\"code\":\"settlement_pending\",\"label\":\"存在到期待结算订单\",\"count\":2}],\"can_resume\":false}}"
+    },
+    {
+      "at": "2026-12-10T06:38:54.745Z",
+      "id": "29220.67",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/risk-audit?page_size=5",
+      "status": 200,
+      "responseBody": "{\"events\":[],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":0}}"
+    },
+    {
+      "at": "2026-12-10T06:38:55.808Z",
+      "id": "29220.71",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/account",
+      "status": 200,
+      "responseBody": "{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0}"
+    },
+    {
+      "at": "2026-12-10T06:38:55.809Z",
+      "id": "29220.72",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/operations",
+      "status": 200,
+      "responseBody": "{\"as_of_ms\":1796884735962,\"as_of_beijing\":\"2026-12-10 14:38:55\",\"utc_day_start_ms\":1796860800000,\"utc_day\":\"2026-12-10\",\"process\":{\"code\":\"settlement_pending\",\"label\":\"有到期订单待结算\",\"sampled_at_ms\":1796884735827,\"coverage_60m\":{\"status\":\"complete\",\"intervals\":[{\"from_ms\":1796881135827,\"to_ms\":1796884735827,\"from_beijing\":\"2026-12-10 13:38:55\",\"to_beijing\":\"2026-12-10 14:38:55\"}],\"gaps\":[]}},\"quotes\":{\"BTCUSDT\":{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884735962},\"ETHUSDT\":{\"symbol\":\"ETHUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"200\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884735962}},\"symbols\":{\"BTCUSDT\":{\"hold\":3,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":1,\"wins\":1,\"losses\":0,\"ties\":0,\"realized_pnl\":\"8.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"fresh\"},\"ETHUSDT\":{\"hold\":0,\"directional\":0,\"opened\":0,\"blocked\":0,\"failed_attempts\":0,\"settled\":0,\"wins\":0,\"losses\":0,\"ties\":0,\"realized_pnl\":\"0.00\",\"blocked_by_reason\":{},\"decision_freshness\":\"missing\"}},\"unattributed_failed_attempts\":0,\"settlement\":{\"overdue_count\":2,\"oldest_delay_ms\":23945962,\"manual_count\":1,\"strategy_count\":1,\"overdue_principal\":\"20.00\"},\"account\":{\"initial_balance\":\"500.00\",\"reserved\":\"20.00\",\"realized_pnl\":\"-2.00\",\"wallet_balance\":\"498.00\",\"available_balance\":\"478.00\"}}"
+    },
+    {
+      "at": "2026-12-10T06:38:56.584Z",
+      "id": "29220.73",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/decisions?symbol=BTCUSDT&result=hold&from_ms=1796860800000&to_ms=1796884735962&page=1&page_size=10",
+      "status": 200,
+      "responseBody": "{\"decisions\":[{\"id\":3,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"result\":\"hold\",\"reason_code\":null,\"reason\":null,\"decided_at_ms\":1796884728018,\"decided_beijing\":\"2026-12-10 14:38:48\",\"candle_open_ms\":1796884668018,\"contract_id\":null,\"probability\":null},{\"id\":2,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"result\":\"hold\",\"reason_code\":null,\"reason\":null,\"decided_at_ms\":1796884668018,\"decided_beijing\":\"2026-12-10 14:37:48\",\"candle_open_ms\":1796884608018,\"contract_id\":null,\"probability\":null},{\"id\":1,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"result\":\"hold\",\"reason_code\":null,\"reason\":null,\"decided_at_ms\":1796884608018,\"decided_beijing\":\"2026-12-10 14:36:48\",\"candle_open_ms\":1796884548018,\"contract_id\":null,\"probability\":null}],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":3}}"
+    },
+    {
+      "at": "2026-12-10T06:38:56.584Z",
+      "id": "29220.74",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts?page=1&page_size=15&source=all&overdue_only=false",
+      "status": 200,
+      "responseBody": "{\"contracts\":[{\"id\":4,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796883828018,\"expires_at\":1796884428018,\"status\":\"open\",\"settlement_price\":null,\"settlement_at\":null,\"profit\":null,\"price_source\":\"usdm_futures\",\"settled_recorded_at\":null,\"strategy_id\":\"event_direction\",\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":null,\"next_attempt_at_ms\":null,\"failure_count\":null},{\"id\":3,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796860200000,\"expires_at\":1796860790000,\"status\":\"open\",\"settlement_price\":null,\"settlement_at\":null,\"profit\":null,\"price_source\":\"usdm_futures\",\"settled_recorded_at\":null,\"strategy_id\":null,\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":1796884729787,\"next_attempt_at_ms\":1796884729787,\"failure_count\":0},{\"id\":2,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796883528018,\"expires_at\":1796883828018,\"status\":\"loss\",\"settlement_price\":\"60\",\"settlement_at\":1796884228018,\"profit\":\"-10.00\",\"price_source\":\"usdm_futures\",\"settled_recorded_at\":1796884228028,\"strategy_id\":null,\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":null,\"next_attempt_at_ms\":null,\"failure_count\":null},{\"id\":1,\"symbol\":\"BTCUSDT\",\"direction\":\"UP\",\"amount\":\"10\",\"payout_rate\":\"0.8\",\"entry_price\":\"100\",\"opened_at\":1796883528018,\"expires_at\":1796883828018,\"status\":\"win\",\"settlement_price\":\"110\",\"settlement_at\":1796884128018,\"profit\":\"8.00\",\"price_source\":\"usdm_futures\",\"settled_recorded_at\":1796884128028,\"strategy_id\":\"event_direction\",\"signal_candle\":null,\"failure_code\":null,\"last_attempt_at_ms\":null,\"next_attempt_at_ms\":null,\"failure_count\":null}],\"settlement_errors\":[],\"server_time\":1796884736581,\"account\":{\"initial_balance\":500.0,\"reserved\":20,\"realized_pnl\":-2.0,\"wallet_balance\":498.0,\"available_balance\":478.0},\"summary\":{\"total\":4,\"strategy\":2,\"manual\":2,\"pending\":2,\"wins\":1,\"losses\":1,\"ties\":0},\"pagination\":{\"page\":1,\"pages\":1,\"matches\":4}}"
+    },
+    {
+      "at": "2026-12-10T06:38:56.584Z",
+      "id": "29220.75",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/quote?symbol=BTCUSDT",
+      "status": 200,
+      "responseBody": "{\"symbol\":\"BTCUSDT\",\"status\":\"fresh\",\"source\":\"usdm_futures\",\"last_price\":\"100\",\"last_trade_at_ms\":1796884723018,\"last_success_at_ms\":1796884723018,\"last_attempt_at_ms\":1796884727018,\"failure_code\":null,\"as_of_ms\":1796884736583}"
+    },
+    {
+      "at": "2026-12-10T06:38:56.585Z",
+      "id": "29220.76",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/strategy-risk",
+      "status": 200,
+      "responseBody": "{\"id\":1,\"config\":{\"btc_amount\":\"10\",\"eth_amount\":\"10\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"consecutive_losses\":3},\"paused\":null,\"streak_reset_id\":0,\"streak_reset_at\":0,\"resume_preview\":{\"pause_reason\":null,\"daily_pnl\":\"8.00\",\"daily_loss_limit\":\"30\",\"daily_profit_limit\":null,\"overdue_count\":2,\"blockers\":[{\"code\":\"settlement_pending\",\"label\":\"存在到期待结算订单\",\"count\":2}],\"can_resume\":false}}"
+    },
+    {
+      "at": "2026-12-10T06:38:56.585Z",
+      "id": "29220.77",
+      "method": "GET",
+      "url": "http://127.0.0.1:5178/api/binance/event-contracts/risk-audit?page_size=5",
+      "status": 200,
+      "responseBody": "{\"events\":[],\"pagination\":{\"page\":1,\"pages\":1,\"matches\":0}}"
+    }
+  ]
+}

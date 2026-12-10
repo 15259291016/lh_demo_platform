@@ -7,6 +7,11 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 STRATEGY_ID = 'event_direction'
+_PAUSE_LABELS = {
+    'daily_loss_limit': '已达每日止损',
+    'daily_profit_limit': '已达每日止盈',
+    'consecutive_losses': '连续亏损暂停',
+}
 
 
 def _day_start(now):
@@ -110,10 +115,49 @@ class EventRisk:
             if 'streak_reset_at' not in state_cols:
                 db.execute('ALTER TABLE event_strategy_state ADD COLUMN streak_reset_at INTEGER NOT NULL DEFAULT 0')
             db.execute('INSERT OR IGNORE INTO event_strategy_state(id,config) VALUES (1,?)', (EventRiskConfig().model_dump_json(),))
+            # 运营一期：配置保存与恢复分开审计。actor 只有项目提供可信身份时才写；当前恒为 NULL。
+            db.execute('''CREATE TABLE IF NOT EXISTS event_strategy_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL,
+                action TEXT NOT NULL, channel TEXT NOT NULL, actor TEXT,
+                before_json TEXT, after_json TEXT, result TEXT NOT NULL, reason TEXT)''')
+
+    @staticmethod
+    def _record_audit(db, at_ms, action, channel, actor, before, after, result, reason=None):
+        db.execute('''INSERT INTO event_strategy_audit
+            (at_ms,action,channel,actor,before_json,after_json,result,reason)
+            VALUES (?,?,?,?,?,?,?,?)''',
+                   (at_ms, action, channel, actor,
+                    json.dumps(before, ensure_ascii=False) if before is not None else None,
+                    json.dumps(after, ensure_ascii=False) if after is not None else None,
+                    result, reason))
 
     def status(self):
+        now = int(time.time() * 1000)
         with self.contracts._db() as db:
-            return self._status(db)
+            db.execute('BEGIN')
+            status = self._status(db)
+            return {**status, 'resume_preview': self._resume_preview(db, status, now)}
+
+    def _resume_preview(self, db, status, now):
+        """恢复确认页展示的当前事实；最终仍由 POST 在事务内重新校验。"""
+        cfg = EventRiskConfig.model_validate(status['config'])
+        daily = _daily_pnl(db, now)
+        overdue_count = db.execute(
+            "SELECT COUNT(*) FROM contracts WHERE status='open' AND expires_at<=?", (now,)).fetchone()[0]
+        blockers = []
+        if overdue_count:
+            blockers.append({'code': 'settlement_pending', 'label': '存在到期待结算订单',
+                             'count': overdue_count})
+        reason = _daily_pause(cfg, daily)
+        if reason:
+            field = 'daily_profit_limit' if reason == 'daily_profit_limit' else 'daily_loss_limit'
+            blockers.append({'code': reason, 'label': _PAUSE_LABELS.get(reason, reason),
+                             'limit': status['config'][field], 'daily_pnl': str(daily)})
+        return {'pause_reason': status['paused'], 'daily_pnl': str(daily),
+                'daily_loss_limit': status['config']['daily_loss_limit'],
+                'daily_profit_limit': status['config']['daily_profit_limit'],
+                'overdue_count': overdue_count, 'blockers': blockers,
+                'can_resume': not blockers}
 
     @staticmethod
     def _status(db):
@@ -121,18 +165,30 @@ class EventRisk:
         row['config'] = EventRiskConfig.model_validate_json(row['config']).model_dump(mode='json')
         return row
 
-    def configure(self, data, *, resume=False):
+    def configure(self, data, *, resume=False, channel='web', actor=None):
+        """保存配置本身不改变暂停状态；resume=True 仅为兼容旧页面调用。"""
         cfg = EventRiskConfig.model_validate(data)
         with self.contracts._db() as db:
             db.execute('BEGIN IMMEDIATE')
+            before = self._status(db)
             db.execute('UPDATE event_strategy_state SET config=? WHERE id=1', (cfg.model_dump_json(),))
-            if not resume:
-                return self._status(db)
             now = int(time.time() * 1000)
+            self._record_audit(db, now, 'configure', channel, actor,
+                               before['config'], cfg.model_dump(mode='json'),
+                               'saved', None)
+            if not resume:
+                status = self._status(db)
+                return {**status, 'resume_preview': self._resume_preview(db, status, now),
+                        'resume_blocked': None}
             blocked = self._resume(db, cfg, now, source='confirm_save')
-            return {**self._status(db), 'resume_blocked': blocked}
+            status = self._status(db)
+            self._record_audit(db, now, 'resume', 'confirm_save', actor,
+                               before['paused'], status['paused'],
+                               'blocked' if blocked else 'resumed', blocked)
+            return {**status, 'resume_preview': self._resume_preview(db, status, now),
+                    'resume_blocked': blocked}
 
-    def resume(self):
+    def resume(self, *, channel='web', actor=None):
         # resume_blocked 审计事件必须随事务提交：先让 with 正常结束，
         # 再在事务外抛出 409，否则 ValueError 会把事件一起回滚掉。
         marker = None
@@ -142,15 +198,35 @@ class EventRisk:
             status = self._status(db)
             blocked = self._resume(db, EventRiskConfig.model_validate(status['config']), now)
             marker = blocked
-            result = {**self._status(db), 'resume_blocked': blocked}
+            after = self._status(db)
+            self._record_audit(db, now, 'resume', channel, actor,
+                               status['paused'], after['paused'],
+                               'blocked' if blocked else 'resumed', blocked)
+            result = {**after, 'resume_preview': self._resume_preview(db, after, now),
+                      'resume_blocked': blocked}
         if marker == 'settlement_pending':
             raise ValueError('存在到期未结算订单，请等待结算后恢复')
         return result
 
+    def audit(self, page=1, page_size=20, action=None):
+        offsets = (page - 1) * page_size
+        with self.contracts._db() as db:
+            db.execute('BEGIN')
+            where = ' WHERE action=?' if action else ''
+            params = (action,) if action else ()
+            total = db.execute(f'SELECT COUNT(*) FROM event_strategy_audit{where}', params).fetchone()[0]
+            rows = [dict(r) for r in db.execute(
+                f'''SELECT * FROM event_strategy_audit{where}
+                    ORDER BY at_ms DESC,id DESC LIMIT ? OFFSET ?''',
+                (*params, page_size, offsets))]
+        pages = max(1, (total + page_size - 1) // page_size)
+        return {'events': rows, 'pagination': {'page': min(page, pages), 'pages': pages, 'matches': total}}
+
     @staticmethod
     def _has_overdue(db, now):
-        return db.execute("""SELECT 1 FROM contracts WHERE strategy_id='event_direction'
-                             AND status='open' AND expires_at<=? LIMIT 1""", (now,)).fetchone() is not None
+        # 共用账本：手动单和自动单到期未结算都阻止新开仓/恢复。
+        return db.execute("""SELECT 1 FROM contracts
+                             WHERE status='open' AND expires_at<=? LIMIT 1""", (now,)).fetchone() is not None
 
     def _resume(self, db, cfg, now, source='manual'):
         if self._has_overdue(db, now):

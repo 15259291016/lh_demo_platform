@@ -1,0 +1,72 @@
+{
+  "locked_at_beijing": "2026-12-10 14:40:32",
+  "branch": "main",
+  "head": "2ff7e4748e3fe9fe7c41de9c50a21114db39d6ee",
+  "head_subject": "2026-12-10 11:03:23 +0800 feat(binance): add event contract diagnosis and testnet dashboards",
+  "scope": "HEAD + 当前未提交差异；未提交、未推送。",
+  "git_status": [
+    "M backend/event_contracts.py",
+    " M backend/event_risk.py",
+    " M backend/main.py",
+    " M backend/tests/test_event_contracts.py",
+    " M frontend/src/App.vue",
+    " M frontend/src/components/BinanceEventContracts.vue",
+    " M frontend/src/components/BinanceOverview.vue",
+    "?? .backup_20261209_1817/",
+    "?? .backup_20261209_1840/",
+    "?? backend/ai_advisor.py.bak_20261209_1731",
+    "?? backend/event_operations.py",
+    "?? backend/tests/test_event_operations.py",
+    "?? backend/verify_event_operations.py",
+    "?? docs/BINANCE_EVENT_OPERATIONS_A11_EVIDENCE.json",
+    "?? docs/BINANCE_EVENT_OPERATIONS_DELIVERY.md",
+    "?? docs/BINANCE_EVENT_OPERATIONS_INDEPENDENT_ACCEPTANCE.md",
+    "?? docs/BINANCE_EVENT_OPERATIONS_SELF_ACCEPTANCE.md",
+    "?? docs/BINANCE_EVENT_OPERATIONS_SELF_ACCEPTANCE_SPEC.md",
+    "?? docs/BINANCE_EVENT_OPERATIONS_SPEC.md",
+    "?? docs/acceptance_evidence/"
+  ],
+  "diff_stat": [
+    "backend/event_contracts.py                        | 303 +++++++++++++++++++---",
+    " backend/event_risk.py                             |  94 ++++++-",
+    " backend/main.py                                   |  76 +++++-",
+    " backend/tests/test_event_contracts.py             |  25 +-",
+    " frontend/src/App.vue                              |  11 +-",
+    " frontend/src/components/BinanceEventContracts.vue | 240 +++++++++++++++--",
+    " frontend/src/components/BinanceOverview.vue       | 181 ++++++++++++-",
+    " 7 files changed, 856 insertions(+), 74 deletions(-)"
+  ],
+  "working_diff_sha256": "2aab4563b63a30c460ba529939bca7bc6e7b5af293bb69375acd18264fd5f078",
+  "file_sha256": {
+    "backend/event_contracts.py": "ce3b90bec840eb98c638dea9c5a155c36c24067934182ae2efbc5ed97db3635d",
+    "backend/event_operations.py": "e15321e9ee5bd465ee2078d89e1d414d8fe536c26eac28d5b43d11cca02ec461",
+    "backend/event_risk.py": "f8658700bdd0c093ebb20dc08f6bec5fa7c74eb52707dcb3adbd71bff711684a",
+    "backend/main.py": "add10a58bc85d5118e53bd433afa9b3e8ec7bc715209a65aee56c34ca15632d3",
+    "backend/verify_event_operations.py": "a87835afc52fc372dcf83587b5e907fe180d17dd8ea26f24674d0ab7304f5132",
+    "backend/verify_event_diagnosis.py": "4a777af8b89904c2c25b85a9a8c75c5027a950dbab99061bbf3e2a3aab3c4e2e",
+    "backend/tests/test_event_contracts.py": "5f3d9f9d82aae51ea56b4855e6a0b46a0ec91cdae4d6c261abe8ba9be6a8a8b1",
+    "backend/tests/test_event_operations.py": "b57ccaaac82d381ed0503d34bb5170ada4285d2a69fa7a0c130bd944500e9e36",
+    "frontend/src/App.vue": "3045fa86f04d336dc92641da2bdd132d4586ec286506436fccdfbc70d865b3df",
+    "frontend/src/components/BinanceEventContracts.vue": "a7b449d246ce69ef1c90b7442a89f614c8c1dc268f30dcd34a7757e3b10055e9",
+    "frontend/src/components/BinanceOverview.vue": "1b0b12b627ff207233bf4c8f493c38232abc2066d0886b8eb333cc4b82830f0d",
+    "docs/BINANCE_EVENT_OPERATIONS_SPEC.md": "1abc099ac414393682eed317a4f5a0a9351b4a21f5e22587622d2499208e6cdd",
+    "docs/BINANCE_EVENT_OPERATIONS_INDEPENDENT_ACCEPTANCE.md": "d4060fd63ca0665f4751ffde747aa63bdc0ef2b5ebeabfc37c93b23216421a7a",
+    "docs/acceptance_evidence/2026-12-10-self-acceptance/seed_browser_evidence.py": "74c55e8ae2d4e514ce41714fb399a7e9da16d64812735154ff5ba5df92dfbaf5",
+    "docs/acceptance_evidence/2026-12-10-self-acceptance/verify_reconciliation.cjs": "29121fe154f13c5cf3a538cc654ac019ac77b6eefc4bd9d295037fc57b619def"
+  },
+  "runtime_ledger_sha256": "c70298513b2bb3b0c8c38fa82c8a50b55a651ff3bdf08bfc241f7472112de993",
+  "previous_candidate_diff_sha256": "8694f24fa0ff3a694b9223e2db83511455f56e9a0902f4a27c8409ce3c6d4bfe",
+  "environment": {
+    "python": "C:/Users/Administrator/.conda/envs/lh-demo-0.1/python.exe",
+    "node": "v22.23.4",
+    "npm": "10.9.9",
+    "browser": "C:/Program Files/Google/Chrome/Application/chrome.exe"
+  },
+  "isolation": {
+    "backend_http": "http://127.0.0.1:8012",
+    "frontend_dev": "http://127.0.0.1:5178",
+    "chrome_cdp": "127.0.0.1:9225",
+    "ledger_env": "BINANCE_EVENT_DB",
+    "sampler_env": "BINANCE_EVENT_SAMPLER=0"
+  }
+}
