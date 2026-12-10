@@ -3,6 +3,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Literal
@@ -21,7 +22,9 @@ from event_risk import EventRisk, EventRiskConfig
 from exness_service import ExnessService
 from schemas import TradeRequest, TradeResponse
 from schemas_auth import BinanceLoginRequest, ExnessLoginRequest, LoginResponse
-from schemas_exness import ExnessTradeRequest, ExnessTradeResponse
+from schemas_exness import ExnessErrorResponse, ExnessTradeRequest, ExnessTradeResponse
+import mt5_health
+from mt5_health import TradeGateError
 from stats_service import StrategyStatsService
 from strategy_management.process_manager import StrategyProcessManager
 from strategy_management.registries import build_binance_registry, build_exness_registry
@@ -49,6 +52,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(TradeGateError)
+async def trade_gate_error_handler(request: Request, exc: TradeGateError) -> JSONResponse:
+    """冻结契约 §0：结构化错误 detail + code + reason + state。"""
+    payload = ExnessErrorResponse(
+        detail=exc.detail, code=exc.code, reason=exc.reason, state=exc.state or None,
+    ).model_dump(exclude_none=True)
+    logger.warning("交易闸门拒绝 %s: %s (%s)", request.url.path, exc.code, exc.detail)
+    return JSONResponse(status_code=exc.status, content=payload)
+
 
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 bnb = BinanceService()
@@ -273,6 +287,7 @@ def exness_login(req: ExnessLoginRequest) -> LoginResponse:
             "username": login,
             "server": server,
         }
+        mt5_health.invalidate_probe_cache()
         return LoginResponse(ok=True, system="exness")
     except HTTPException:
         raise
@@ -317,6 +332,7 @@ def exness_auto_login() -> LoginResponse:
         logger.exception("Exness 免登录失败")
         raise HTTPException(status_code=401, detail=f"Exness 免登录失败: {e}")
     AUTH_STATE["exness"] = {"logged_in": True, "username": login, "server": server}
+    mt5_health.invalidate_probe_cache()
     return LoginResponse(ok=True, system="exness")
 
 
@@ -329,6 +345,7 @@ def auth_status() -> dict:
 def auth_logout() -> dict:
     AUTH_STATE["binance"] = {"logged_in": False, "username": ""}
     AUTH_STATE["exness"] = {"logged_in": False, "username": "", "server": ""}
+    mt5_health.invalidate_probe_cache()
     return {"ok": True}
 
 
@@ -391,7 +408,9 @@ async def binance_advisor_analyze(payload: BinanceAdvisorRequest = Body(default=
 
 @app.get("/api/health")
 def health(mode: str = Query(default="testnet")) -> dict:
-    return {"ok": True, "mode": bnb.normalize_mode(mode)}
+    """契约 §1.1：只读 AUTH_STATE + 只读探测（不登录、不 initialize）。"""
+    probe = mt5_health.probe_mt5(exn, AUTH_STATE)
+    return mt5_health.build_api_health(probe, bnb.normalize_mode(mode))
 
 
 @app.get("/api/binance/key-status")
@@ -511,7 +530,9 @@ async def account_ws(websocket: WebSocket) -> None:
 
 @app.get("/api/exness/health")
 def exness_health() -> dict:
-    return {"ok": True, "platform": "exness", "mt5_available": exn._connected or True}
+    """契约 §1.2：mt5_available 仅在 mt5 == connected 时为 true。"""
+    probe = mt5_health.probe_mt5(exn, AUTH_STATE)
+    return mt5_health.build_exness_health(probe)
 
 
 @app.get("/api/exness/account")
@@ -553,19 +574,35 @@ def exness_positions(symbol: str | None = Query(default=None)) -> list[dict]:
         _raise(e, 502, "Exness 持仓接口请求失败")
 
 
+def _assert_close_account() -> None:
+    """平仓前只核对账户，不套开仓闸门（Spec §接口约束第 41 行 / 契约 §1.4）。"""
+    probe = mt5_health.probe_mt5(exn, AUTH_STATE)
+    if probe["state"] == "account_mismatch":
+        raise TradeGateError(
+            "ACCOUNT_MISMATCH", "MT5 账户与期望不符，拒绝平仓", 409,
+            probe["reason"], probe["state"],
+        )
+
+
 @app.post("/api/exness/trade", response_model=ExnessTradeResponse)
 def exness_trade(req: ExnessTradeRequest) -> ExnessTradeResponse:
+    # 契约 §1.4：MT5 状态 → 账户 → 数据新鲜度 → 当日锁；拒绝时不触发任何平仓。
+    mt5_health.check_trade_gate(exn, AUTH_STATE, ROOT_DIR, symbol=req.symbol)
     try:
         result = exn.place_order(
             symbol=req.symbol, side=req.side, lot=req.lot, dry_run=req.dry_run
         )
         return ExnessTradeResponse(**result)
+    except TradeGateError:
+        raise
     except Exception as e:
         _raise(e, 502, "Exness 下单失败")
 
 
 @app.post("/api/exness/positions/{ticket}/close")
 def exness_close_position(ticket: int) -> dict:
+    # 平仓/风控能力不进入开仓闸门；只核对账户（Spec 第 41 行）。
+    _assert_close_account()
     try:
         return exn.close_position(ticket)
     except Exception as e:
@@ -574,6 +611,7 @@ def exness_close_position(ticket: int) -> dict:
 
 @app.post("/api/exness/positions/close-all")
 def exness_close_all(symbol: str = Query(default="XAUUSDm")) -> dict:
+    _assert_close_account()
     try:
         return exn.close_all_by_symbol(symbol)
     except Exception as e:
@@ -738,9 +776,19 @@ def exness_strategy_validate(name: str, payload: dict = Body(...)) -> dict:
 @app.get("/api/exness/strategies/status")
 def exness_strategies_status() -> dict:
     try:
-        return {"ok": True, "strategies": exness_strategy_mgr.list_status()}
+        strategies = exness_strategy_mgr.list_status()
+        # 契约 §1.3：在进程状态之上合并 E2 状态文件；PID 不匹配时强制 unknown。
+        # 新字段同时平铺在 strategies[id]（契约示例形态），并保留 recovery 对象（Spec 形态）。
+        for name, row in strategies.items():
+            runtime = mt5_health.read_strategy_runtime(ROOT_DIR, name, row.get("pid"))
+            row.update(runtime)
+            row["recovery"] = runtime
+        return {"ok": True, "strategies": strategies}
     except Exception as e:
         _raise(e, 502, "策略状态查询失败")
+
+
+_STRATEGY_START_LOCK = threading.Lock()
 
 
 @app.post("/api/exness/strategies/{name}/start")
@@ -750,13 +798,33 @@ def exness_strategy_start(name: str) -> dict:
     try:
         complete, reason = strategy_registry_store.params_complete(ROOT_DIR, name)
         if not complete:
-            raise HTTPException(status_code=422, detail=f"策略 {name} 不能直接启动：{reason}。请到「策略注册与版本管理」编辑该策略并填齐参数。")
-    except HTTPException:
+            raise TradeGateError(
+                "PARAM_INCOMPLETE",
+                f"策略 {name} 不能直接启动：{reason}。请到「策略注册与版本管理」编辑该策略并填齐参数。",
+                422, reason, "",
+            )
+    except TradeGateError:
         raise
     except Exception as e:
         logger.warning("启动前核对注册参数失败，保守放行: %s", e)
+
+    # 契约 §1.4：启动前核对账户、服务器、账户模式（以 MT5 实际返回为准）。
+    probe = mt5_health.check_start_gate(exn, AUTH_STATE)
+    context = mt5_health.strategy_context_env(probe, exn)
     try:
-        return {"ok": True, **exness_strategy_mgr.start(name)}
+        # process_manager.start() 内部复制 os.environ；在此临时注入已核验的启动上下文。
+        with _STRATEGY_START_LOCK:
+            previous = {k: os.environ.get(k) for k in context}
+            try:
+                os.environ.update(context)
+                result = exness_strategy_mgr.start(name)
+            finally:
+                for key, value in previous.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+        return {"ok": True, **result}
     except Exception as e:
         _raise(e, 502, "策略启动失败")
 

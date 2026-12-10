@@ -22,3 +22,11 @@ class ExnessTradeResponse(BaseModel):
     order: int | None = None
     comment: str | None = None
 
+
+class ExnessErrorResponse(BaseModel):
+    """冻结契约 §0：后端拒绝请求时的结构化错误响应。"""
+    detail: str
+    code: str
+    reason: str = ""
+    state: str | None = None
+

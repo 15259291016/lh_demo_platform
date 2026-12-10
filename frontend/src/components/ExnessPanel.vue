@@ -9,12 +9,30 @@
       </div>
       <p v-if="exness.strategiesError" class="error-tip">{{ exness.strategiesError }}</p>
       <table>
-        <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>操作</th><th>日志</th></tr></thead>
+        <thead><tr><th>策略</th><th>状态</th><th>PID</th><th>连接/数据</th><th>操作</th><th>日志</th></tr></thead>
         <tbody>
           <tr v-for="(s, name) in nonBtcStrategies" :key="name">
             <td>{{ strategyLabel(name) }}<span class="name-sub">{{ name }}</span></td>
             <td :class="s.running ? 'up' : 'down'">{{ s.running ? '运行中' : '已停止' }}</td>
             <td>{{ s.pid || '-' }}</td>
+            <td class="conn-cell">
+              <div class="conn-line">
+                <ConnectionStatusBadge :state="runtimeOf(name).connection" :reason="runtimeOf(name).reason" />
+                <!-- 当日锁与连接异常是两个独立维度：并列展示，绝不用 v-if/else 互相覆盖 -->
+                <span v-if="runtimeOf(name).daily_lock.locked" class="lock-badge"
+                      :title="lockTitle(runtimeOf(name).daily_lock)">当日锁定</span>
+              </div>
+              <div class="conn-sub">
+                <span :class="{ 'data-stale': isDataStale(runtimeOf(name)) }">{{ dataText(runtimeOf(name)) }}</span>
+                <span v-if="runtimeOf(name).heartbeat_at" class="hb-time">
+                  心跳 {{ fmtTime(runtimeOf(name).heartbeat_at) }}
+                </span>
+              </div>
+              <div v-if="runtimeOf(name).reason" class="conn-reason">{{ runtimeOf(name).reason }}</div>
+              <div v-if="Number(runtimeOf(name).positions_unprotected) > 0" class="protect-warn">
+                保护可能失效：持仓无服务器端 SL/TP，策略侧保护可能无法执行（{{ runtimeOf(name).positions_unprotected }} 笔）
+              </div>
+            </td>
             <td style="display:flex;gap:8px">
               <button class="refresh-btn"
                       @click="exness.startStrategy(name)"
@@ -32,10 +50,46 @@
             </td>
           </tr>
           <tr v-if="!Object.keys(nonBtcStrategies || {}).length && !exness.strategiesError">
-            <td colspan="5" style="text-align:center;color:#94a3b8">暂无策略状态</td>
+            <td colspan="6" style="text-align:center;color:#94a3b8">暂无策略状态</td>
           </tr>
         </tbody>
       </table>
+    </section>
+
+    <!-- ══ 系统健康：API 可用性与 MT5 连接分别展示 ══ -->
+    <section class="card" v-if="section === 'strategy'">
+      <div class="card-header">
+        <h2>连接与健康状态</h2>
+        <button class="refresh-btn" @click="exness.loadHealth">刷新</button>
+      </div>
+      <div class="health-strip">
+        <div class="health-item">
+          <span class="health-key">API 服务</span>
+          <ConnectionStatusBadge :state="apiLevel" :reason="exness.apiHealth?.reason || ''" />
+        </div>
+        <div class="health-item">
+          <span class="health-key">MT5 终端</span>
+          <ConnectionStatusBadge :state="mt5Level" :reason="exness.mt5Health?.reason || ''" />
+        </div>
+        <div class="health-item" v-if="marketProbe">
+          <span class="health-key">关键行情(K线)</span>
+          <ConnectionStatusBadge :state="marketProbe.readable ? 'connected' : 'degraded'"
+                                 :reason="marketProbe.reason || ''" />
+        </div>
+        <div class="health-item" v-if="exness.mt5Health?.account_login_masked">
+          <span class="health-key">核验账户</span>
+          <b class="mono">{{ exness.mt5Health.account_login_masked }}</b>
+        </div>
+        <div class="health-item" v-if="exness.mt5Health?.server">
+          <span class="health-key">服务器</span>
+          <b>{{ exness.mt5Health.server }}</b>
+        </div>
+        <div class="health-item" v-if="exness.mt5Health?.checked_at">
+          <span class="health-key">探测时间</span>
+          <b class="mono">{{ fmtTime(exness.mt5Health.checked_at) }}</b>
+        </div>
+      </div>
+      <p v-if="mt5Notice" class="health-note">{{ mt5Notice }}</p>
     </section>
 
     <section class="card" v-if="section === 'strategy' && strategyLogsVisible && Object.keys(exness.strategyLogs || {}).length">
@@ -342,6 +396,7 @@
     <!-- 下单面板 -->
     <section class="card trade-panel" v-if="section === 'trade'">
       <h2>手动下单</h2>
+      <p v-if="!canManualTrade" class="trade-block-note">{{ manualBlockReason }}</p>
       <div class="trade-form">
         <label>品种<input v-model="exness.tradeSymbol" type="text" /></label>
         <label>方向
@@ -351,7 +406,9 @@
           </select>
         </label>
         <label>手数<input v-model.number="exness.tradeLot" type="number" step="0.01" min="0.01" /></label>
-        <button @click="exness.submitOrder" :disabled="exness.tradeSubmitting">
+        <!-- 不用 disabled：拦截时给 Toast 明确原因，避免「点了没反应」的静默失败 -->
+        <button @click="onSubmitOrder" :disabled="exness.tradeSubmitting"
+                :class="{ 'btn-blocked': !canManualTrade }" :aria-disabled="!canManualTrade">
           {{ exness.tradeSubmitting ? '提交中...' : '提交订单' }}
         </button>
         <button class="close-btn" @click="exness.closeAllBySymbol(exness.tradeSymbol)" :disabled="exness.tradeSubmitting">
@@ -486,6 +543,8 @@ import LotModePanel from './LotModePanel.vue'
 import DonchianPanel from './DonchianPanel.vue'
 import StrategyRegistryPanel from './StrategyRegistryPanel.vue'
 import OverviewSummary from './OverviewSummary.vue'
+import ConnectionStatusBadge from './ConnectionStatusBadge.vue'
+import { failText, showToast } from '../utils/toast'
 import { strategyLabel, registeredStrategies } from '../utils/strategyLabels'
 
 const props = defineProps({
@@ -496,6 +555,103 @@ const props = defineProps({
 const exness = useExnessStore()
 
 const nonBtcStrategies = computed(() => exness.strategies || {})
+
+// ── E3：连接 / 数据 / 当日锁 / 持仓保护 ──────────────────────────────
+const STALE_SECONDS = 15
+const runtimeOf = (name) => exness.strategyRuntime?.[name] || {}
+
+function isDataStale(r) {
+  return r.data_age_seconds == null || Number(r.data_age_seconds) > STALE_SECONDS
+}
+function dataText(r) {
+  // 时间字段缺失时一律显示「尚无成功数据」，绝不伪造/推算一个时间。
+  if (r.data_age_seconds == null || r.data_at == null) {
+    return '尚无成功数据'
+  }
+  const age = Math.max(0, Math.round(Number(r.data_age_seconds)))
+  return isDataStale(r) ? `数据过期（${age}s 前）` : `数据 ${age}s 前`
+}
+function lockTitle(lock) {
+  const kind = lock.kind === 'target' ? '止盈' : lock.kind === 'stop' ? '止损' : '风控'
+  return lock.at ? `${kind}锁定 · ${lock.at}` : `${kind}锁定`
+}
+
+// 健康状态：/api/health 的 api 字段只有 ok / down 两类，映射到统一的连接徽标
+const apiLevel = computed(() => (exness.apiHealth?.api === 'ok' ? 'connected' : 'unknown'))
+const mt5Level = computed(() => exness.mt5Health?.mt5 ?? 'unknown')
+
+// 关键行情可读性：账户在线 ≠ 策略能读到 K 线。后端在 detail.market 提供只读探测结果。
+const marketProbe = computed(() => exness.mt5Health?.detail?.market || null)
+const marketUnavailable = computed(() =>
+  mt5Level.value === 'connected' && marketProbe.value && !marketProbe.value.readable)
+
+const MT5_STATE_TEXT = {
+  connected: '已连接',
+  offline: '终端离线',
+  not_logged_in: '未登录',
+  recovering: '恢复中',
+  reconnecting: '恢复中',
+  account_mismatch: '账户不匹配',
+  unknown: '状态未知',
+}
+const MT5_NOTICE = {
+  connected: '',
+  offline: '终端离线：MT5 未连接或进程不在，策略新开仓与手动下单均已阻止。',
+  not_logged_in: '未登录 Exness，请先建立会话；已有持仓的平仓能力不受影响。',
+  recovering: '恢复中：账户、持仓与成交尚未核对完成，暂禁止新开仓。',
+  account_mismatch: '账户不匹配：MT5 实际返回的账户/服务器/模式与期望不符，已停开仓。',
+  unknown: '状态未知：健康接口不可读，已禁用新开仓。',
+}
+const mt5Notice = computed(() => {
+  if (marketUnavailable.value) {
+    return '账户已连接、但关键行情(K线)读取失败：策略新开仓与手动下单均已阻止；已有持仓仍可平仓。'
+  }
+  return MT5_NOTICE[mt5Level.value] ?? MT5_NOTICE.unknown
+})
+
+// 手动下单闸门：mt5 === connected 且无任何策略当日锁定。
+// 当日锁与 MT5 连接是两个独立原因，全部列出而不是只报第一个。
+const lockedStrategies = computed(() =>
+  Object.entries(exness.strategyRuntime || {})
+    .filter(([, r]) => r?.daily_lock?.locked)
+    .map(([name]) => strategyLabel(name)),
+)
+const manualBlockReasons = computed(() => {
+  const reasons = []
+  const state = mt5Level.value
+  if (state !== 'connected') {
+    const term = MT5_STATE_TEXT[state] || '状态未知'
+    const detail = exness.mt5Health?.reason || ''
+    reasons.push(`${term}，已阻止手动下单${detail ? `：${detail}` : '（请检查 MT5 终端与后端服务）'}`)
+  }
+  // 账户在线但 K 线读不到：单独列出，避免只看账户就把行情故障误当可用。
+  if (marketUnavailable.value) {
+    const detail = marketProbe.value?.reason || ''
+    reasons.push(`账户在线但关键行情(K线)不可读，已阻止手动下单${detail ? `：${detail}` : ''}`)
+  }
+  if (lockedStrategies.value.length) {
+    reasons.push(`当日锁定（${lockedStrategies.value.join('、')}），已阻止手动下单；已有持仓仍可平仓`)
+  }
+  return reasons
+})
+const canManualTrade = computed(() => manualBlockReasons.value.length === 0)
+const manualBlockReason = computed(() => manualBlockReasons.value.join('；'))
+
+async function onSubmitOrder() {
+  if (manualBlockReasons.value.length) {
+    const text = manualBlockReasons.value.join('；')
+    exness.tradeResult = text
+    showToast('fail', failText(text))
+    return
+  }
+  await exness.submitOrder()
+  // 后端仍可能因账户/数据/恢复等原因拒绝；把结果同步到 Toast，
+  // 与 DailyRiskPanel 等面板「保存按钮即时反馈」保持一致，不静默失败。
+  const res = exness.tradeResult || ''
+  if (!res) return
+  if (/失败|阻止/.test(res)) showToast('fail', failText(res))
+  else showToast('ok', res)
+}
 
 // 网格监控常驻视图：gridStatus 未到达或字段缺失时用占位值补齐，
 // 让模板结构始终稳定，数据刷新只改文本、不卸载 DOM（消除闪烁）。
@@ -1613,6 +1769,7 @@ onMounted(async () => {
   applyTradeMarkers()
   startTradeMarkPoll(20000)
   exness.startGridWs() // 实时推送
+  exness.startHealthPoll(12000) // E3：健康状态 12s 轮询（refreshAll 已先拉一次）
   startTickWs() // 官方MT5 SDK tick驱动
   startRealtimeGuards()
   startKlinePoll(5000) // 仅做兜底，不参与实时价格展示
@@ -1659,6 +1816,7 @@ onBeforeUnmount(() => {
   stopTradeMarkPoll()
   exness.stopGridWs()
   exness.stopGridPoll()
+  exness.stopHealthPoll()
 })
 </script>
 
@@ -1805,6 +1963,50 @@ onBeforeUnmount(() => {
 .legend-chip.clickable { cursor: pointer; }
 .legend-chip.clickable:hover { filter: brightness(1.25); }
 .name-sub { display: block; font-size: 11px; color: #64748b; margin-top: 2px; }
+
+/* ── E3：策略「连接/数据」列 ── */
+.conn-cell { min-width: 190px; max-width: 320px; font-size: 12px; }
+.conn-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.conn-sub {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  margin-top: 4px; font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums;
+}
+.conn-sub .data-stale { color: #fcd34d; }
+.hb-time { color: #64748b; }
+.conn-reason {
+  margin-top: 3px; font-size: 11px; color: #cbd5e1;
+  line-height: 1.4; word-break: break-all;
+}
+.lock-badge {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+  color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.1);
+}
+.protect-warn {
+  margin-top: 4px; padding: 4px 7px; font-size: 11px; line-height: 1.4;
+  color: #c4b5fd; border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(167, 139, 250, 0.08); border-radius: 6px;
+}
+
+/* ── E3：健康状态条 ── */
+.health-strip { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.health-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #e2e8f0; }
+.health-key { font-size: 12px; color: #94a3b8; }
+.health-item .mono { font-variant-numeric: tabular-nums; }
+.health-note {
+  margin: 10px 0 0; padding: 6px 10px; font-size: 12px; line-height: 1.5;
+  color: #cbd5e1; border-left: 2px solid rgba(245, 158, 11, 0.7);
+  background: rgba(245, 158, 11, 0.07); border-radius: 4px;
+}
+
+/* ── E3：手动下单闸门提示 ── */
+.trade-block-note {
+  margin: 0 0 12px; padding: 8px 12px; font-size: 12px; line-height: 1.5;
+  color: #fecdd3; border: 1px solid rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.08); border-radius: 8px;
+}
+.trade-form .btn-blocked {
+  opacity: 0.6; border-color: rgba(148, 163, 184, 0.5);
+}
 .sync-tip { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
 .sync-tip.warn { color: #fbbf24; }
 .positions-scroll-box {

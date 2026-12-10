@@ -46,6 +46,15 @@ export const useExnessStore = defineStore('exness', () => {
   const strategyActionLoading = ref('')
   const strategyLogs = ref({})
 
+  // E3：策略运行状态（连接/心跳/数据/当日锁/持仓保护）
+  // 冻结契约 1.3：新字段直接挂在 strategies[id] 上；兼容 recovery 嵌套形态
+  const strategyRuntime = ref({})
+
+  // E3：健康状态（/api/health + /api/exness/health）
+  const apiHealth = ref(null)
+  const mt5Health = ref(null)
+  let healthPollTimer = null
+
   // ── 数据加载 ──────────────────────────────────────────────────────
   async function loadAccount() {
     accountError.value = ''
@@ -221,14 +230,78 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  // 把单个策略的状态归一化为 E3 展示模型，字段缺失一律走 unknown / null / 空，
+  // 避免把「上一个进程留下的陈旧状态」误判为当前状态（契约 1.3 PID 守卫）。
+  function normalizeRuntime(s = {}) {
+    const r = (s && typeof s.recovery === 'object' && s.recovery) ? s.recovery : (s || {})
+    const lock = r.daily_lock && typeof r.daily_lock === 'object'
+      ? r.daily_lock
+      : { locked: !!r.daily_locked, kind: '', at: '' }
+    return {
+      connection: r.connection ?? 'unknown',
+      heartbeat_at: r.heartbeat_at ?? null,
+      data_at: r.data_at ?? r.last_data_at ?? null,
+      data_age_seconds: r.data_age_seconds ?? null,
+      reason: r.reason ?? r.reason_code ?? '',
+      daily_lock: {
+        locked: !!lock.locked,
+        kind: lock.kind ?? '',
+        at: lock.at ?? '',
+      },
+      boot_id: r.boot_id ?? r.run_id ?? '',
+      boot_at: r.boot_at ?? null,
+      positions_unprotected: Number(r.positions_unprotected ?? 0) || 0,
+    }
+  }
+
   async function loadStrategies() {
     strategiesError.value = ''
     try {
       const { data } = await api.get('/strategies/status')
-      strategies.value = data?.strategies ?? {}
+      const map = data?.strategies ?? {}
+      strategies.value = map
+      const runtime = {}
+      for (const [name, s] of Object.entries(map || {})) {
+        runtime[name] = normalizeRuntime(s)
+      }
+      strategyRuntime.value = runtime
     } catch (e) {
       strategiesError.value = e?.response?.data?.detail ?? e.message
     }
+  }
+
+  // E3 健康轮询：两个独立接口都要读，任一失败只把对应状态置 unknown，
+  // 不清空另一份数据，保证「API 可用性」与「MT5 连接」分别呈现。
+  async function loadHealth() {
+    try {
+      const { data } = await axios.get('/api/health', { timeout: 15000 })
+      apiHealth.value = data ?? null
+    } catch (e) {
+      apiHealth.value = {
+        ok: false, api: 'down', mt5: 'unknown',
+        reason: e?.response?.data?.detail ?? e.message,
+      }
+    }
+    try {
+      const { data } = await axios.get('/api/exness/health', { timeout: 15000 })
+      mt5Health.value = data ?? null
+    } catch (e) {
+      mt5Health.value = {
+        ok: false, platform: 'exness', mt5: 'unknown', mt5_available: false,
+        reason: e?.response?.data?.detail ?? e.message,
+      }
+    }
+  }
+
+  function startHealthPoll(intervalMs = 12000) {
+    stopHealthPoll()
+    // refreshAll() 通常已经拉过一次，这里只在确实没有数据时补拉，避免重复请求
+    if (!mt5Health.value) loadHealth()
+    healthPollTimer = setInterval(loadHealth, intervalMs)
+  }
+
+  function stopHealthPoll() {
+    if (healthPollTimer) { clearInterval(healthPollTimer); healthPollTimer = null }
   }
 
   async function startStrategy(name) {
@@ -329,7 +402,10 @@ export const useExnessStore = defineStore('exness', () => {
   }
 
   async function refreshAll() {
-    await Promise.all([loadAccount(), loadKlines(), loadSignal(), loadPositions(), loadGridStatus(), loadStrategies()])
+    await Promise.all([
+      loadAccount(), loadKlines(), loadSignal(), loadPositions(),
+      loadGridStatus(), loadStrategies(), loadHealth(),
+    ])
   }
 
   return {
@@ -340,9 +416,11 @@ export const useExnessStore = defineStore('exness', () => {
     tradeMarks, tradeMarksError, loadTradeMarks, tradeRows, loadTradeRows,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
-    strategies, strategiesError, strategyActionLoading, strategyLogs,
+    strategies, strategiesError, strategyActionLoading, strategyLogs, strategyRuntime,
+    apiHealth, mt5Health,
     loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
     loadStrategies, startStrategy, stopStrategy, loadStrategyLogs,
+    loadHealth, startHealthPoll, stopHealthPoll,
     startGridPoll, stopGridPoll, startGridWs, stopGridWs,
     closePosition, closeAllBySymbol,
     submitOrder, refreshAll,

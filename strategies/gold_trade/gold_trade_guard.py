@@ -62,6 +62,13 @@ import daily_risk  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
 import hot_config  # 独立参数 / setting.json 交易参数热读取  # noqa: E402
+import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
+
+# ── E2 恢复监控（惰性初始化：真正启动策略进程时才创建） ──────────────
+STRATEGY_ID = "gold_trade_guard"
+_ROOT = Path(__file__).resolve().parents[2]
+_RECOVERY: Optional[recovery.RecoveryMonitor] = None
+_CFG_HOLDER: dict = {}  # 热更新后钩子始终读到最新 cfg
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -555,6 +562,127 @@ def load_config(setting_path: Path) -> tuple:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# E2 恢复监控接入（不改动任何信号 / 手数 / magic / 止盈止损逻辑）
+# ════════════════════════════════════════════════════════════════════════════
+def _rec_note_ok(kind: str) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.note_data_ok(kind)
+
+
+def _rec_note_fail(kind: str, err: str, *, pending=None) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.note_data_fail(kind, err, pending=pending)
+
+
+def _relink_mt5(login, password, server, path) -> bool:
+    """重建 MT5 连接（凭据只在进程内存中，不进入状态文件）。"""
+    try:
+        mt5.shutdown()
+    except Exception:
+        pass
+    try:
+        connect_mt5(login, password, server, path)
+        return mt5.account_info() is not None
+    except Exception as exc:
+        print(f"[恢复] 重连 MT5 失败: {exc}")
+        return False
+
+
+def _setup_recovery(login, password, server, path, cfg) -> None:
+    """创建唯一监控实例，注册账户/持仓/成交/行情钩子并上报首帧状态。"""
+    global _RECOVERY
+    exp_login = os.environ.get("EXNESS_EXPECTED_LOGIN") or login
+    exp_server = os.environ.get("EXNESS_EXPECTED_SERVER") or server
+    exp_mode = os.environ.get("EXNESS_ACCOUNT_MODE") or None
+    mon = recovery.RecoveryMonitor(
+        STRATEGY_ID,
+        _ROOT / "runtime" / "exness_strategy_status" / f"{STRATEGY_ID}.json",
+        expected_login=exp_login,
+        expected_server=exp_server,
+        expected_mode=exp_mode,
+    )
+    mon.set_position_filter(symbol=cfg.symbol, magic=cfg.magic)
+    mon.set_reconnect_hook(lambda: _relink_mt5(login, password, server, path))
+    mon.set_account_hook(lambda: mt5.account_info())
+    _CFG_HOLDER.clear()
+    _CFG_HOLDER["cfg"] = cfg
+    mon.set_positions_hook(lambda: _rec_positions(_CFG_HOLDER["cfg"], mon))
+    mon.set_deals_hook(lambda: _rec_sync_deals(_CFG_HOLDER["cfg"], mon))
+    mon.set_bars_hook(lambda: _rec_market_ok(_CFG_HOLDER["cfg"], mon))
+    mon.set_daily_lock_hook(lambda: daily_risk.get_lock(STRATEGY_ID))
+    mon.set_unprotected_hook(lambda: _rec_unprotected(_CFG_HOLDER["cfg"], mon))
+    mon.set_log_hook(lambda msg: print(msg))
+    _RECOVERY = mon
+
+    try:
+        mon.verify_account(mt5.account_info())
+    except Exception as exc:
+        mon.note_data_fail("account_info", str(exc))
+    mon.publish(force=True)
+
+
+def _rec_positions(cfg, mon):
+    """按账户（当前登录）+ 品种 + magic 归属持仓。"""
+    try:
+        rows = mt5.positions_get(symbol=cfg.symbol)
+    except Exception as exc:
+        mon.note_data_fail("positions", str(exc))
+        return None
+    if rows is None:
+        mon.note_data_fail("positions", str(mt5.last_error()))
+        return None
+    mon.note_data_ok("positions")
+    return [p for p in rows if int(p.magic) == int(cfg.magic)]
+
+
+def _rec_unprotected(cfg, mon) -> int:
+    rows = _rec_positions(cfg, mon)
+    if rows is None:
+        return 0
+    return sum(1 for p in rows
+               if not float(getattr(p, "sl", 0) or 0)
+               and not float(getattr(p, "tp", 0) or 0))
+
+
+def _rec_sync_deals(cfg, mon):
+    """恢复期补读成交：保留统计口径，并把成交行交给恢复模块核实原委托。"""
+    result = sync_today_from_history(cfg, force=True)
+    if not result.get("read_ok", False):
+        # 读取失败已由 get_strategy_rounds 登记，保持 fail-closed
+        return {"ok": False, "deals": []}
+    return {"ok": True, "deals": result.get("deals") or []}
+
+
+def _rec_market_ok(cfg, mon) -> bool:
+    rates = get_rates(cfg.symbol, cfg.timeframe, 60)
+    return rates is not None and len(rates) > 0
+
+
+_RECOVERABLE_CODES = frozenset({
+    "MT5_OFFLINE", "RECOVERING", "ACCOUNT_UNVERIFIED", "RECONCILE_PENDING",
+    "DATA_STALE", "HEARTBEAT_EXPIRED",
+})
+
+
+def _rec_loop_tick(cfg) -> None:
+    """主循环每轮：心跳 → 账户复核/状态上报 → 断线闸门与退避重连。"""
+    mon = _RECOVERY
+    if mon is None:
+        return
+    _CFG_HOLDER["cfg"] = cfg   # cfg 可能被热更新换成新对象
+    mon.note_heartbeat()
+    if mon.should_publish():
+        try:
+            mon.verify_account(mt5.account_info())
+        except Exception as exc:
+            mon.note_data_fail("account_info", str(exc))
+        mon.publish(daily_lock=daily_risk.get_lock(STRATEGY_ID))
+    allow, code, _why = mon.can_open()
+    if not allow and code in _RECOVERABLE_CODES:
+        mon.reconnect()
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # MT5 工具
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -589,10 +717,22 @@ def get_margin_usage_ratio() -> float:
 def get_rates(symbol: str, tf_str: str, bars: int) -> Optional[np.ndarray]:
     tf = TIMEFRAME_MAP.get(tf_str)
     if tf is None:
+        _rec_note_fail("bars", f"不支持的周期 {tf_str}")
         return None
-    rates = mt5.copy_rates_from_pos(symbol, tf, 0, bars)
-    if rates is None or len(rates) < 50:
+    try:
+        rates = mt5.copy_rates_from_pos(symbol, tf, 0, bars)
+    except Exception as exc:
+        _rec_note_fail("bars", str(exc))
         return None
+    if rates is None or len(rates) == 0:
+        # 契约：bars 返回 None 或 0 根才是读取失败；非空未推进属等待新K线。
+        _rec_note_fail("bars", f"copy_rates_from_pos 返回空: {mt5.last_error()}")
+        return None
+    if len(rates) < 50:
+        # 数据有效但不足本策略信号门槛，不记为连接故障。
+        _rec_note_ok("bars")
+        return None
+    _rec_note_ok("bars")
     return rates
 
 
@@ -1182,9 +1322,15 @@ def calc_lot(cfg: FunConfig, sl_dist: float) -> tuple:
 
 def get_positions(cfg: FunConfig):
     """获取本策略所有持仓"""
-    pos = mt5.positions_get(symbol=cfg.symbol)
-    if pos is None:
+    try:
+        pos = mt5.positions_get(symbol=cfg.symbol)
+    except Exception as exc:
+        _rec_note_fail("positions", str(exc))
         return []
+    if pos is None:
+        _rec_note_fail("positions", str(mt5.last_error()))
+        return []
+    _rec_note_ok("positions")
     return [p for p in pos if p.magic == cfg.magic]
 
 
@@ -1230,6 +1376,13 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
     开启且 server_sl_tp=true 时，按下单成交价换算成价格距离挂到单子上，
     这样策略进程断线/崩溃时券商侧仍有保护；关闭则不挂（由本地轮询判定）。
     """
+    # E2 开仓闸门：连接/数据/对账/账户任一异常都阻止本轮新开仓（不影响平仓）
+    if _RECOVERY is not None:
+        allow, code, why = _RECOVERY.can_open()
+        if not allow:
+            print(f"  [恢复闸门] 阻止开仓 code={code} reason={why}")
+            return None
+
     sym_info = get_symbol_info(cfg.symbol)
     if sym_info is None:
         return None
@@ -1272,8 +1425,12 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
     result = mt5.order_send(request)
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         code = result.retcode if result else -1
+        # 成交结果不明：立即阻止后续开仓，先对账防重发
+        _rec_note_fail("execution", f"order_send 未确认 retcode={code}",
+                       pending=getattr(result, "order", None))
         print(f"  [下单失败] retcode={code}")
         return None
+    _rec_note_ok("execution")
     print(f"  [下单成功] ticket={result.order}  {lot}手  entry={result.price:.2f}  {_limit_txt}")
     return result.order
 
@@ -1797,7 +1954,7 @@ def _deal_net(d) -> float:
             + float(getattr(d, "fee", 0.0) or 0.0))
 
 
-def get_strategy_rounds(cfg: FunConfig, days_back: int = 10) -> Optional[list]:
+def get_strategy_rounds(cfg: FunConfig, days_back: int = 10, deals_out=None) -> Optional[list]:
     """按 position_id 聚合本策略成交，返回回合列表（升序）。
 
     每项: {position_id, net, closed, open_date, close_date, close_ts}
@@ -1806,9 +1963,17 @@ def get_strategy_rounds(cfg: FunConfig, days_back: int = 10) -> Optional[list]:
     - 读取失败返回 None（区分于「确实没有成交」的空列表）
     """
     now = datetime.now()
-    deals = mt5.history_deals_get(now - timedelta(days=days_back), now + timedelta(minutes=5))
-    if deals is None:
+    try:
+        deals = mt5.history_deals_get(now - timedelta(days=days_back), now + timedelta(minutes=5))
+    except Exception as exc:
+        _rec_note_fail("deals", str(exc))
         return None
+    if deals is None:
+        _rec_note_fail("deals", f"history_deals_get 返回 None: {mt5.last_error()}")
+        return None
+    _rec_note_ok("deals")
+    if deals_out is not None:
+        deals_out.extend(deals)   # 供恢复模块按 order 核实原委托，不改变统计口径
     if len(deals) == 0:
         return []
 
@@ -1908,12 +2073,15 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
     返回 {"today_net", "wins", "losses", "opened", "synced"}
     """
     STAT.check_new_day()
+    deals_cap = []   # 本次读取的原始成交行，供恢复模块核实原委托
     idle = {
         "today_net": STAT.today_profit,
         "wins": STAT.today_win_count,
         "losses": STAT.today_loss_count,
         "opened": STAT.today_trades,
         "synced": False,
+        "read_ok": True,
+        "deals": deals_cap,
     }
     if cfg.dry_run:
         return idle
@@ -1923,14 +2091,14 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
         return idle
 
     try:
-        rounds = get_strategy_rounds(cfg)
+        rounds = get_strategy_rounds(cfg, deals_out=deals_cap)
     except Exception as exc:
         print(f"  [对账] 读取成交历史失败: {exc}")
-        return idle
+        return {**idle, "read_ok": False}
 
     if rounds is None:
         print("  [对账] 读取成交历史失败（返回 None），沿用内存统计")
-        return idle
+        return {**idle, "read_ok": False}
 
     # 保护：历史为空但内存里已有今日盈亏/成交，说明数据未就绪或读取异常，
     # 此时若用 0 覆盖，会把已亏损额度「洗白」导致日上限失效。
@@ -1984,6 +2152,8 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
         "losses": losses,
         "opened": opened,
         "synced": True,
+        "read_ok": True,
+        "deals": deals_cap,
     }
 
 
@@ -2144,6 +2314,9 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
         try:
             STAT.cycle_count += 1
             ts = datetime.now().strftime('%H:%M:%S')
+
+            # ── E2：心跳 / 状态上报 / 开仓闸门与断线重连 ──────────
+            _rec_loop_tick(cfg)
 
             # ── 配置热读取：护栏参数 / setting.json 改后下一轮生效 ──
             if cfg_reloader is not None:
@@ -2306,6 +2479,7 @@ def main() -> None:
         "护栏版", setting_path, load_config, extra_paths=[_GUARD_PARAMS_PATH]
     )
     connect_mt5(login, password, server, mt5_path)
+    _setup_recovery(login, password, server, mt5_path, cfg)
 
     # 启动即对账：重启后今日已发生的盈亏必须继承，否则日风控额度被重置
     if not cfg.dry_run:
