@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -19,14 +20,29 @@ class DemoConfig(BaseModel):
 
 
 class StrategyRegistryTests(unittest.TestCase):
+    def test_read_only_manager_never_creates_pid_file_when_discovering_workers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            definitions = {"demo": {"script": root / "main.py", "cwd": root}}
+            with patch.object(StrategyProcessManager, "_discover_pids", return_value={"demo": 42}), patch.object(
+                StrategyProcessManager, "_strategy_process", side_effect=lambda name, pid: (pid == 42, None)
+            ):
+                reader = StrategyProcessManager(tmp, "binance", definitions, persist=False)
+                self.assertFalse((root / "runtime").exists())
+                self.assertTrue(reader.list_status()["demo"]["running"])
+                self.assertFalse((root / "runtime").exists())
+                manager = StrategyProcessManager(tmp, "binance", definitions)
+                self.assertTrue(manager.list_status()["demo"]["running"])
+                self.assertTrue((root / "runtime" / "binance_strategy_pids.json").is_file())
+
     def test_builtin_registries_are_platform_separated(self):
         binance = build_binance_registry(PROJECT_ROOT)
         exness = build_exness_registry(PROJECT_ROOT)
-        self.assertEqual(set(binance.process_definitions()), {"demo_sma_crossover", "btc_fast_attack"})
+        self.assertEqual(set(binance.process_definitions()), {"demo_sma_crossover", "btc_fast_attack", "event_direction", "btc_perpetual", "btc_range"})
         self.assertEqual({x["qualified_id"] for x in binance.catalog()}, {
-            "binance.demo_sma_crossover", "binance.btc_fast_attack",
+            "binance.demo_sma_crossover", "binance.btc_fast_attack", "binance.event_direction", "binance.btc_perpetual", "binance.btc_range",
         })
-        self.assertTrue(all(x["configurable"] for x in binance.catalog()))
+        self.assertTrue(all(x["configurable"] for x in binance.catalog() if x['strategy_id'] != 'event_direction'))
         self.assertEqual(set(exness.process_definitions()), {
             "gold_trade", "gold_box_hedge", "gold_donchian",
             "gold_score_gate", "gold_trade_guard",

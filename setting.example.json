@@ -6,6 +6,23 @@
     "Secret_Key": "YOUR_TESTNET_SECRET_KEY"
   },
 
+  "BINANCE_FUTURES_TESTNET": {
+    "API_Key": "",
+    "Secret_Key": ""
+  },
+
+  "BINANCE_BTC_PERPETUAL": {
+    "mode": "testnet",
+    "execute_testnet": false,
+    "testnet_order_notional_cap_usdt": 250
+  },
+
+  "BINANCE_BTC_RANGE": {
+    "mode": "testnet",
+    "execute_testnet": false,
+    "testnet_order_notional_cap_usdt": 250
+  },
+
   "MAINNET": {
     "API_Key": "YOUR_MAINNET_API_KEY",
     "Secret_Key": "YOUR_MAINNET_SECRET_KEY"

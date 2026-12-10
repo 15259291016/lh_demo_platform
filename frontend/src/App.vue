@@ -106,7 +106,7 @@
               </span>
               <button class="refresh-btn" @click="exness.refreshAll">刷新数据</button>
             </template>
-            <template v-else>
+            <template v-else-if="page !== 'demo-performance' && page !== 'binance-overview'">
               <span class="pill health" :class="account.wsConnected ? 'ok' : 'bad'">
                 <i class="health-dot" />{{ account.wsConnected ? '账户实时通道已连接' : '账户实时通道未连接' }}
               </span>
@@ -127,9 +127,19 @@
         </template>
 
         <template v-else>
-          <BinanceStrategyPanel v-if="page === 'strategy'" />
+          <BinanceStrategyPanel v-if="page === 'strategy'" @view-performance="go('demo-performance')" />
           <BinanceEventContracts v-else-if="page === 'event-contracts'" />
+          <BinanceDemoPerformance v-else-if="page === 'demo-performance'" />
+          <BinanceAiAdvisor v-else-if="page === 'ai-advisor'" />
+          <BinanceOverview v-else-if="page === 'binance-overview'" @navigate="go" />
           <template v-else>
+            <section class="card binance-dashboard-intro">
+              <div>
+                <h2>Binance 现货交易看板</h2>
+                <p>查看现货账户、行情、盈亏和成交记录，并管理现货订单。</p>
+              </div>
+              <button class="refresh-btn" @click="go('event-contracts')">查看事件合约模拟</button>
+            </section>
             <section class="grid">
               <AccountCard />
               <ProfitCard />
@@ -166,6 +176,9 @@ const TradePanel = defineAsyncComponent(() => import('./components/TradePanel.vu
 const TradesTable = defineAsyncComponent(() => import('./components/TradesTable.vue'))
 const BinanceStrategyPanel = defineAsyncComponent(() => import('./components/BinanceStrategyPanel.vue'))
 const BinanceEventContracts = defineAsyncComponent(() => import('./components/BinanceEventContracts.vue'))
+const BinanceDemoPerformance = defineAsyncComponent(() => import('./components/BinanceDemoPerformance.vue'))
+const BinanceAiAdvisor = defineAsyncComponent(() => import('./components/BinanceAiAdvisor.vue'))
+const BinanceOverview = defineAsyncComponent(() => import('./components/BinanceOverview.vue'))
 
 const auth = useAuthStore()
 // 先恢复本地选择，再定平台初值，避免读到的还是默认值
@@ -185,13 +198,17 @@ const exnessMenus = [
   { key: 'strategy', label: '策略', icon: '⚙', desc: '策略启停、盈亏统计与运行日志' },
 ]
 const binanceMenus = [
-  { key: 'binance', label: '币安看板', icon: '◎', desc: '账户、行情与现货交易' },
+  { key: 'binance-overview', label: '总览', icon: '◎', desc: '永续模拟盘收益、策略状态与持仓' },
+  { key: 'binance', label: '交易看板', icon: '▤', desc: 'Binance 现货账户、行情与交易' },
   { key: 'event-contracts', label: '事件合约', icon: '◷', desc: 'BTC / ETH 10 分钟模拟事件合约' },
   { key: 'strategy', label: '策略', icon: '⚙', desc: 'Binance 自动策略状态与管理' },
+  { key: 'demo-performance', label: '合约模拟收益', icon: '↗', desc: 'BTC 永续策略的模拟盘成交、净盈亏和持仓' },
+  { key: 'ai-advisor', label: 'AI 研判', icon: '✻', desc: '本地大模型盘前研判：行情状态、方向倾向与风险点' },
 ]
 
 const menus = computed(() => (platform.value === 'exness' ? exnessMenus : binanceMenus))
-const page = ref(localStorage.getItem('dash_page') || 'overview')
+const savedPage = localStorage.getItem('dash_page')
+const page = ref(menus.value.some((menu) => menu.key === savedPage) ? savedPage : menus.value[0].key)
 const currentMenu = computed(
   () => menus.value.find((m) => m.key === page.value) || menus.value[0],
 )
@@ -269,7 +286,7 @@ async function doLogin() {
     } else {
       await auth.autoLoginBinance()
       platform.value = 'binance'
-      go('binance')
+      go('binance-overview')
       await refreshBinance()
       account.connect()
       market.startPricePoll()
@@ -332,9 +349,10 @@ async function switchPlatform(p) {
     }
     return
   }
-  // 切回 Binance：密钥已在，直接免登录进入
+  // 收益和策略接口需要 Binance 登录态。
+  if (auth.binanceKeys.any) await auth.autoLoginBinance()
   platform.value = 'binance'
-  page.value = 'binance'
+  go('binance-overview')
   await refreshBinance()
   account.connect()
   market.startPricePoll()
@@ -385,7 +403,7 @@ onMounted(async () => {
   } else if (!wantExness && keys.any) {
     await auth.autoLoginBinance()
     platform.value = 'binance'
-    page.value = 'binance'
+    if (!binanceMenus.some((menu) => menu.key === page.value)) page.value = 'binance-overview'
     await refreshBinance()
     account.connect()
     market.startPricePoll()
@@ -404,7 +422,7 @@ onMounted(async () => {
   } else if (wantExness && keys.any) {
     await auth.autoLoginBinance()
     platform.value = 'binance'
-    page.value = 'binance'
+    page.value = 'binance-overview'
     await refreshBinance()
     account.connect()
     market.startPricePoll()
@@ -421,7 +439,7 @@ onMounted(async () => {
     await pollStatus()
     statusTimer = setInterval(pollStatus, 15000)
   } else {
-    page.value = 'binance'
+    if (!binanceMenus.some((menu) => menu.key === page.value)) page.value = 'binance-overview'
     await refreshBinance()
     account.connect()
     market.startPricePoll()
@@ -437,3 +455,9 @@ onBeforeUnmount(() => {
   }
 })
 </script>
+
+<style scoped>
+.binance-dashboard-intro { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.binance-dashboard-intro h2 { margin: 0 0 6px; }
+.binance-dashboard-intro p { margin: 0; color: #94a3b8; }
+</style>

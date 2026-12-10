@@ -14,12 +14,13 @@ logger = logging.getLogger(__name__)
 
 class StrategyProcessManager:
     """单个平台专属的策略进程管理器；状态文件与日志目录按平台隔离。"""
-    def __init__(self, root_dir: str, platform: str, definitions: dict):
+    def __init__(self, root_dir: str, platform: str, definitions: dict, *, persist: bool = True):
         if platform not in {"binance", "exness"}:
             raise ValueError(f"未知策略平台: {platform}")
         self.root_dir = Path(root_dir)
         self.platform = platform
         self._lock = threading.Lock()
+        self._persist = persist
         self._procs: dict[str, subprocess.Popen] = {}
         self._log_fps: dict[str, object] = {}
         self.log_dir = self.root_dir / "logs" / platform
@@ -32,7 +33,7 @@ class StrategyProcessManager:
             for name, item in definitions.items()
         }
         self._discover_cache: dict = {"ts": 0.0, "data": {}}
-        if self._defs and not any(self._pids.get(n) and self._pid_alive(self._pids.get(n)) for n in self._defs):
+        if persist and self._defs and not any(self._pids.get(n) and self._pid_alive(self._pids.get(n)) for n in self._defs):
             found = self._discover_pids()
             if found:
                 self._pids.update(found)
@@ -357,7 +358,12 @@ class StrategyProcessManager:
                 break
         return last_log, last_signal
 
-    def list_status(self) -> dict:
+    def list_status(self, persist: bool = True) -> dict:
+        """查询策略状态。
+
+        persist=False 供只读调用方（如 AI 研判）使用：跳过 PID 文件回写，
+        让这次查询在文件系统层面也真正无副作用。默认 True 保持原有调用方行为。
+        """
         with self._lock:
             out = {}
             for name, d in self._defs.items():
@@ -414,7 +420,7 @@ class StrategyProcessManager:
                     "stale": stale,
                     "stale_seconds": stale_seconds,
                 }
-            if self._defs:
+            if self._defs and self._persist and persist:
                 self._save_pids()
             return out
 

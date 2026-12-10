@@ -5,13 +5,19 @@ from datetime import datetime, timedelta
 import os
 import time
 from pathlib import Path
+from typing import Literal
 
-from fastapi import Body, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from binance_service import BinanceService
+from binance_demo_performance import demo_performance
+from binance.exceptions import BinanceAPIException
+from requests.exceptions import RequestException
 from event_contracts import EventContracts
+from event_risk import EventRisk, EventRiskConfig
 from exness_service import ExnessService
 from schemas import TradeRequest, TradeResponse
 from schemas_auth import BinanceLoginRequest, ExnessLoginRequest, LoginResponse
@@ -47,6 +53,40 @@ app.add_middleware(
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 bnb = BinanceService()
 event_contracts = EventContracts(ROOT_DIR)
+event_risk = EventRisk(event_contracts)
+# 诊断器的进程管理器从初始化起就禁用 PID 回写；路由内懒加载 event_diagnosis，
+# 避免无该模块时整个后端起不来。
+event_diagnosis = None
+
+
+def _reliable_from_env():
+    """可选：声明决策记录开始可靠覆盖的时刻（spec §2.6）。未配置返回 None。
+
+    支持 UTC 毫秒或 ISO-8601（如 2026-12-09T06:30:00+00:00），让生产能声明
+    「采集正常但从无信号」，从而报告真实覆盖而不是误报 none。
+    """
+    raw = os.getenv('BINANCE_DIAG_RELIABLE_FROM', '').strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        pass
+    try:
+        from datetime import datetime
+        return int(datetime.fromisoformat(raw).timestamp() * 1000)
+    except ValueError:
+        logger.warning('BINANCE_DIAG_RELIABLE_FROM 无法解析: %s', raw)
+        return None
+
+
+def _get_event_diagnosis():
+    global event_diagnosis
+    if event_diagnosis is None:
+        from event_diagnosis import EventDiagnosis
+        event_diagnosis = EventDiagnosis(event_contracts, ROOT_DIR, process_manager=binance_strategy_mgr,
+                                         reliable_from_ms=_reliable_from_env())
+    return event_diagnosis
 exn = ExnessService(ROOT_DIR)
 
 AUTH_STATE = {
@@ -68,7 +108,9 @@ async def exness_auth_guard(request: Request, call_next):
     # Exness 数据与策略 API 都只属于 Exness 登录态，Binance 页面不能借用这些入口。
     if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
         return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
-    if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/") or path.startswith("/api/binance/event-contracts")) and not AUTH_STATE["binance"]["logged_in"]:
+    if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/")
+            or path.startswith("/api/binance/event-contracts")
+            or path.startswith("/api/binance/advisor")) and not AUTH_STATE["binance"]["logged_in"]:
         return JSONResponse(status_code=401, content={"detail": "Binance 未登录，拒绝访问策略管理接口"})
     return await call_next(request)
 
@@ -103,9 +145,95 @@ def event_contract_quote(symbol: str = 'BTCUSDT'):
         _raise(e, 502, '模拟行情获取失败')
 
 
+@app.get('/api/binance/event-contracts/strategy-risk')
+def event_risk_status():
+    return event_risk.status()
+
+
+@app.put('/api/binance/event-contracts/strategy-risk')
+def event_risk_config(config: EventRiskConfig, resume: bool = False):
+    return event_risk.configure(config.model_dump(), resume=resume)
+
+
+@app.post('/api/binance/event-contracts/strategy-risk/resume')
+def event_risk_resume():
+    try:
+        return event_risk.resume()
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+class DiagnosisExplainRequest(BaseModel):
+    # Spec §3.3：只接收 snapshot_id，额外字段按 422 明细返回，不静默忽略。
+    model_config = ConfigDict(extra='forbid')
+    snapshot_id: str = Field(min_length=1, max_length=128)
+
+
+@app.get('/api/binance/event-contracts/diagnosis')
+def event_contracts_diagnosis() -> dict:
+    """系统诊断：一次读同一版本账本，进程状态查询不写 PID 文件。
+
+    账本读取失败只回固定文案，异常细节留在服务端日志，不向前端暴露内部实现。
+    """
+    try:
+        return _get_event_diagnosis().snapshot()
+    except Exception:
+        logger.exception('事件合约诊断失败')
+        raise HTTPException(status_code=502, detail='事件合约诊断失败，请稍后重试') from None
+
+
+@app.post('/api/binance/event-contracts/diagnosis/explain')
+async def event_contracts_explain(payload: DiagnosisExplainRequest = Body(...)) -> dict:
+    """AI 解读：错误契约见 spec §3.3，按异常类型返回 409/429/500/502 指定文案。"""
+    try:
+        from event_explain import (ExplainBusy, IncompleteExplain, ModelUnavailable,
+                                   SnapshotExpired, explain_safe)
+    except Exception:
+        logger.warning('AI 解读模块加载失败', exc_info=True)
+        raise HTTPException(status_code=500, detail='AI 解读模块暂不可用') from None
+    snapshot = _get_event_diagnosis().cache.get(payload.snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=409, detail='诊断快照已过期或不存在，请刷新诊断后重试')
+    try:
+        return await asyncio.to_thread(explain_safe, snapshot)
+    except ExplainBusy as e:
+        raise HTTPException(status_code=429, detail=str(e)) from None
+    except SnapshotExpired as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    except ModelUnavailable as e:
+        logger.warning('AI 解读模型不可用 (%s)', e)
+        raise HTTPException(status_code=502, detail='模型暂不可用') from None
+    except IncompleteExplain as e:
+        logger.warning('AI 解读输出校验失败 (%s)', e)
+        raise HTTPException(status_code=502, detail='解读结果校验失败') from None
+    except Exception:
+        logger.warning('AI 解读执行失败', exc_info=True)
+        raise HTTPException(status_code=502, detail='模型暂不可用') from None
+
+
+@app.get('/api/binance/event-contracts/contract/{contract_id}')
+def event_contract_detail(contract_id: int = PathParam(ge=1)) -> dict:
+    """按订单 ID 定位完整明细，不受分页/筛选影响（诊断跳转用）。未找到返回 404。"""
+    row = event_contracts.by_id(contract_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail='订单不存在')
+    return row
+
+
 @app.get('/api/binance/event-contracts')
-def list_event_contracts():
-    return event_contracts.list()
+def list_event_contracts(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=200, ge=1, le=200),
+    source: Literal['all', 'strategy', 'manual'] = 'all',
+    symbol: Literal['BTCUSDT', 'ETHUSDT'] | None = None,
+    status: Literal['open', 'win', 'loss', 'tie'] | None = None,
+):
+    return event_contracts.list(page=page, page_size=page_size, source=source, symbol=symbol, status=status)
+
+
+@app.get('/api/binance/event-contracts/account')
+def event_contract_account():
+    return event_contracts.account()
 
 
 @app.post('/api/binance/event-contracts')
@@ -202,6 +330,63 @@ def auth_logout() -> dict:
     AUTH_STATE["binance"] = {"logged_in": False, "username": ""}
     AUTH_STATE["exness"] = {"logged_in": False, "username": "", "server": ""}
     return {"ok": True}
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Binance AI 策略研判（只读，不下单）
+# 路由内懒加载 ai_advisor：它依赖 binance 包与本地 Ollama，
+# 放在函数里 import，避免无这些依赖时整个后端起不来。
+# ══════════════════════════════════════════════════════════════════════
+
+class BinanceAdvisorRequest(BaseModel):
+    goal: str = Field(default="", max_length=2000)
+    symbol: str = Field(default="BTCUSDT", pattern=r"^[A-Z0-9]{2,20}$")
+    mode: Literal["testnet", "mainnet"] = "testnet"
+    model: str = Field(default="qwen3.5:4b", min_length=1, max_length=128)
+
+    @field_validator("symbol", mode="before")
+    @classmethod
+    def normalize_symbol(cls, value):
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+@app.get("/api/binance/advisor/tools")
+def binance_advisor_tools() -> dict:
+    """列出研判可用的只读工具，供前端展示"它能做什么"。"""
+    if not AUTH_STATE["binance"]["logged_in"]:
+        raise HTTPException(status_code=401, detail="Binance 未登录")
+    try:
+        from ai_advisor import build_registry
+        reg = build_registry()
+        return {"tools": [{"name": n, "readonly": not reg._tools[n].side_effect,
+                           "description": reg._tools[n].description}
+                          for n in reg.names()]}
+    except Exception as e:
+        logger.warning("研判工具集加载失败 (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="研判工具集加载失败，请检查 Agent 环境") from None
+
+
+@app.post("/api/binance/advisor/analyze")
+async def binance_advisor_analyze(payload: BinanceAdvisorRequest = Body(default=BinanceAdvisorRequest())) -> dict:
+    """跑一次研判。研判耗时 30s+，丢线程池避免阻塞 FastAPI 事件循环。"""
+    if not AUTH_STATE["binance"]["logged_in"]:
+        raise HTTPException(status_code=401, detail="Binance 未登录")
+    try:
+        from ai_advisor import AdvisorBusy, IncompleteAnalysis, TASK_TEMPLATE, analyze
+    except Exception as e:
+        logger.warning("研判模块加载失败 (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="研判模块加载失败，请检查 Agent 环境") from None
+    goal = payload.goal.strip() or TASK_TEMPLATE.format(symbol=payload.symbol)
+    task = f"默认行情交易对为 {payload.symbol}。任务明确指定交易对时以任务为准。\n任务：{goal}"
+    try:
+        return await asyncio.to_thread(analyze, task, payload.mode, payload.model)
+    except AdvisorBusy as e:
+        raise HTTPException(status_code=429, detail=str(e)) from None
+    except IncompleteAnalysis as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+    except Exception as e:
+        logger.warning("研判执行失败 (%s)", type(e).__name__)
+        raise HTTPException(status_code=502, detail="研判执行失败，请检查 Ollama 和行情连接") from None
 
 
 @app.get("/api/health")
@@ -734,6 +919,19 @@ def binance_strategy_validate(name: str, payload: dict = Body(...)) -> dict:
 def binance_strategies_status() -> dict:
     """Binance 策略注册表，与 Exness/MT5 进程状态完全隔离。"""
     return {"ok": True, "strategies": binance_strategy_mgr.list_status()}
+
+
+@app.get("/api/binance/strategies/demo-performance")
+def binance_demo_strategy_performance(days: int = Query(default=7, ge=1, le=7),
+                                      include_account: bool = False) -> dict:
+    try:
+        return demo_performance(ROOT_DIR, days, include_account=include_account)
+    except BinanceAPIException as exc:
+        logger.warning("Binance Demo performance request failed (code=%s)", exc.code)
+        raise HTTPException(status_code=502, detail=f"Binance 模拟盘返回错误（{exc.code}）") from None
+    except (RequestException, RuntimeError, OSError, ValueError) as exc:
+        logger.warning("Binance Demo performance unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="无法加载模拟盘成交，请检查模拟盘配置或稍后刷新") from None
 
 
 @app.post("/api/binance/strategies/{name}/start")
@@ -1273,6 +1471,7 @@ def on_startup() -> None:
     except Exception as e:
         logger.warning("同步平台注册策略失败: %s", e)
 
+    event_contracts.start_settlement_worker()
     cfg = exn.cfg or {}
     if not cfg.get("auto_login", False):
         logger.info("EXNESS.auto_login 未开启，跳过启动自动登录（等待前端选择平台）")
@@ -1293,6 +1492,7 @@ def on_startup() -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    event_contracts.stop_settlement_worker()
     # 尽量优雅停止子策略
     for manager in (exness_strategy_mgr, binance_strategy_mgr):
         for n in list(manager._defs):

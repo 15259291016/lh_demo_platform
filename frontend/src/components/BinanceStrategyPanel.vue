@@ -2,7 +2,10 @@
   <section class="card">
     <div class="card-header">
       <h2>Binance 策略管理</h2>
-      <button class="refresh-btn" @click="store.loadStrategies">刷新状态</button>
+      <div class="actions">
+        <button class="refresh-btn" @click="$emit('view-performance')">查看合约模拟收益</button>
+        <button class="refresh-btn" @click="store.loadStrategies">刷新状态</button>
+      </div>
     </div>
     <p v-if="store.error" class="error-tip">{{ store.error }}</p>
     <table v-if="entries.length" class="ui-table">
@@ -30,6 +33,7 @@
 <script setup>
 import { computed, onMounted } from 'vue'
 import { useBinanceStrategyStore } from '../stores/binanceStrategies'
+defineEmits(['view-performance'])
 const store = useBinanceStrategyStore()
 const entries = computed(() => (store.catalog || []).map((spec) => [spec.strategy_id, { ...spec, ...(store.strategies?.[spec.strategy_id] || {}) }]))
 onMounted(() => store.loadStrategies())

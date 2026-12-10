@@ -38,19 +38,25 @@
     </div>
 
     <template v-if="account.account?.balances_non_zero?.length">
-      <div class="ui-section-title">非零资产</div>
+      <div class="assets-heading">
+        <div class="ui-section-title">非零资产（{{ filteredBalances.length }} / {{ account.account.balances_non_zero.length }}）</div>
+        <input v-model="assetQuery" class="assets-search" type="search" placeholder="搜索资产，例如 BTC" aria-label="搜索非零资产" />
+      </div>
+      <div v-if="filteredBalances.length" class="assets-scroll" role="region" aria-label="非零资产列表" tabindex="0">
       <table class="ui-table">
         <thead>
           <tr><th>资产</th><th>可用</th><th>冻结</th></tr>
         </thead>
         <tbody>
-          <tr v-for="b in account.account.balances_non_zero" :key="b.asset">
+          <tr v-for="b in filteredBalances" :key="b.asset">
             <td>{{ b.asset }}</td>
             <td class="ui-mono">{{ b.free }}</td>
             <td class="ui-mono">{{ b.locked }}</td>
           </tr>
         </tbody>
       </table>
+      </div>
+      <p v-else class="ui-empty">没有匹配的资产</p>
     </template>
 
     <p v-else-if="account.account && !account.accountError" class="ui-empty">
@@ -60,14 +66,29 @@
 </template>
 
 <script setup>
+import { computed, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { useMarketStore } from '../stores/market'
 
 const account = useAccountStore()
 const market = useMarketStore()
+const assetQuery = ref('')
+const filteredBalances = computed(() => {
+  const query = assetQuery.value.trim().toUpperCase()
+  return (account.account?.balances_non_zero || []).filter((balance) =>
+    String(balance.asset || '').toUpperCase().includes(query),
+  )
+})
 
 const formatTime = (ms) => {
   if (!ms) return '-'
   return new Date(ms).toLocaleString()
 }
 </script>
+
+<style scoped>
+.assets-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.assets-search { max-width: 220px; padding: 7px 10px; border: 1px solid #475569; border-radius: 6px; background: #0f172a; color: #e2e8f0; }
+.assets-scroll { max-height: 280px; overflow: auto; }
+.assets-scroll thead th { position: sticky; top: 0; z-index: 1; background: #1e293b; }
+</style>

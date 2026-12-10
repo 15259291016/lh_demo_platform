@@ -4,6 +4,8 @@ from pathlib import Path
 from .models import StrategyRegistry, StrategySpec
 from .binance_demo_config import BinanceDemoConfig
 from .binance_btc_fast_attack_config import BinanceBtcFastAttackConfig
+from .binance_btc_range_config import BinanceBtcRangeConfig
+from .binance_btc_perpetual_config import BinanceBtcPerpetualConfig
 
 
 def build_exness_registry(project_root: str | Path) -> StrategyRegistry:
@@ -23,6 +25,9 @@ def build_binance_registry(project_root: str | Path) -> StrategyRegistry:
     demo_dir = root / "strategies" / "binance" / "demo_sma_crossover"
     fast_attack_dir = root / "strategies" / "binance" / "btc_fast_attack"
     specs = [
+        StrategySpec("btc_perpetual", "binance", "BTC 永续合约快攻", "趋势行情及高周期同向过滤，默认用 M5 KDJ 确认入场；支持显式启用 U 本位合约测试网下单。", "python-binance-usdm-signal", root / "strategies/binance/btc_perpetual/main.py", root / "strategies/binance/btc_perpetual", "BINANCE_BTC_PERPETUAL", BinanceBtcPerpetualConfig),
+        StrategySpec("btc_range", "binance", "BTC 永续布林带回归", "震荡行情布林带及 RSI 回归；支持显式启用 U 本位合约测试网下单。", "python-binance-usdm-signal", root / "strategies/binance/btc_range/main.py", root / "strategies/binance/btc_range", "BINANCE_BTC_RANGE", BinanceBtcRangeConfig),
+        StrategySpec("event_direction", "binance", "事件合约十分钟模拟策略", "BTC/ETH U本位行情滚动预测，模型未经校准，仅创建本地模拟订单，不连接实盘。", "python-binance-usdm-paper", root / "strategies/binance/event_direction/main.py", root / "strategies/binance/event_direction"),
         StrategySpec(
             "btc_fast_attack", "binance", "BTC 快攻策略",
             "黄金快攻信号逻辑的 Binance BTCUSDT 移植版：M5 RSI/EMA/突破 + M15/H1 趋势参考 + ATR 风控价位；只记录模拟信号，不下单。",
