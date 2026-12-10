@@ -128,10 +128,10 @@
 
         <template v-else>
           <BinanceStrategyPanel v-if="page === 'strategy'" @view-performance="go('demo-performance')" />
-          <BinanceEventContracts v-else-if="page === 'event-contracts'" />
+          <BinanceEventContracts v-else-if="page === 'event-contracts'" :drilldown="eventDrilldown" />
           <BinanceDemoPerformance v-else-if="page === 'demo-performance'" />
           <BinanceAiAdvisor v-else-if="page === 'ai-advisor'" />
-          <BinanceOverview v-else-if="page === 'binance-overview'" @navigate="go" />
+          <BinanceOverview v-else-if="page === 'binance-overview'" @navigate="goFromOverview" />
           <template v-else>
             <section class="card binance-dashboard-intro">
               <div>
@@ -189,6 +189,7 @@ const account = useAccountStore()
 const trade = useTradeStore()
 const exness = useExnessStore()
 const loginError = ref('')
+const eventDrilldown = ref(null)
 
 const exnessMenus = [
   { key: 'overview', label: '总览', icon: '◎', desc: '账户余额、净值与仓位概况' },
@@ -260,7 +261,13 @@ async function pollStatus() {
 
 function go(key) {
   page.value = key
+  if (key !== 'event-contracts') eventDrilldown.value = null
   localStorage.setItem('dash_page', key)
+}
+
+function goFromOverview(target, payload = null) {
+  go(target)
+  if (target === 'event-contracts') eventDrilldown.value = payload
 }
 
 function selectSystem(system) {

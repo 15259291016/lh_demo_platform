@@ -1,0 +1,81 @@
+{
+  "checked_at_beijing": "2026-12-10 14:01:18",
+  "source": "git HEAD 基线 + 2026-12-10 候选版本",
+  "environment": "临时目录脱敏副本",
+  "before_upgrade": {
+    "orders": [
+      {
+        "id": 1,
+        "status": "win",
+        "price_source": "usdm_futures",
+        "expires_at": 1799999400000,
+        "settlement_at": 1799999401000,
+        "profit": "8.00"
+      }
+    ],
+    "account": {
+      "initial_balance": "500.00",
+      "reserved": "0",
+      "realized_pnl": "8.00",
+      "wallet_balance": "508.00",
+      "available_balance": "508.00"
+    },
+    "tables": [
+      "contracts",
+      "event_strategy_collection_gaps",
+      "event_strategy_decisions",
+      "event_strategy_errors",
+      "event_strategy_risk_events",
+      "paper_account",
+      "sqlite_sequence"
+    ]
+  },
+  "after_two_starts": {
+    "orders": [
+      {
+        "id": 1,
+        "status": "win",
+        "price_source": "usdm_futures",
+        "expires_at": 1799999400000,
+        "settlement_at": 1799999401000,
+        "profit": "8.00"
+      }
+    ],
+    "account": {
+      "initial_balance": "500.00",
+      "reserved": "0",
+      "realized_pnl": "8.00",
+      "wallet_balance": "508.00",
+      "available_balance": "508.00"
+    },
+    "new_tables_present": {
+      "event_market_quotes": true,
+      "event_settlement_attempts": true
+    },
+    "startup_count": 2
+  },
+  "data_preserved": true,
+  "added_order": {
+    "id": 2,
+    "status": "open",
+    "price_source": "usdm_futures",
+    "opened_at": 1800000000000,
+    "expires_at": 1800000600000
+  },
+  "rollback": {
+    "visible_order_ids": [
+      2,
+      1
+    ],
+    "legacy_order_retained": true,
+    "new_order_retained": true,
+    "account": {
+      "initial_balance": "500.00",
+      "reserved": "10",
+      "realized_pnl": "8.00",
+      "wallet_balance": "508.00",
+      "available_balance": "498.00"
+    },
+    "extra_tables_ignored": true
+  }
+}

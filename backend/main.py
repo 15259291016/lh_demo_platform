@@ -18,6 +18,7 @@ from binance_demo_performance import demo_performance
 from binance.exceptions import BinanceAPIException
 from requests.exceptions import RequestException
 from event_contracts import EventContracts
+from event_operations import EventOperations
 from event_risk import EventRisk, EventRiskConfig
 from exness_service import ExnessService
 from schemas import TradeRequest, TradeResponse
@@ -68,6 +69,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 bnb = BinanceService()
 event_contracts = EventContracts(ROOT_DIR)
 event_risk = EventRisk(event_contracts)
+event_operations = EventOperations(event_contracts)
 # 诊断器的进程管理器从初始化起就禁用 PID 回写；路由内懒加载 event_diagnosis，
 # 避免无该模块时整个后端起不来。
 event_diagnosis = None
@@ -151,12 +153,14 @@ def _raise(e: Exception, status: int = 502, prefix: str = "请求失败") -> Non
 
 @app.get('/api/binance/event-contracts/quote')
 def event_contract_quote(symbol: str = 'BTCUSDT'):
+    """只读行情健康：页面刷新不发起外部行情调用。下单入口另行实时取价。"""
     try:
-        return event_contracts.quote(symbol)
+        return event_contracts.quote_status(symbol)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
-        _raise(e, 502, '模拟行情获取失败')
+    except Exception:
+        logger.exception('模拟行情状态读取失败')
+        raise HTTPException(status_code=502, detail='模拟行情状态读取失败，请稍后重试') from None
 
 
 @app.get('/api/binance/event-contracts/strategy-risk')
@@ -166,15 +170,26 @@ def event_risk_status():
 
 @app.put('/api/binance/event-contracts/strategy-risk')
 def event_risk_config(config: EventRiskConfig, resume: bool = False):
-    return event_risk.configure(config.model_dump(), resume=resume)
+    # 新页面不传 resume：只保存配置，暂停状态保持原值；旧页面 resume=true 仍兼容。
+    return event_risk.configure(config.model_dump(), resume=resume,
+                                channel='confirm_save' if resume else 'web')
 
 
 @app.post('/api/binance/event-contracts/strategy-risk/resume')
 def event_risk_resume():
     try:
-        return event_risk.resume()
+        return event_risk.resume(channel='web')
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.get('/api/binance/event-contracts/risk-audit')
+def event_risk_audit(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=200),
+    action: Literal['configure', 'resume'] | None = None,
+):
+    return event_risk.audit(page=page, page_size=page_size, action=action)
 
 
 class DiagnosisExplainRequest(BaseModel):
@@ -225,6 +240,40 @@ async def event_contracts_explain(payload: DiagnosisExplainRequest = Body(...)) 
         raise HTTPException(status_code=502, detail='模型暂不可用') from None
 
 
+@app.get('/api/binance/event-contracts/operations')
+def event_contracts_operations() -> dict:
+    """运营卡：一次读取同一账本，进程/覆盖复用诊断口径但不依赖解读缓存。"""
+    diagnosis = None
+    try:
+        diagnosis = _get_event_diagnosis().snapshot()
+    except Exception:
+        logger.warning('运营卡进程状态读取失败，按未知处理', exc_info=True)
+    try:
+        return event_operations.snapshot(diagnosis=diagnosis)
+    except Exception:
+        logger.exception('事件合约运营数据读取失败')
+        raise HTTPException(status_code=502, detail='事件合约运营数据读取失败，请稍后重试') from None
+
+
+@app.get('/api/binance/event-contracts/decisions')
+def event_contracts_decisions(
+    symbol: Literal['BTCUSDT', 'ETHUSDT'] | None = None,
+    result: Literal['hold', 'opened', 'blocked', 'directional'] | None = None,
+    from_ms: int | None = Query(default=None, ge=0),
+    to_ms: int | None = Query(default=None, ge=0),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+):
+    try:
+        return event_operations.decisions(symbol=symbol, result=result, from_ms=from_ms,
+                                          to_ms=to_ms, page=page, page_size=page_size)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    except Exception:
+        logger.exception('事件合约决策明细读取失败')
+        raise HTTPException(status_code=502, detail='事件合约决策明细读取失败，请稍后重试') from None
+
+
 @app.get('/api/binance/event-contracts/contract/{contract_id}')
 def event_contract_detail(contract_id: int = PathParam(ge=1)) -> dict:
     """按订单 ID 定位完整明细，不受分页/筛选影响（诊断跳转用）。未找到返回 404。"""
@@ -241,8 +290,20 @@ def list_event_contracts(
     source: Literal['all', 'strategy', 'manual'] = 'all',
     symbol: Literal['BTCUSDT', 'ETHUSDT'] | None = None,
     status: Literal['open', 'win', 'loss', 'tie'] | None = None,
+    time_field: Literal['opened', 'settled'] | None = None,
+    from_ms: int | None = Query(default=None, ge=0),
+    to_ms: int | None = Query(default=None, ge=0),
+    overdue_only: bool = False,
 ):
-    return event_contracts.list(page=page, page_size=page_size, source=source, symbol=symbol, status=status)
+    if from_ms is not None and to_ms is not None and from_ms >= to_ms:
+        raise HTTPException(status_code=422, detail='时间范围无效，from_ms 必须小于 to_ms')
+    try:
+        return event_contracts.list(
+            page=page, page_size=page_size, source=source, symbol=symbol, status=status,
+            time_field=time_field, from_ms=from_ms, to_ms=to_ms, overdue_only=overdue_only)
+    except Exception:
+        logger.exception('事件合约订单读取失败')
+        raise HTTPException(status_code=502, detail='事件合约订单读取失败，请稍后重试') from None
 
 
 @app.get('/api/binance/event-contracts/account')
@@ -1540,6 +1601,9 @@ def on_startup() -> None:
         logger.warning("同步平台注册策略失败: %s", e)
 
     event_contracts.start_settlement_worker()
+    # 隔离验收可显式关闭外部行情采样；生产默认开启。
+    if os.getenv('BINANCE_EVENT_SAMPLER', '1') != '0':
+        event_contracts.start_market_sampler()
     cfg = exn.cfg or {}
     if not cfg.get("auto_login", False):
         logger.info("EXNESS.auto_login 未开启，跳过启动自动登录（等待前端选择平台）")

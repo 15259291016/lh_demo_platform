@@ -1,0 +1,36 @@
+{
+  "case": "A11",
+  "checked_at_beijing": "2026-12-10 14:39:51",
+  "environment": "当前自测环境；未使用跨市场兜底",
+  "market": "Binance U 本位永续主网公开行情（fapi.binance.com）",
+  "required_flow": "完整 10 分钟 BTCUSDT 本地模拟单：开仓价/成交时间/到期点/结算成交/余额对账",
+  "probes": [
+    {
+      "endpoint": "https://fapi.binance.com/fapi/v1/time",
+      "started_at_beijing": "2026-12-10 14:39:51",
+      "error_type": "ReadTimeout",
+      "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+      "elapsed_seconds": 10.015
+    },
+    {
+      "endpoint": "https://fapi.binance.com/fapi/v1/recentTrades?symbol=BTCUSDT&limit=1",
+      "started_at_beijing": "2026-12-10 14:39:51",
+      "error_type": "ReadTimeout",
+      "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+      "elapsed_seconds": 10.022
+    },
+    {
+      "endpoint": "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1",
+      "started_at_beijing": "2026-12-10 14:39:51",
+      "error_type": "ReadTimeout",
+      "error": "HTTPSConnectionPool(host='fapi.binance.com', port=443): Read timed out. (read timeout=10)",
+      "elapsed_seconds": 10.022
+    }
+  ],
+  "result": "BLOCKED",
+  "reason": "同源 U 本位主网公开行情端点不可达；未做测试网或现货跨市场兜底。",
+  "retest": {
+    "owner": "行情与结算负责人",
+    "plan": "在可访问 fapi.binance.com 的环境重复 A11；保持原 600000ms 到期点，等待结算任务正常执行；采集最近成交/聚合成交请求、订单 ID、开仓/结算价与时间、余额前后值。"
+  }
+}
