@@ -574,6 +574,42 @@ def _rec_note_fail(kind: str, err: str, *, pending=None) -> None:
         _RECOVERY.note_data_fail(kind, err, pending=pending)
 
 
+def _rec_note_terminal(retcode: int, order=None) -> bool:
+    if _RECOVERY is not None:
+        return _RECOVERY.note_order_terminal(retcode, order)
+    return False
+
+
+def _rec_log_limited(code: str, reason: str, message: str) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.log_throttled(code, reason, message)
+    else:
+        print(message)
+
+
+def _rec_note_signal_rejected(direction: int, sl: float, lot: float) -> None:
+    """明确拒单：登记信号指纹，避免同一持续信号每轮重复发单。"""
+    if _RECOVERY is None:
+        return
+    _RECOVERY.note_signal_rejected(
+        recovery.signal_fingerprint(cfg_symbol(), direction, sl, lot))
+
+
+def _rec_is_signal_suppressed(direction: int, sl: float, lot: float) -> bool:
+    if _RECOVERY is None:
+        return False
+    return _RECOVERY.is_signal_suppressed(
+        recovery.signal_fingerprint(cfg_symbol(), direction, sl, lot))
+
+
+def cfg_symbol() -> str:
+    """当前策略品种（优先取热配置缓存，回退默认）。"""
+    try:
+        return str(_CFG_HOLDER.get("cfg").symbol)
+    except Exception:
+        return "XAUUSDm"
+
+
 def _relink_mt5(login, password, server, path) -> bool:
     """重建 MT5 连接（凭据只在进程内存中，不进入状态文件）。"""
     try:
@@ -1380,7 +1416,8 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
     if _RECOVERY is not None:
         allow, code, why = _RECOVERY.can_open()
         if not allow:
-            print(f"  [恢复闸门] 阻止开仓 code={code} reason={why}")
+            _rec_log_limited("OPEN_BLOCK", f"{code}:{why}",
+                             f"  [恢复闸门] 阻止开仓 code={code} reason={why}")
             return None
 
     sym_info = get_symbol_info(cfg.symbol)
@@ -1423,12 +1460,27 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         return 999999
 
     result = mt5.order_send(request)
-    if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
-        code = result.retcode if result else -1
-        # 成交结果不明：立即阻止后续开仓，先对账防重发
+    if result is None:
+        # 空回执：无法证明委托结果，沿用对账拦截
+        _rec_note_fail("execution", "order_send 返回 None", pending=None)
+        _rec_log_limited("ORDER_SEND_FAIL", "order_send 返回 None",
+                         "  [下单失败] ret=None")
+        return None
+    code = result.retcode
+    if code in recovery.HARD_REJECT_RETCODES:
+        # 明确拒单：终结本次请求，不新增待确认委托，也不自动重发
+        _rec_note_terminal(code, getattr(result, "order", None))
+        # 冻结同一信号指纹一段时间，防止主循环对持续有效信号每轮重复发单
+        _rec_note_signal_rejected(direction, sl, lot)
+        _rec_log_limited("ORDER_REJECTED_TERMINAL", f"retcode={code}",
+                         f"  [明确拒单] retcode={code}，不新增待确认委托；同一信号进入冷却")
+        return None
+    if code != mt5.TRADE_RETCODE_DONE:
+        # 超时 / 部分成交 / 其他未确认返回值：继续按原规则对账
         _rec_note_fail("execution", f"order_send 未确认 retcode={code}",
                        pending=getattr(result, "order", None))
-        print(f"  [下单失败] retcode={code}")
+        _rec_log_limited("ORDER_SEND_FAIL", f"retcode={code}",
+                         f"  [下单失败] retcode={code}")
         return None
     _rec_note_ok("execution")
     print(f"  [下单成功] ticket={result.order}  {lot}手  entry={result.price:.2f}  {_limit_txt}")
@@ -2408,14 +2460,28 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
                     f"[{ts}] M5方向({direction}) 与H1({_htf_bias}) 冲突，按M5执行",
                 )
 
+            # ── 持续信号去重：明确拒单后同一信号冷却期内不再重发 ──
+            # 只按品种|方向|止损价判定；sl 基于已收盘K线，同一根K线内稳定。
+            if _rec_is_signal_suppressed(direction, sl, lot):
+                _rec_log_limited(
+                    "SIGNAL_REJECT_HOLD", f"{direction}|{sl}",
+                    f"  [信号去重] 同一信号刚被明确拒单，跳过本轮重复发单 "
+                    f"(方向={direction} sl={sl:.2f})")
+                time.sleep(cfg.fast_seconds)
+                continue
+
             # ── 信号触发，立即下单（不 sleep）────────────────────
             dir_str = "BUY" if direction == 1 else "SELL"
             equity  = get_equity()
-            print(f"\n[{datetime.now().strftime('%H:%M:%S')}] "
-                  f"★ 信号! {dir_str}  entry={entry:.2f}  "
-                  f"（参考距离={abs(entry - sl):.2f}，不下止损单）")
-            print(f"  ATR={atr:.2f}  手数={lot}  净值={equity:.2f}  "
-                  f"连胜倍率={STAT.current_mult:.1f}x")
+            _rec_log_limited(
+                "SIGNAL_FIRED", f"{dir_str}|{sl:.2f}",
+                f"\n[{datetime.now().strftime('%H:%M:%S')}] "
+                f"★ 信号! {dir_str}  entry={entry:.2f}  "
+                f"（参考距离={abs(entry - sl):.2f}，不下止损单）")
+            _rec_log_limited(
+                "SIGNAL_FIRED_DETAIL", f"{dir_str}|{sl:.2f}",
+                f"  ATR={atr:.2f}  手数={lot}  净值={equity:.2f}  "
+                f"连胜倍率={STAT.current_mult:.1f}x")
 
             ticket = send_order(cfg, direction, lot, entry, sl, 0.0, "FUN")
             if ticket is not None:
@@ -2431,7 +2497,9 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
                 time.sleep(1)
                 continue
             else:
-                print(f"  [下单异常] 信号有效但下单返回None，跳过本轮")
+                _rec_log_limited(
+                    "ORDER_RETURN_NONE", f"{dir_str}|{sl:.2f}",
+                    f"  [下单异常] 信号有效但下单返回None，跳过本轮")
 
             # ── 每50轮打印一次统计 ───────────────────────────────
             if STAT.cycle_count % 50 == 0:

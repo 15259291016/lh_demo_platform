@@ -129,6 +129,19 @@ def _rec_note_fail(kind: str, err: str, *, pending=None) -> None:
         _RECOVERY.note_data_fail(kind, err, pending=pending)
 
 
+def _rec_note_terminal(retcode: int, order=None) -> bool:
+    if _RECOVERY is not None:
+        return _RECOVERY.note_order_terminal(retcode, order)
+    return False
+
+
+def _rec_log_limited(code: str, reason: str, message: str) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.log_throttled(code, reason, message)
+    else:
+        log(message)
+
+
 def _relink_mt5(login, password, server, path) -> bool:
     try:
         mt5.shutdown()
@@ -349,7 +362,8 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
     if _RECOVERY is not None:
         allow, code, why = _RECOVERY.can_open()
         if not allow:
-            log(f"[恢复闸门] 阻止开仓 code={code} reason={why}")
+            _rec_log_limited("OPEN_BLOCK", f"{code}:{why}",
+                             f"[恢复闸门] 阻止开仓 code={code} reason={why}")
             return False
     volume = resolve_volume(cfg)
     if not volume:
@@ -394,11 +408,24 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
         # 未启用单笔风控时 sl/tp 均为 0，仍是严格唐奇安，无提前出场
     }
     r = mt5.order_send(req)
-    if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
-        # 成交结果不明：立即阻止后续开仓，先对账防重发
-        _rec_note_fail("execution", f"order_send 未确认 ret={getattr(r, 'retcode', 'None')}",
+    if r is None:
+        # 空回执：无法证明委托结果，沿用对账拦截
+        _rec_note_fail("execution", "order_send 返回 None", pending=None)
+        _rec_log_limited("ORDER_SEND_FAIL", "order_send 返回 None", "[下单失败] ret=None")
+        return False
+    code = r.retcode
+    if code in recovery.HARD_REJECT_RETCODES:
+        # 明确拒单：终结本次请求，不新增待确认委托，也不自动重发
+        _rec_note_terminal(code, getattr(r, "order", None))
+        _rec_log_limited("ORDER_REJECTED_TERMINAL", f"retcode={code}",
+                         f"[明确拒单] retcode={code}，不新增待确认委托")
+        return False
+    if code != mt5.TRADE_RETCODE_DONE:
+        # 超时 / 部分成交 / 其他未确认返回值：继续按原规则对账
+        _rec_note_fail("execution", f"order_send 未确认 ret={code}",
                        pending=getattr(r, "order", None))
-        log(f"[下单失败] ret={r.retcode if r else 'None'} comment={getattr(r, 'comment', '') if r else ''}")
+        _rec_log_limited("ORDER_SEND_FAIL", f"retcode={code}",
+                         f"[下单失败] ret={code} comment={getattr(r, 'comment', '')}")
         return False
     _rec_note_ok("execution")
     log(f"[下单成功] {'BUY' if side == 1 else 'SELL'} ticket={int(r.order)} {volume}手 @ {price:.2f} ({reason})")

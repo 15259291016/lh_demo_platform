@@ -26,7 +26,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-__all__ = ["RecoveryMonitor"]
+__all__ = [
+    "RecoveryMonitor", "HARD_REJECT_RETCODES", "LogRateLimiter",
+    "signal_fingerprint", "SIGNAL_REJECT_COOLDOWN_SECONDS",
+]
+
+
+# 明确拒单后，同一持续信号在冷却期内不再重发（避免主循环每轮重复 order_send）。
+# 只按「品种|方向|止损价」做指纹：sl 基于已收盘 K 线，同一根 K 线内稳定；
+# 不纳入逐 tick 变化的 entry，否则指纹每轮都不同、去重失效。
+SIGNAL_REJECT_COOLDOWN_SECONDS = 300.0
+
+
+def signal_fingerprint(symbol, direction, sl, lot=None) -> str:
+    """稳定信号指纹：同一根 K 线上的同一信号跨主循环轮次保持一致。"""
+    try:
+        sl_key = f"{float(sl):.2f}"
+    except (TypeError, ValueError):
+        sl_key = str(sl)
+    lot_key = "" if lot is None else f"|{float(lot):.4f}"
+    return f"{symbol}|{int(direction)}|{sl_key}{lot_key}"
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -66,6 +85,47 @@ _BLOCK_PRIORITY = {
     "positions": 4,
     "bars": 5,
 }
+
+# 首轮只纳入本轮任务明确的 10019；其他拒单码保持原行为。
+# 明确拒单代表服务器已拒绝请求，不会产生成交/持仓，不能登记待确认委托。
+HARD_REJECT_RETCODES = frozenset({10019})
+
+# 只限频重复量大的事件；重连成功、账户核验等状态切换日志仍逐条输出。
+_THROTTLED_EVENT_CODES = {
+    "data_fail": "DATA_FAIL",
+    "order_still_pending": "ORDER_STILL_PENDING",
+    "order_rejected_terminal": "ORDER_REJECTED_TERMINAL",
+}
+
+
+class LogRateLimiter:
+    """按 (strategy_id, code, reason[:80]) 限频重复日志。
+
+    首次立即放行；同键 60 秒内抑制；窗口到期后放行一条并附 ``suppressed=N``
+    （N 为上一窗口被抑制的条数）。状态文件与心跳不经过本限流器。
+    """
+
+    def __init__(self, interval_seconds: float = 60.0, clock: Optional[Callable] = None):
+        self.interval_seconds = float(interval_seconds)
+        self._clock = clock or time.time
+        self._state: dict[tuple, tuple] = {}
+
+    def set_clock(self, clock: Optional[Callable]) -> None:
+        self._clock = clock or time.time
+
+    def allow(self, strategy_id, code, reason="", *, now=None) -> tuple:
+        key = (str(strategy_id), str(code), str(reason or "")[:80])
+        ts = float(self._clock() if now is None else now)
+        last_ts, suppressed = self._state.get(key, (None, 0))
+        if last_ts is None:
+            self._state[key] = (ts, 0)
+            return True, 0
+        if ts - last_ts < self.interval_seconds:
+            self._state[key] = (last_ts, suppressed + 1)
+            return False, suppressed + 1
+        # 窗口到期：补上累计抑制条数后放行
+        self._state[key] = (ts, 0)
+        return True, suppressed
 
 
 def _mode_name(mode: Any) -> str:
@@ -132,7 +192,8 @@ class RecoveryMonitor:
     def __init__(self, strategy_id, status_path, *, heartbeat_seconds=5.0,
                  stale_seconds=15.0, fail_limit=3,
                  backoff_seconds=(1, 2, 4, 8, 16, 30),
-                 expected_login=None, expected_server=None, expected_mode=None):
+                 expected_login=None, expected_server=None, expected_mode=None,
+                 log_interval_seconds=60.0, log_clock=None):
         self.strategy_id = str(strategy_id)
         self.status_path = Path(status_path)
         self.heartbeat_seconds = float(heartbeat_seconds)
@@ -165,6 +226,9 @@ class RecoveryMonitor:
         # "UNKNOWN" 表示确实有未确认委托但拿不到 ticket，不得被任意成交放行。
         self._pending_order: Optional[str] = None
         self._confirmed_orders: list = []
+        # 明确拒单（如 10019）的信号指纹 -> 冷却到期时间戳。
+        # 瞬时状态：只在本进程内存保留，不写状态文件，不进版本，重启清空。
+        self._signal_rejects: dict[str, float] = {}
         self._conn = "unknown"
         self._reason = ""
         self._reconnecting = False
@@ -182,6 +246,7 @@ class RecoveryMonitor:
         self._daily_lock_fn: Optional[Callable] = None
         self._unprotected_fn: Optional[Callable] = None
         self._log_fn: Optional[Callable] = None
+        self._log_limiter = LogRateLimiter(log_interval_seconds, clock=log_clock)
         self._expected_symbol: Optional[str] = None
         self._expected_magic: Optional[int] = None
 
@@ -246,6 +311,24 @@ class RecoveryMonitor:
     def set_log_hook(self, fn: Callable) -> None:
         """可选：把关键事件同步到策略日志 fn(msg)。"""
         self._log_fn = fn
+
+    def set_log_clock(self, clock: Optional[Callable]) -> None:
+        """替换日志限频时钟，供替身自测使用；不改变心跳/状态时钟。"""
+        self._log_limiter.set_clock(clock)
+
+    def log_throttled(self, code: str, reason: str, message: str, *, now=None) -> bool:
+        """重复日志限频输出；状态与心跳仍按原频率写入。"""
+        allow, suppressed = self._log_limiter.allow(
+            self.strategy_id, code, reason, now=now)
+        if not allow:
+            return False
+        suffix = f" suppressed={suppressed}" if suppressed else ""
+        if self._log_fn is not None:
+            try:
+                self._log_fn(f"{message}{suffix}")
+            except Exception:
+                pass
+        return True
 
     def set_position_filter(self, *, symbol=None, magic=None) -> None:
         self._expected_symbol = str(symbol) if symbol else None
@@ -372,6 +455,72 @@ class RecoveryMonitor:
         self._event("order_confirmed", "info", {"ticket": confirmed})
         self._refresh_connection()
         return True
+
+    def note_order_terminal(self, retcode: int, order=None) -> bool:
+        """服务器明确拒单：终结本次请求，不新增待确认委托、不自动重发。
+
+        只有本次拒单编号与当前 ``pending_order`` 完全一致时才清除该执行拦截；
+        ``UNKNOWN``、其他委托编号、行情/持仓/成交/账户拦截和当日锁都不受影响。
+        """
+        try:
+            rc = int(retcode)
+        except (TypeError, ValueError):
+            return False
+        if rc not in HARD_REJECT_RETCODES:
+            return False
+
+        current = str(self._pending_order or "")
+        oid = "" if order is None else str(order)
+        cleared = False
+        if current and current != "UNKNOWN" and oid and current == oid:
+            self._pending_order = None
+            self._clear_block("execution")
+            cleared = True
+
+        self._event("order_rejected_terminal", "info", {
+            "retcode": rc,
+            "order": oid,
+            "pending_before": current,
+            "cleared": cleared,
+        })
+        self._refresh_connection()
+        return cleared
+
+    def note_signal_rejected(self, signal_key, *, cooldown_seconds=None, now=None) -> None:
+        """登记「明确拒单」的信号指纹，进入本地冷却期。
+
+        仅针对已确认的硬拒单（如 10019）；不改变任何开仓闸门拦截来源，
+        只让同一持续信号在冷却期内被 ``is_signal_suppressed`` 判定为跳过，
+        避免主循环每轮对同一信号重复 order_send。
+        """
+        key = str(signal_key or "")
+        if not key:
+            return
+        ts = float(self._log_limiter._clock() if now is None else now)
+        cd = float(SIGNAL_REJECT_COOLDOWN_SECONDS if cooldown_seconds is None
+                   else cooldown_seconds)
+        self._signal_rejects[key] = ts + max(0.0, cd)
+        self._event("order_signal_suppressed", "info", {
+            "signal": key, "cooldown_seconds": cd,
+        })
+
+    def is_signal_suppressed(self, signal_key, *, now=None) -> bool:
+        """同一信号是否仍处于明确拒单冷却期（到期自动失效）。"""
+        key = str(signal_key or "")
+        if not key:
+            return False
+        until = self._signal_rejects.get(key)
+        if until is None:
+            return False
+        ts = float(self._log_limiter._clock() if now is None else now)
+        if ts < until:
+            return True
+        self._signal_rejects.pop(key, None)
+        return False
+
+    def clear_signal_suppressed(self, signal_key) -> None:
+        """信号已变化或明确要求时解除该指纹的冷却。"""
+        self._signal_rejects.pop(str(signal_key or ""), None)
 
     def verify_account(self, account_info) -> tuple:
         """以 MT5 实际返回值核对账户 / 服务器 / 账户模式。"""
@@ -683,15 +832,41 @@ class RecoveryMonitor:
         except Exception as exc:
             self._event("publish_error", "error", {"error": str(exc)[:200]})
 
+    @staticmethod
+    def _throttle_event_key(event: str, detail: dict) -> Optional[tuple]:
+        """返回重复事件的 (限频 code, reason)；非重复事件返回 None。"""
+        code = _THROTTLED_EVENT_CODES.get(event)
+        if not code:
+            return None
+        if event == "data_fail":
+            return f"{code}:{detail.get('kind', '')}", detail.get("error") or event
+        if event == "order_still_pending":
+            return code, detail.get("ticket") or event
+        if event == "order_rejected_terminal":
+            return code, f"{detail.get('retcode', '')}:{detail.get('order', '')}"
+        return code, event
+
     def _event(self, event: str, level: str = "info", detail=None) -> None:
+        detail_dict = detail if isinstance(detail, dict) else {}
         record = {
             "strategy_id": self.strategy_id,
             "boot_id": self.boot_id,
             "ts": _iso(),
             "event": str(event),
             "level": str(level),
-            "detail": _sanitize(detail or {}),
+            "detail": _sanitize(detail_dict),
         }
+
+        throttle = self._throttle_event_key(event, detail_dict)
+        suppressed = 0
+        if throttle is not None:
+            allow, suppressed = self._log_limiter.allow(
+                self.strategy_id, throttle[0], throttle[1])
+            if not allow:
+                return
+            if suppressed:
+                record["detail"]["suppressed"] = suppressed
+
         line = json.dumps(record, ensure_ascii=False)
         try:
             path = self.status_path.parent / "events.jsonl"
@@ -701,8 +876,9 @@ class RecoveryMonitor:
         except Exception:
             pass
         if self._log_fn is not None:
+            suffix = f" suppressed={suppressed}" if suppressed else ""
             try:
-                self._log_fn(f"[恢复] {event}: {line}")
+                self._log_fn(f"[恢复] {event}: {line}{suffix}")
             except Exception:
                 pass
 
