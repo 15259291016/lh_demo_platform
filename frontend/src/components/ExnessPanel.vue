@@ -469,32 +469,44 @@
             <option v-for="s in registeredStrategies" :key="s.id" :value="s.id">{{ s.name }}</option>
             <option value="manual">手动</option>
           </select>
-          <span class="updated-at">开平仓后自动刷新</span>
+          <span class="updated-at">开平仓后自动刷新 · 每 20 秒兜底刷新</span>
           <button class="refresh-btn" @click="reloadTradeMarks">刷新</button>
-          <button class="refresh-btn" :disabled="!recentTrades.length" @click="exportTrades">导出 CSV</button>
+          <button class="refresh-btn" :disabled="!recentTrades.length || !!exness.tradeRowsError || exness.tradeRowsLoading" @click="exportTrades">导出当前显示</button>
         </div>
       </div>
-      <p v-if="exness.tradeMarksError" class="error-tip">{{ exness.tradeMarksError }}</p>
+      <p v-if="exness.tradeRowsError" class="error-tip">成交记录查询失败：{{ exness.tradeRowsError }}（已停止导出，避免导出旧数据）</p>
       <div class="trades-scroll-box">
         <table>
           <thead>
-            <tr><th>开仓</th><th>平仓</th><th>策略</th><th>方向</th><th>手数</th><th>开仓价</th><th>平仓价</th><th>净盈亏</th></tr>
+            <tr>
+              <th>最近成交</th><th>品种</th><th>持仓编号</th><th>开仓时间</th><th>平仓时间</th>
+              <th>策略</th><th>方向</th><th>手数</th><th>开仓价</th><th>平仓价</th><th>净盈亏</th><th>状态</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="t in recentTrades" :key="t.position_id || `${t.open_time}-${t.close_time}`">
-              <td class="mono">{{ fmtHM(t.open_time) }}</td>
-              <td class="mono">{{ t.closed ? fmtHM(t.close_time) : '持仓中' }}</td>
-              <td><span class="tag-strategy" :class="strategyTagClass(t.strategy)">{{ t.strategy ? strategyLabel(t.strategy) : '手动' }}</span></td>
-              <td :class="String(t.side).toUpperCase() === 'BUY' ? 'up' : 'down'">{{ t.side }}</td>
-              <td class="mono">{{ t.volume }}</td>
-              <td class="mono">{{ fmtNum(t.open_price) }}</td>
-              <td class="mono">{{ t.closed ? fmtNum(t.close_price) : fmtNum(t.current_price) }}</td>
-              <td class="mono" :class="Number(t.net) >= 0 ? 'up' : 'down'">
-                {{ t.closed ? fmtPnl(t.net) : '—' }}
+              <td class="mono">{{ fmtFull(t.last_event_time) }}</td>
+              <td class="mono">{{ t.symbol || '—' }}</td>
+              <td class="mono">{{ t.position_id || '—' }}</td>
+              <td class="mono">{{ t.entry_missing ? '缺失' : (t.open_time || '缺失') }}</td>
+              <td class="mono">{{ t.close_time || '—' }}</td>
+              <td><span class="tag-strategy" :class="strategyTagClass(t.strategy)">{{ t.strategy ? strategyLabel(t.strategy) : (t.entry_missing ? '缺失' : '手动') }}</span></td>
+              <td :class="String(t.side).toUpperCase() === 'BUY' ? 'up' : 'down'">{{ t.side || '缺失' }}</td>
+              <td class="mono">
+                <template v-if="t.status === 'partial'">
+                  {{ t.closed_volume }}/{{ t.entry_volume }} 已平 · 剩 {{ t.remaining_volume }}
+                </template>
+                <template v-else>{{ t.volume }}</template>
               </td>
+              <td class="mono">{{ t.entry_missing ? '缺失' : fmtNum(t.open_price) }}</td>
+              <td class="mono">{{ t.close_time ? fmtNum(t.close_price) : (t.current_price != null ? fmtNum(t.current_price) : '—') }}</td>
+              <td class="mono" :class="Number(t.net) >= 0 ? 'up' : 'down'">
+                {{ (t.closed || t.status === 'partial') ? fmtPnl(t.net) : '—' }}
+              </td>
+              <td>{{ tradeStatusLabel(t) }}</td>
             </tr>
             <tr v-if="!recentTrades.length">
-              <td colspan="8" style="text-align:center;color:#94a3b8">
+              <td colspan="12" style="text-align:center;color:#94a3b8">
                 该筛选条件下暂无成交记录
               </td>
             </tr>
@@ -502,7 +514,7 @@
         </table>
       </div>
       <p class="trades-foot">
-        共 {{ recentTrades.length }} 条（最多显示 30 条）· 时间按本机时区
+        展示 {{ recentTrades.length }} 条 / 共 {{ exness.tradeRowsTotal }} 条 · 按最近成交时间倒序 · 时间按本机时区
       </p>
     </section>
 
@@ -740,39 +752,54 @@ const dcSignals = computed(() => {
   }
 })
 
-// 成交记录表：按开仓时间倒序，只展示最近 30 笔（数据源 tradeRows，可筛选）
+// 成交记录表：后端已按"最近成交事件时间"倒序，前端沿用同一口径，不再按开仓时间重排
 const tradeDays = ref(3)
 const tradeStrategy = ref('')
 
 const recentTrades = computed(() => {
-  const arr = [...(exness.tradeRows || [])]
-  arr.sort((a, b) => String(b.open_time || '').localeCompare(String(a.open_time || '')))
-  return arr.slice(0, 30)
+  // 数据来自后端 trade_list，已按 last_event_time + position_id 倒序；
+  // 这里只做 30 条预览截取，避免"先按后端截再按开仓时间重排"把最新平仓挤掉。
+  return (exness.tradeRows || []).slice(0, 30)
 })
 
+function tradeStatusLabel(t) {
+  if (t.status === 'incomplete' || t.entry_missing) return '历史不完整'
+  if (t.status === 'partial') return '部分平仓'
+  if (t.closed) return '已平仓'
+  return '持仓中'
+}
+
+// 手动刷新：表格走 force=true 绕过后端 15s 缓存；K 线标记同时刷新
 async function reloadTradeMarks() {
   await Promise.all([
     exness.loadTradeMarks(3, true),
-    exness.loadTradeRows(tradeDays.value, tradeStrategy.value),
+    exness.loadTradeRows(tradeDays.value, tradeStrategy.value, true),
   ])
   applyTradeMarkers()
 }
 
-// 导出当前筛选结果（带 BOM，Excel 直接打开不乱码）
+// 导出当前显示行（带 BOM，Excel 直接打开不乱码）；失败/加载中由按钮禁用，不导出旧数据
 function exportTrades() {
+  if (exness.tradeRowsError || exness.tradeRowsLoading) return
   const rows = recentTrades.value
   if (!rows.length) return
-  const head = ['开仓时间', '平仓时间', '策略', '方向', '手数', '开仓价', '平仓价', '净盈亏', '状态']
+  const head = ['最近成交时间', '品种', '持仓编号', '开仓时间', '平仓时间', '策略', '方向',
+    '开仓量', '已平量', '剩余量', '开仓价', '平仓价', '已实现净盈亏', '状态']
   const body = rows.map((t) => [
-    t.open_time || '',
-    t.closed ? (t.close_time || '') : '',
-    t.strategy ? strategyLabel(t.strategy) : '手动',
-    t.side || '',
-    t.volume ?? '',
-    fmtNum(t.open_price),
-    t.closed ? fmtNum(t.close_price) : '',
-    t.closed ? Number(t.net || 0).toFixed(2) : '',
-    t.closed ? '已平仓' : '持仓中',
+    t.last_event_time || '',
+    t.symbol || '',
+    t.position_id || '',
+    t.entry_missing || !t.open_time ? '缺失' : t.open_time,
+    t.close_time || '',
+    t.strategy ? strategyLabel(t.strategy) : (t.entry_missing ? '缺失' : '手动'),
+    t.side || '缺失',
+    t.entry_volume ?? t.volume ?? '',
+    t.closed_volume ?? '',
+    t.remaining_volume ?? '',
+    t.entry_missing ? '缺失' : fmtNum(t.open_price),
+    t.close_time ? fmtNum(t.close_price) : '',
+    (t.closed || t.status === 'partial') ? Number(t.net || 0).toFixed(2) : '',
+    tradeStatusLabel(t),
   ])
   const csv = [head, ...body]
     .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
@@ -781,7 +808,7 @@ function exportTrades() {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `成交记录_${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = `成交记录_当前显示_${new Date().toISOString().slice(0, 10)}.csv`
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
@@ -874,6 +901,10 @@ function fmtNum(v) {
 function fmtHM(s) {
   return s ? String(s).slice(11, 16) : '--'
 }
+// 完整日期时间（表格/CSV 对账用），缺失显示占位
+function fmtFull(s) {
+  return s ? String(s) : '缺失'
+}
 function fmtAmplitude(high, low, open) {
   const h = Number(high)
   const l = Number(low)
@@ -899,6 +930,7 @@ let superTrendSeries = null
 let signalMarkers = []
 let markerPlugin = null        // lightweight-charts v5 的 markers 插件
 let tradeMarkTimer = null      // 成交标记刷新定时器
+let tradeRowsTimer = null      // 交易页成交表兜底刷新定时器（约 20 秒）
 
 let rsiChart = null
 let rsiSeries = null
@@ -1399,6 +1431,24 @@ function startTradeMarkPoll(intervalMs = 20000) {
   }, intervalMs)
 }
 
+// 成交表独立于持仓快照的兜底刷新：两次持仓快照之间完成一次开平仓、
+// 持仓恢复原状时，仅靠 onPositionsChanged 看不到新记录，这里约 20 秒补拉一次。
+function startTradeRowsPoll(intervalMs = 20000) {
+  stopTradeRowsPoll()
+  tradeRowsTimer = setInterval(() => {
+    if (props.section !== 'trade') return
+    // 走同一请求序号口径：显式换筛选与后台刷新并发时以最后一次为准
+    exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
+  }, intervalMs)
+}
+
+function stopTradeRowsPoll() {
+  if (tradeRowsTimer) {
+    clearInterval(tradeRowsTimer)
+    tradeRowsTimer = null
+  }
+}
+
 // 持仓变化（开仓/平仓）时立刻刷新成交记录，不必等 20 秒轮询
 let posSig = ''
 let markRefreshTimer = null
@@ -1768,6 +1818,7 @@ onMounted(async () => {
   await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
   applyTradeMarkers()
   startTradeMarkPoll(20000)
+  startTradeRowsPoll(20000)
   exness.startGridWs() // 实时推送
   exness.startHealthPoll(12000) // E3：健康状态 12s 轮询（refreshAll 已先拉一次）
   startTickWs() // 官方MT5 SDK tick驱动
@@ -1783,10 +1834,13 @@ watch(
   () => props.section,
   async (s) => {
     if (s === 'trade') {
-      // 进交易页按当前筛选拉一次成交记录
+      // 进交易页按当前筛选拉一次成交记录，并启动成交表兜底刷新
       exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
+      startTradeRowsPoll(20000)
       return
     }
+    // 离开交易页：清理成交表刷新任务，避免后台无谓请求/覆盖
+    stopTradeRowsPoll()
     if (s !== 'market') return
     await nextTick()
     if (!chart) {
@@ -1814,6 +1868,7 @@ onBeforeUnmount(() => {
   stopKlinePoll()
   stopLogsPoll()
   stopTradeMarkPoll()
+  stopTradeRowsPoll()
   exness.stopGridWs()
   exness.stopGridPoll()
   exness.stopHealthPoll()

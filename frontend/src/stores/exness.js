@@ -112,8 +112,13 @@ export const useExnessStore = defineStore('exness', () => {
   // 策略成交记录（用于 K 线图上的 B/S 标记）
   const tradeMarks = ref([])
   const tradeMarksError = ref('')
-  // 成交记录表格（可按天/策略筛选），与 K 线 B/S 标记分开，避免筛选影响图表
+  // 成交记录表格（可按天/策略筛选），与 K 线 B/S 标记分开，避免筛选影响图表。
+  // 独立错误/加载状态：图表轮询成功不能清掉表格的错误提示；失败时禁用 CSV 防导出旧数据。
   const tradeRows = ref([])
+  const tradeRowsError = ref('')
+  const tradeRowsLoading = ref(false)
+  const tradeRowsTotal = ref(0) // 当前筛选的命中总数（后端 count，含未展示部分）
+  let tradeRowsSeq = 0 // 请求序号：只有最新一次请求能写入，旧响应返回时丢弃
 
   async function loadTradeMarks(days = 3, force = false, strategy = '') {
     tradeMarksError.value = ''
@@ -133,15 +138,34 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
-  async function loadTradeRows(days = 3, strategy = '') {
-    tradeMarksError.value = ''
+  /**
+   * 加载成交表。force=true 跳过后端缓存（手动刷新）。
+   * 每次调用自增序号，只有最新序号的响应能写入数据/错误/总数——
+   * 解决"连续切换筛选时旧请求后返回覆盖新结果"。后台兜底刷新也走这里，
+   * 因此显式换筛选与后台刷新并发时同样以最后一次请求为准。
+   */
+  async function loadTradeRows(days = 3, strategy = '', force = false) {
+    const seq = ++tradeRowsSeq
+    tradeRowsLoading.value = true
+    tradeRowsError.value = ''
     try {
       const { data } = await api.get('/stats/trades', {
-        params: { days, limit: 500, ...(strategy ? { strategy } : {}) },
+        params: {
+          days,
+          limit: 500,
+          ...(force ? { refresh: 1 } : {}),
+          ...(strategy ? { strategy } : {}),
+        },
       })
+      if (seq !== tradeRowsSeq) return // 旧请求：丢弃
       tradeRows.value = data?.trades || []
+      tradeRowsTotal.value = Number(data?.count ?? data?.trades?.length ?? 0)
     } catch (e) {
-      tradeMarksError.value = e?.response?.data?.detail ?? e.message
+      if (seq !== tradeRowsSeq) return
+      // 失败时保留旧行不清空，但记录错误并禁用导出（前端按钮绑定 tradeRowsError）
+      tradeRowsError.value = e?.response?.data?.detail ?? e.message
+    } finally {
+      if (seq === tradeRowsSeq) tradeRowsLoading.value = false
     }
   }
 
@@ -413,7 +437,8 @@ export const useExnessStore = defineStore('exness', () => {
     klines, klinesError, klinesLoading, klinesSymbol, klinesTimeframe,
     signal, signalError,
     positions, positionsError,
-    tradeMarks, tradeMarksError, loadTradeMarks, tradeRows, loadTradeRows,
+    tradeMarks, tradeMarksError, loadTradeMarks,
+    tradeRows, tradeRowsError, tradeRowsLoading, tradeRowsTotal, loadTradeRows,
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
     strategies, strategiesError, strategyActionLoading, strategyLogs, strategyRuntime,
