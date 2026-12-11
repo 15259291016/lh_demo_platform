@@ -1,0 +1,88 @@
+{
+  "locked_at_beijing": "2026-12-11 10:42",
+  "branch": "main",
+  "head": "35cbfa56b5ecf8b7d947679b85835782ff626cda",
+  "head_subject": "feat(binance): add event contract operations and reconciliation",
+  "scope": "HEAD + 本地未提交候选；本轮按 F06-F09 整改并从空目录重跑，未提交、未推送。上一候选证据保留在 docs/perp_research/prev_round2/，本轮隔离复跑在 docs/perp_research/second_rework_tmp/。",
+  "git_status": [
+    "?? .backup_20261209_1817/",
+    "?? .backup_20261209_1840/",
+    "?? backend/ai_advisor.py.bak_20261209_1731",
+    "?? backend/perp_research_cli.py",
+    "?? backend/perp_research_data.py",
+    "?? backend/perp_research_engine.py",
+    "?? backend/tests/test_perp_research.py",
+    "?? docs/BINANCE_BTC_PERPETUAL_RESEARCH_SPEC.md",
+    "?? docs/BN_PERP_01_HANDOFF_AND_OUTREACH.md",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/browser_overview.sqlite3",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/browser_reconcile.sqlite3",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/browser_reserve_daily_loss.sqlite3",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/browser_reserve_ok.sqlite3",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/browser_reserve_overdue.sqlite3",
+    "?? docs/acceptance_evidence/2026-12-10-self-acceptance/reconciliation_candidate.patch",
+    "?? docs/acceptance_evidence/bn_perp_01/",
+    "?? docs/perp_research/"
+  ],
+  "file_sha256": {
+    "backend/perp_research_data.py": "9a5c270a1ac4b15b924ed08a872222f3938ebdcacccc47b1d97832688a23fc3d",
+    "backend/perp_research_engine.py": "bcc56f42ec06e69eeff8acf601902976455c82c24a92ef4be060ed92e1931476",
+    "backend/perp_research_cli.py": "a4bb5d78856668b273f75f7926bb0c604031dd648b35c0dc2d60a4ed554d8933",
+    "backend/tests/test_perp_research.py": "c8f6f5da8d62ca91b89efbcca3d7eb6d10fd7b4def2d31a869b7dc3dae6d84c4",
+    "docs/perp_research/research_config.json": "b74568da0a33b0f2c0db66e4a5aae9e17c7d1ed49c1c196e5705a9fc7dbc4400",
+    "docs/perp_research/data/manifest.json": "54a744fd70acb2ae607242856f312e044dbeffc60da405b5fe157e1faba0f720",
+    "docs/perp_research/data/funding.csv": "e8865f0fea51b46439df91517f783e9807091ac28357cba1a4f245d1bf095703",
+    "docs/perp_research/data/candles_5m.csv": "3cd7dcbf9ca0184ef8bde2b736560beea68fe023d300eff93a8b307fdc4107f3",
+    "docs/perp_research/data/candles_15m.csv": "f9cff0da6bad8d0bac3aeb4a9542a7681f9b32662e2bc585ba0650c3dc5adc74",
+    "docs/perp_research/data/candles_1h.csv": "c9b7475bf87ca9feee7970df5c7bba21684cec7310d61b198c565d4ab4d66327",
+    "docs/perp_research/data/mark_5m.csv": "5e44cc13bd6545db830a52ed75d2b9d6ead08f6ceca7c963b35f4fd11bbdc30b",
+    "docs/perp_research/output/summary.json": "a327b268da9ee7ac86dabbd32313d875dd78b5ce51cdc9078d98eecb02c30b8e",
+    "docs/perp_research/output/variant_selection.json": "c0b9557e42ddc28bd650084e26d270b1533924a30449dc2fc0be70b198f8ab96",
+    "docs/perp_research/output/trades.csv": "01fe0232ad1521b760d96bd2d949321a806abd3a8d3f7a4087be269236575f5a",
+    "docs/perp_research/output/equity.csv": "5aa9cb36cca1c2326c3232c369decb675cafee432afe3b03741fd3d8b7533880",
+    "docs/perp_research/output/equity_drawdown.png": "3658132fe60c6f2d8f5674c7d1329436481a964e8c664e92d24e2281544fb9e9",
+    "docs/perp_research/output/cost_breakdown.png": "a900ddedde4818c90997d8007f2a20eebf963cc73065e7503076a43ffdd152df",
+    "docs/perp_research/output/report.md": "5572396e2ac26443f6921e3973c39111a5fcd0e686c456056222a710a61e429c",
+    "docs/perp_research/SELF_TEST_RESULTS.json": "26b78075327cd60c6ca739ff57be49c5d7b668f71b7e35cd3f1883bcaa65f7bd",
+    "docs/perp_research/F06_F09_REGRESSION.json": "c51ce50a317787ced97ac607e055ed7f64f3f6b6fa8b2b236fed2e1e788897e3",
+    "docs/perp_research/BN_PERP_01_SECOND_REWORK_DELIVERY.md": "e78f708a2ee2faa374aaea1914d5f6e9d45f05157e62d52b8d3b98837a3e9a55",
+    "docs/perp_research/BN_PERP_01_SECOND_REWORK_SUBMISSION.md": "00e5b14f841dbf75af66d0ae795d9b6b03726f5c6f4b9dbce8c6cd38ac7ff1c6",
+    "docs/BN_PERP_01_HANDOFF_AND_OUTREACH.md": "524a7a8d42326d41220a014d1682e1d408f85dcf07158d92340d344d741fb420",
+    "docs/perp_research/rework_tmp/verify_second_rework.py": "3af28c9e33bb7d1bf0d15d5229956a16ae4eae68569e44bec9bff86153c07ace",
+    "docs/perp_research/rework_tmp/diagnose_f06.py": "5b985c62ac81374bcd761236034f747d76df65c2acb6abfeb1ef591283ce0ae3",
+    "docs/perp_research/rework_tmp/make_candidate_manifest.py": "2701f12357e94f5f23cfb87e0795a7f25990e547f335c9546d5a96f160c9b0d3",
+    "docs/acceptance_evidence/bn_perp_01/official_package_probe_20261210.txt": "7dc9438f8cdae7e94f51708d163d613c25e8a24fa6ff38f81f3e14f36a17921a"
+  },
+  "environment": {
+    "python": "C:/Users/Administrator/.conda/envs/lh-demo-0.1/python.exe"
+  },
+  "commands": {
+    "fetch": "python backend/perp_research_cli.py fetch",
+    "all": "python backend/perp_research_cli.py all",
+    "all_clean": "python backend/perp_research_cli.py all --out-dir docs/perp_research/second_rework_tmp",
+    "selftest": "cd backend && python -m unittest tests.test_perp_research -v",
+    "regression": "cd backend && python -m unittest discover -s tests -p \"test_*.py\"",
+    "evidence": "python docs/perp_research/rework_tmp/verify_second_rework.py"
+  },
+  "changes": [
+    "F06 closed-H1 trend direction at M15 confirmation",
+    "F07 24h actual holding limit (288 M5 bars)",
+    "F08 volatility label from most recently closed M15 at entry",
+    "F09 filled-price equity, funding posting and single-counted execution attribution"
+  ],
+  "tests": {
+    "targeted": "21/21 OK",
+    "backend_full": "140/140 OK",
+    "py_compile": "OK",
+    "clean_rerun": "trades/equity/PNG byte-identical; JSON/Markdown differ only by generated_at"
+  },
+  "demo_gate": {
+    "lowfreq_trend": false,
+    "bollinger": false,
+    "fast_attack": false
+  },
+  "r08": "NOT_RUN",
+  "previous_round": {
+    "dir": "docs/perp_research/prev_round2",
+    "candidate": "docs/perp_research/prev_round2/candidate_version.json"
+  }
+}
