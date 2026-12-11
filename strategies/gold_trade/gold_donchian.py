@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from datetime import datetime, timedelta
@@ -37,6 +38,13 @@ import daily_risk  # noqa: E402
 import donchian_config  # noqa: E402
 import lot_size  # noqa: E402
 import trade_sl_tp  # noqa: E402
+import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
+
+# ── E2 恢复监控（惰性初始化） ────────────────────────────────────────
+STRATEGY_ID = "gold_donchian"
+_ROOT = Path(__file__).resolve().parents[2]
+_RECOVERY: Optional[recovery.RecoveryMonitor] = None
+_CFG_HOLDER: dict = {}
 
 STRATEGY_NAME = "gold_donchian"
 STATE_PATH = Path(__file__).resolve().parents[2] / "runtime" / "donchian_state.json"
@@ -108,6 +116,131 @@ def load_credentials(setting_path: Path) -> tuple[int, str, str, str, int]:
     )
 
 
+# ══════════════════════════════════════════════════════════════════════
+# E2 恢复监控接入（唐奇安信号口径 / magic / 手数 / 止盈止损全部不变）
+# ══════════════════════════════════════════════════════════════════════
+def _rec_note_ok(kind: str) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.note_data_ok(kind)
+
+
+def _rec_note_fail(kind: str, err: str, *, pending=None) -> None:
+    if _RECOVERY is not None:
+        _RECOVERY.note_data_fail(kind, err, pending=pending)
+
+
+def _relink_mt5(login, password, server, path) -> bool:
+    try:
+        mt5.shutdown()
+    except Exception:
+        pass
+    try:
+        connect_mt5(login, password, server, path)
+        return mt5.account_info() is not None
+    except Exception as exc:
+        log(f"[恢复] 重连 MT5 失败: {exc}")
+        return False
+
+
+def _setup_recovery(login, password, server, path, cfg, magic) -> None:
+    global _RECOVERY
+    exp_login = os.environ.get("EXNESS_EXPECTED_LOGIN") or login
+    exp_server = os.environ.get("EXNESS_EXPECTED_SERVER") or server
+    exp_mode = os.environ.get("EXNESS_ACCOUNT_MODE") or None
+    mon = recovery.RecoveryMonitor(
+        STRATEGY_ID,
+        _ROOT / "runtime" / "exness_strategy_status" / f"{STRATEGY_ID}.json",
+        expected_login=exp_login,
+        expected_server=exp_server,
+        expected_mode=exp_mode,
+    )
+    mon.set_position_filter(symbol=cfg["symbol"], magic=magic)
+    mon.set_reconnect_hook(lambda: _relink_mt5(login, password, server, path))
+    mon.set_account_hook(lambda: mt5.account_info())
+    _CFG_HOLDER.clear()
+    _CFG_HOLDER.update({"cfg": cfg, "magic": magic})
+    mon.set_positions_hook(lambda: _rec_positions(_CFG_HOLDER["cfg"], _CFG_HOLDER["magic"], mon))
+    mon.set_deals_hook(lambda: _rec_sync_deals(_CFG_HOLDER["cfg"], _CFG_HOLDER["magic"], mon))
+    mon.set_bars_hook(lambda: _rec_market_ok(_CFG_HOLDER["cfg"], mon))
+    mon.set_daily_lock_hook(lambda: daily_risk.get_lock(STRATEGY_ID))
+    mon.set_unprotected_hook(lambda: _rec_unprotected(_CFG_HOLDER["cfg"], _CFG_HOLDER["magic"], mon))
+    mon.set_log_hook(log)
+    _RECOVERY = mon
+    try:
+        mon.verify_account(mt5.account_info())
+    except Exception as exc:
+        mon.note_data_fail("account_info", str(exc))
+    mon.publish(force=True)
+
+
+def _rec_positions(cfg, magic, mon):
+    try:
+        rows = mt5.positions_get(symbol=cfg["symbol"])
+    except Exception as exc:
+        mon.note_data_fail("positions", str(exc))
+        return None
+    if rows is None:
+        mon.note_data_fail("positions", str(mt5.last_error()))
+        return None
+    mon.note_data_ok("positions")
+    return [p for p in rows if int(p.magic) == int(magic)]
+
+
+def _rec_unprotected(cfg, magic, mon) -> int:
+    rows = _rec_positions(cfg, magic, mon)
+    if rows is None:
+        return 0
+    return sum(1 for p in rows
+               if not float(getattr(p, "sl", 0) or 0)
+               and not float(getattr(p, "tp", 0) or 0))
+
+
+def _rec_sync_deals(cfg, magic, mon):
+    """恢复期补读当日成交，把成交行交给恢复模块核实原委托。"""
+    if cfg["dry_run"]:
+        return {"ok": True, "deals": []}
+    now = datetime.now()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        deals = mt5.history_deals_get(start, now + timedelta(minutes=5))
+    except Exception as exc:
+        deals = None
+        mon.note_data_fail("deals", str(exc))
+    if deals is None:
+        mon.note_data_fail("deals", f"history_deals_get 返回 None: {mt5.last_error()}")
+        return {"ok": False, "deals": []}
+    return {"ok": True, "deals": list(deals)}
+
+
+def _rec_market_ok(cfg, mon) -> bool:
+    period = int(cfg["donchian_period"])
+    rates = get_rates(cfg["symbol"], cfg["timeframe"], max(period + 50, 80))
+    return rates is not None and len(rates) >= period + 3
+
+
+_RECOVERABLE_CODES = frozenset({
+    "MT5_OFFLINE", "RECOVERING", "ACCOUNT_UNVERIFIED", "RECONCILE_PENDING",
+    "DATA_STALE", "HEARTBEAT_EXPIRED",
+})
+
+
+def _rec_loop_tick(cfg, magic) -> None:
+    mon = _RECOVERY
+    if mon is None:
+        return
+    _CFG_HOLDER.update({"cfg": cfg, "magic": magic})
+    mon.note_heartbeat()
+    if mon.should_publish():
+        try:
+            mon.verify_account(mt5.account_info())
+        except Exception as exc:
+            mon.note_data_fail("account_info", str(exc))
+        mon.publish(daily_lock=daily_risk.get_lock(STRATEGY_ID))
+    allow, code, _why = mon.can_open()
+    if not allow and code in _RECOVERABLE_CODES:
+        mon.reconnect()
+
+
 def connect_mt5(login: int, password: str, server: str, path: str) -> None:
     if not mt5.initialize(path=path):
         raise RuntimeError(f"MT5 初始化失败: {mt5.last_error()}")
@@ -122,8 +255,27 @@ def connect_mt5(login: int, password: str, server: str, path: str) -> None:
 def get_rates(symbol: str, timeframe: str, bars: int) -> Any:
     tf = TIMEFRAME_MAP.get(str(timeframe).upper())
     if tf is None:
+        _rec_note_fail("bars", f"不支持的周期 {timeframe}")
         return None
-    return mt5.copy_rates_from_pos(symbol, tf, 0, bars)
+    # 与后端 exness_service.get_klines 一致：终端重启后品种可能不可见，
+    # 不先 symbol_select 会出现 copy_rates_from_pos 返回 0 根的典型症状。
+    try:
+        sym = mt5.symbol_info(symbol)
+        if sym is None:
+            _rec_note_fail("bars", f"品种不存在或未授权: {symbol}")
+            return None
+        if not getattr(sym, "visible", False):
+            mt5.symbol_select(symbol, True)
+        rates = mt5.copy_rates_from_pos(symbol, tf, 0, bars)
+    except Exception as exc:
+        _rec_note_fail("bars", str(exc))
+        return None
+    if rates is None or len(rates) == 0:
+        _rec_note_fail("bars", f"copy_rates_from_pos 返回空: {mt5.last_error()}")
+        return None
+    # K 线非空但最后一根时间未推进 = 等待新收盘K线（休市同理），不计失败
+    _rec_note_ok("bars")
+    return rates
 
 
 def load_virtual_state() -> dict:
@@ -146,9 +298,15 @@ def save_virtual_state(state: dict) -> None:
 
 
 def get_positions(cfg: dict, magic: int) -> list:
-    rows = mt5.positions_get(symbol=cfg["symbol"])
-    if rows is None:
+    try:
+        rows = mt5.positions_get(symbol=cfg["symbol"])
+    except Exception as exc:
+        _rec_note_fail("positions", str(exc))
         return []
+    if rows is None:
+        _rec_note_fail("positions", str(mt5.last_error()))
+        return []
+    _rec_note_ok("positions")
     return [p for p in rows if int(p.magic) == int(magic)]
 
 
@@ -187,6 +345,12 @@ def resolve_volume(cfg: dict) -> Optional[float]:
 
 
 def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason: str) -> bool:
+    # E2 开仓闸门：仅阻止新开仓，反向平仓/单笔风控平仓不受影响
+    if _RECOVERY is not None:
+        allow, code, why = _RECOVERY.can_open()
+        if not allow:
+            log(f"[恢复闸门] 阻止开仓 code={code} reason={why}")
+            return False
     volume = resolve_volume(cfg)
     if not volume:
         log(f"[下单失败] 手数无效 symbol={cfg['symbol']}")
@@ -231,8 +395,12 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
     }
     r = mt5.order_send(req)
     if r is None or r.retcode != mt5.TRADE_RETCODE_DONE:
+        # 成交结果不明：立即阻止后续开仓，先对账防重发
+        _rec_note_fail("execution", f"order_send 未确认 ret={getattr(r, 'retcode', 'None')}",
+                       pending=getattr(r, "order", None))
         log(f"[下单失败] ret={r.retcode if r else 'None'} comment={getattr(r, 'comment', '') if r else ''}")
         return False
+    _rec_note_ok("execution")
     log(f"[下单成功] {'BUY' if side == 1 else 'SELL'} ticket={int(r.order)} {volume}手 @ {price:.2f} ({reason})")
     # 成交后按实际开仓价重挂一次，消除滑点造成的金额偏差
     try:
@@ -453,7 +621,16 @@ def single_trade_guard(cfg: dict, magic: int, virtual_state: dict) -> bool:
 def _today_realized(magic: int) -> float:
     now = datetime.now()
     start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    deals = mt5.history_deals_get(start, now + timedelta(minutes=5)) or []
+    try:
+        deals = mt5.history_deals_get(start, now + timedelta(minutes=5))
+    except Exception as exc:
+        deals = None
+        _rec_note_fail("deals", str(exc))
+    if deals is None:
+        _rec_note_fail("deals", f"history_deals_get 返回 None: {mt5.last_error()}")
+        deals = []
+    else:
+        _rec_note_ok("deals")
     rows = [
         {
             "entry": int(d.entry),
@@ -514,6 +691,9 @@ def run(magic: int) -> None:
     log("#" * 64)
 
     while True:
+        # ── E2：心跳 / 状态上报 / 开仓闸门与断线重连 ──────────────
+        _rec_loop_tick(cfg, magic)
+
         cfg = donchian_config.load_config()
         cfg_sig = (cfg["symbol"], cfg["timeframe"], int(cfg["donchian_period"]), bool(cfg["dry_run"]))
         if cfg_sig != last_cfg_sig:
@@ -603,6 +783,7 @@ def main() -> None:
     login, password, server, path, magic = load_credentials(setting_path)
     try:
         connect_mt5(login, password, server, path)
+        _setup_recovery(login, password, server, path, donchian_config.load_config(force=True), magic)
         run(magic)
     except KeyboardInterrupt:
         log("[stop] user interrupted")

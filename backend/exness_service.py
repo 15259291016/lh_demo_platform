@@ -99,6 +99,88 @@ class ExnessService:
             mt5.shutdown()
             self._connected = False
 
+    def probe_connection(self) -> dict:
+        """只读连接探测（E1 健康接口/闸门使用）。
+
+        绝不调用 ``initialize()`` / ``login()``，不修改 ``_connected``，
+        不拉起 MT5 终端；仅在后端已建立会话时读取一次账户/终端快照。
+        返回字典中的账号为脱敏掩码，不含密码、终端路径或 API key。
+        """
+        out: dict = {
+            "mt5_available": bool(MT5_AVAILABLE),
+            "initialized": bool(self._connected),
+            "account": None,
+            "error": "",
+        }
+        if not MT5_AVAILABLE:
+            out["error"] = "MetaTrader5 未安装"
+            return out
+        if not self._connected:
+            return out
+        try:
+            acc = mt5.account_info()
+            if acc is None:
+                out["error"] = f"account_info 返回空: {mt5.last_error()}"
+                return out
+            term = mt5.terminal_info()
+            mode = "unknown"
+            demo = getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", None)
+            real = getattr(mt5, "ACCOUNT_TRADE_MODE_REAL", None)
+            if demo is not None and acc.trade_mode == demo:
+                mode = "demo"
+            elif real is not None and acc.trade_mode == real:
+                mode = "real"
+            out["account"] = {
+                "login": int(acc.login),
+                "server": str(acc.server),
+                "trade_mode": mode,
+                "trade_connected": bool(term.connected) if term else False,
+            }
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+
+    def probe_market(self, symbol: str | None = None,
+                     timeframe: str | None = None) -> dict:
+        """只读行情探测：判断关键 K 线是否可读（健康看板 / 下单闸门使用）。
+
+        硬约束：不调用 initialize() / login()，不修改连接状态，不拉起终端。
+        仅在后端已建立会话时做一次轻量 copy_rates（只取少量 bar）；空列表
+        视为成功（休市/无新 bar 不等于故障），None 或异常视为读取失败。
+
+        返回字段脱敏，只含品种/周期/可读性/原因，不含任何凭证。
+        """
+        out: dict = {
+            "readable": False,
+            "symbol": str(symbol or ""),
+            "timeframe": str(timeframe or "M5").upper(),
+            "reason": "",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if not MT5_AVAILABLE:
+            out["reason"] = "MetaTrader5 未安装"
+            return out
+        if not self._connected:
+            out["reason"] = "后端 MT5 会话未建立，未探测行情"
+            return out
+        active = self._active_cfg()
+        out["symbol"] = str(symbol or active.get("symbol", "EURUSDm"))
+        tf = TIMEFRAME_MAP.get(out["timeframe"])
+        if tf is None:
+            out["reason"] = f"不支持的周期 {out['timeframe']}"
+            return out
+        try:
+            rates = mt5.copy_rates_from_pos(out["symbol"], tf, 0, 2)
+            if rates is None:
+                out["reason"] = f"copy_rates 返回 None: {mt5.last_error()}"
+                return out
+            # 空数组表示当前无新 bar（休市），按成功处理，不计故障。
+            out["readable"] = True
+            return out
+        except Exception as exc:
+            out["reason"] = f"{type(exc).__name__}: {exc}"
+            return out
+
     def apply_runtime_login(self, login: str, password: str, server: str) -> dict:
         """应用运行时登录配置，并切换到对应账户。"""
         base = self.cfg or {}
