@@ -1,0 +1,44 @@
+{
+  "schema_version": "bn-perp-01-research-v1",
+  "instrument": "BTCUSDT USD-M perpetual",
+  "initial_balance": 500.0,
+  "max_leverage": 1.0,
+  "research_start": "2025-06-01",
+  "research_end_exclusive": "2026-12-01",
+  "warmup_start": "2025-05-01",
+  "rules": {
+    "quantity_step": 0.001,
+    "min_quantity": 0.001,
+    "min_notional": 5.0,
+    "risk_fraction": 0.005,
+    "source": "explicit research configuration",
+    "collected_date": "2026-12-10",
+    "note": "exchangeInfo unreachable; explicit assumptions. Sensitivity review required if ranking or Demo gate changes."
+  },
+  "costs": {
+    "base": {"fee_rate": 0.0005, "execution_rate": 0.0002},
+    "stress": {"fee_rate": 0.00075, "execution_rate": 0.0004}
+  },
+  "strategies": {
+    "lowfreq_trend": {"h1_fast": 20, "h1_slow": 50, "breakout": 20, "atr_mult": 1.5, "target_mult": 3.0, "max_hold_hours": 24},
+    "fast_attack": {"mode": "mainnet", "entry_confirmation": "kdj", "max_hold_bars": 12, "minimum_reward_risk": 1.2}
+  },
+  "bollinger_variants": [
+    {"name": "regime_kdj", "use_regime": true, "use_kdj": true},
+    {"name": "regime_nokdj", "use_regime": true, "use_kdj": false},
+    {"name": "noregime_kdj", "use_regime": false, "use_kdj": true},
+    {"name": "noregime_nokdj", "use_regime": false, "use_kdj": false}
+  ],
+  "selection_rule": "Freeze before reading holdout. Aggregate out-of-fold exploration test windows; require at least 10 closed trades, then choose highest expectancy, tie-break by higher net PnL then lower max drawdown.",
+  "exploration_windows": [
+    {"train": ["2025-06-01", "2025-12-01"], "test": ["2025-12-01", "2026-02-01"]},
+    {"train": ["2025-08-01", "2026-02-01"], "test": ["2026-02-01", "2026-04-01"]},
+    {"train": ["2025-10-01", "2026-04-01"], "test": ["2026-04-01", "2026-06-01"]}
+  ],
+  "holdout_windows": [
+    ["2026-06-01", "2026-08-01"],
+    ["2026-08-01", "2026-10-01"],
+    ["2026-10-01", "2026-12-01"]
+  ],
+  "demo_gate": {"min_trades": 30, "min_positive_windows": 2, "max_drawdown_pct": 10, "drop_best": 2}
+}

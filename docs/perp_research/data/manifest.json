@@ -1,0 +1,559 @@
+{
+  "schema_version": "bn-perp-01-data-v2",
+  "generated_at_utc": "2026-12-10T11:56:59.667508+00:00",
+  "instrument": "BTCUSDT USD-M perpetual",
+  "source": "Binance official historical data packages at data.binance.vision",
+  "coverage": {
+    "warmup_start": "2025-05-01",
+    "research_start": "2025-06-01",
+    "research_end_exclusive": "2026-12-01",
+    "warmup_bars": 8928,
+    "research_bars": 157824
+  },
+  "packages": [
+    {
+      "kind": "trades",
+      "month": "2025-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-05.zip",
+      "sha256": "073da284f178e72777abbfbcf79faa99fcf77bd69c4a678938abbf6cd7d14f5b",
+      "bytes": 410658
+    },
+    {
+      "kind": "marks",
+      "month": "2025-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-05.zip",
+      "sha256": "d4e3df625e651e5d9c172e14bfd65d2ea0e8034ab6eb2826225ef7fc4a958282",
+      "bytes": 231887
+    },
+    {
+      "kind": "funding",
+      "month": "2025-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-05.zip",
+      "sha256": "e7355e2775b88009c984db1783bb8ed6b5f24ede2b52bb764151b5722d6a5e42",
+      "bytes": 943
+    },
+    {
+      "kind": "trades",
+      "month": "2025-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-06.zip",
+      "sha256": "da39c04e24a90c87406b9030e1aaf376655ad59d4bc0496f38e4162a9babf514",
+      "bytes": 393987
+    },
+    {
+      "kind": "marks",
+      "month": "2025-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-06.zip",
+      "sha256": "06175d7a395b12dcfd273cd6a3a9bc1ad0c6372f8865ab5ad8767421f4d34460",
+      "bytes": 223122
+    },
+    {
+      "kind": "funding",
+      "month": "2025-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-06.zip",
+      "sha256": "a1f4a40953740fa83ee9ad97776ff8325d1958654a67f1325614071a983819d4",
+      "bytes": 946
+    },
+    {
+      "kind": "trades",
+      "month": "2025-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-07.zip",
+      "sha256": "2cea4750d51d9c064d674ec8d0d8d1f39448960284272fdc74698562c873bf0f",
+      "bytes": 405712
+    },
+    {
+      "kind": "marks",
+      "month": "2025-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-07.zip",
+      "sha256": "a2a7767cf9d5a15c4ede0f120e8e8ecf9a732d2875eaa72d08b700d4d8cf10a6",
+      "bytes": 233027
+    },
+    {
+      "kind": "funding",
+      "month": "2025-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-07.zip",
+      "sha256": "b097dff828f6e43fece23db0d3cb98042a9d7bc19693b8cbfd051d88eb973b7b",
+      "bytes": 796
+    },
+    {
+      "kind": "trades",
+      "month": "2025-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-08.zip",
+      "sha256": "7f78f6f88ae1946f8bd8312a37d1d74b24e24d6b13bc37d2909ad7c8c0c7e9ae",
+      "bytes": 405889
+    },
+    {
+      "kind": "marks",
+      "month": "2025-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-08.zip",
+      "sha256": "f2a26b31c8d5b24045758f712018fdb1c9846e2a4a2018735460981ef8f82e08",
+      "bytes": 231128
+    },
+    {
+      "kind": "funding",
+      "month": "2025-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-08.zip",
+      "sha256": "1180129860b6e196e8d70bb9719e81573aa6b4acb423ba5ee7f82f10c836f7ab",
+      "bytes": 927
+    },
+    {
+      "kind": "trades",
+      "month": "2025-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-09.zip",
+      "sha256": "dbfb8bc2f9343107c7a702acd6919d77060a8f7ea4b25359c71e5fc018a85209",
+      "bytes": 388679
+    },
+    {
+      "kind": "marks",
+      "month": "2025-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-09.zip",
+      "sha256": "af347edb4fc9de1f6c1dde780848871589282ad3b5ef6548bc8dd7ed7b104c66",
+      "bytes": 217698
+    },
+    {
+      "kind": "funding",
+      "month": "2025-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-09.zip",
+      "sha256": "21dc6570fc6bffad0e7b5f9e99211b82ad07c95ab4f18c3a2daa3b95ec98344c",
+      "bytes": 941
+    },
+    {
+      "kind": "trades",
+      "month": "2025-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-10.zip",
+      "sha256": "fab262ca4318f8f65164ae33a020458439adc6f7bc2e59bbfce1886118d05a48",
+      "bytes": 412617
+    },
+    {
+      "kind": "marks",
+      "month": "2025-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-10.zip",
+      "sha256": "6ad408769d0829506395a73debe260a30336b524967710bbbf725b92185d0d2d",
+      "bytes": 231504
+    },
+    {
+      "kind": "funding",
+      "month": "2025-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-10.zip",
+      "sha256": "9ecdedab6344fc4cdb154763266b8e09627a71c3cc5574cf868158b541c259c2",
+      "bytes": 944
+    },
+    {
+      "kind": "trades",
+      "month": "2025-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-11.zip",
+      "sha256": "2759d4be0fe68cc2be3d4d91940fcd95abc69f0c31f25d0b6cb5e0629c625d2d",
+      "bytes": 398908
+    },
+    {
+      "kind": "marks",
+      "month": "2025-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-11.zip",
+      "sha256": "f4a73ec1949e36575d2d879f95b0d07a3539b219f9b17cea4f9967e29f980733",
+      "bytes": 225443
+    },
+    {
+      "kind": "funding",
+      "month": "2025-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-11.zip",
+      "sha256": "23735400405627d610123e3a43db3e98ae7addb93459cd670e65a7659a5f081b",
+      "bytes": 941
+    },
+    {
+      "kind": "trades",
+      "month": "2025-12",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2025-12.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2025-12.zip",
+      "sha256": "0e923a3d2ac4f6711d8c841220f4e5d2e479c1bdb40b41515eb250e16808304f",
+      "bytes": 404647
+    },
+    {
+      "kind": "marks",
+      "month": "2025-12",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-12.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-12.zip",
+      "sha256": "9ca4f9f8cbb8df53401f4cfd632203f8c170a27befaeb48e108f949852cbb006",
+      "bytes": 227999
+    },
+    {
+      "kind": "funding",
+      "month": "2025-12",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2025-12.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2025-12.zip",
+      "sha256": "35318b789f020b0e04c9043112480743855554e52e1d188437cbdaa67246d51d",
+      "bytes": 963
+    },
+    {
+      "kind": "trades",
+      "month": "2026-01",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-01.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-01.zip",
+      "sha256": "c092f3b26036f203bb5b11c28958574aa8501315ed26dd0f8c017051b9fb3abf",
+      "bytes": 402596
+    },
+    {
+      "kind": "marks",
+      "month": "2026-01",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-01.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-01.zip",
+      "sha256": "c8ecb38b48badd12941be2d110d5effb104c460d4b110418f1476c7dc42baa6d",
+      "bytes": 225917
+    },
+    {
+      "kind": "funding",
+      "month": "2026-01",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-01.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-01.zip",
+      "sha256": "fcdc796484f395830d418588a34a26baed8849dbef0ff2b56173247e493ff51f",
+      "bytes": 965
+    },
+    {
+      "kind": "trades",
+      "month": "2026-02",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-02.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-02.zip",
+      "sha256": "8be83befce2cd9bf0959c872d91108debd03e1b51a451bac3a56b8ddca196bb4",
+      "bytes": 374045
+    },
+    {
+      "kind": "marks",
+      "month": "2026-02",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-02.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-02.zip",
+      "sha256": "e65adc4af92074f9d76566119f921e5357cc88c3d41dff183ac3cb13541fe797",
+      "bytes": 211323
+    },
+    {
+      "kind": "funding",
+      "month": "2026-02",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-02.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-02.zip",
+      "sha256": "80df1dd669dc1e3afc360c9da8b9a949a127fce088eedbf5bf708bd37b0a1f58",
+      "bytes": 937
+    },
+    {
+      "kind": "trades",
+      "month": "2026-03",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-03.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-03.zip",
+      "sha256": "0302ccef9b3e5e38c35bc8667a1e890138c9136e89145688220eea99b748200e",
+      "bytes": 411027
+    },
+    {
+      "kind": "marks",
+      "month": "2026-03",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-03.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-03.zip",
+      "sha256": "771f18260247dc7f2809adba097a7f3cb98914b87429d89d5a80cc4bd7915c64",
+      "bytes": 236144
+    },
+    {
+      "kind": "funding",
+      "month": "2026-03",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-03.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-03.zip",
+      "sha256": "5c069d5e9597a44fd0e213395082e59ff223fb99c9eab3a2a5a2a5622ba7867c",
+      "bytes": 1008
+    },
+    {
+      "kind": "trades",
+      "month": "2026-04",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-04.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-04.zip",
+      "sha256": "e2934467bdb6a000124948f4c8fef176e2066520a6b2e5a0522450fed51396f7",
+      "bytes": 391115
+    },
+    {
+      "kind": "marks",
+      "month": "2026-04",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-04.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-04.zip",
+      "sha256": "042a7dbe721dfe5935072f156a302c957672cf1884ea3bf87dc6886e9fe7dbf9",
+      "bytes": 221924
+    },
+    {
+      "kind": "funding",
+      "month": "2026-04",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-04.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-04.zip",
+      "sha256": "51cdeb4de7d5ef1d4eece80b6115e391bdf7a2d0803bf9ad8371ab23340b22d3",
+      "bytes": 960
+    },
+    {
+      "kind": "trades",
+      "month": "2026-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-05.zip",
+      "sha256": "b1a73378796bb62084c32ca5865903beeaf87d521d950d5e7776343f682dea93",
+      "bytes": 400649
+    },
+    {
+      "kind": "marks",
+      "month": "2026-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-05.zip",
+      "sha256": "64c96470917268a97237b9be899ce7346765b94f2009ce7a1f23ed8963cd7a9b",
+      "bytes": 226902
+    },
+    {
+      "kind": "funding",
+      "month": "2026-05",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-05.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-05.zip",
+      "sha256": "445b65fd6b17bfcfb5e4d035db29fad34f729fa078f0449024db42621be84e6e",
+      "bytes": 980
+    },
+    {
+      "kind": "trades",
+      "month": "2026-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-06.zip",
+      "sha256": "782c555963c852ca768335de21d5743147e5d50bff449600f8fceb9ebe5273de",
+      "bytes": 395606
+    },
+    {
+      "kind": "marks",
+      "month": "2026-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-06.zip",
+      "sha256": "e02cf899d32a506fcb3165e795040dadea291989bdd12082bec1a83875d908fc",
+      "bytes": 216397
+    },
+    {
+      "kind": "funding",
+      "month": "2026-06",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-06.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-06.zip",
+      "sha256": "cff97ce688329592bccbbf5873b5c7021649e093f5f5806e332c5b4fb7fd6a00",
+      "bytes": 964
+    },
+    {
+      "kind": "trades",
+      "month": "2026-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-07.zip",
+      "sha256": "ec750f7aa69c8f842fa1464a90ad4aa92452cfa767df9e8d70dc484e466c8fc3",
+      "bytes": 400503
+    },
+    {
+      "kind": "marks",
+      "month": "2026-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-07.zip",
+      "sha256": "dd6dad968f6e95915057748b734a749ae5f6751043706c33affeef173a31c840",
+      "bytes": 222799
+    },
+    {
+      "kind": "funding",
+      "month": "2026-07",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-07.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-07.zip",
+      "sha256": "e36fcc66f493d7d9ec348c852fc22e9f318c79cf7adae17398a3994ae0adc41e",
+      "bytes": 914
+    },
+    {
+      "kind": "trades",
+      "month": "2026-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-08.zip",
+      "sha256": "14fd408e5d2902665c66b701e861b173568b66399e3fa462b94c766d209567d1",
+      "bytes": 397158
+    },
+    {
+      "kind": "marks",
+      "month": "2026-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-08.zip",
+      "sha256": "132ad3a82af62c145d10b1e6b88db264f28767c1a6d1bc838313db91e12e4708",
+      "bytes": 222240
+    },
+    {
+      "kind": "funding",
+      "month": "2026-08",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-08.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-08.zip",
+      "sha256": "7c108b3a02bd6dc7345ca7323e3a49664edcea0afdcf780ffb3b44762c45a964",
+      "bytes": 896
+    },
+    {
+      "kind": "trades",
+      "month": "2026-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-09.zip",
+      "sha256": "3a2d163a2bd28ca614fa0840a92ecbcde0d9c4962b278dd619d5bf81a9918e26",
+      "bytes": 389713
+    },
+    {
+      "kind": "marks",
+      "month": "2026-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-09.zip",
+      "sha256": "10946a50d42652e56209e551c93dc29cc3598b260ff7b3c5da04ad6b010c6919",
+      "bytes": 218684
+    },
+    {
+      "kind": "funding",
+      "month": "2026-09",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-09.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-09.zip",
+      "sha256": "913cd31b8f924a06717a2fac17f3df6132c24ccded209eb3e4ae7d83e1b247f2",
+      "bytes": 924
+    },
+    {
+      "kind": "trades",
+      "month": "2026-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-10.zip",
+      "sha256": "31dcc9c67516101f495ef9e290d271dd87b592d323dcb9aba50a5535c50d1d8d",
+      "bytes": 400552
+    },
+    {
+      "kind": "marks",
+      "month": "2026-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-10.zip",
+      "sha256": "78c6c5d7e7891a0162f159d387708d4ec9add56aabf99baba32f6635a4f965c4",
+      "bytes": 224312
+    },
+    {
+      "kind": "funding",
+      "month": "2026-10",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-10.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-10.zip",
+      "sha256": "9c09b0bc6d8a57da06c34ec41add7dc9917dcb45dd83f7393ab0b3c2a2c34e5e",
+      "bytes": 943
+    },
+    {
+      "kind": "trades",
+      "month": "2026-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/5m/BTCUSDT-5m-2026-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\trades\\BTCUSDT-5m-2026-11.zip",
+      "sha256": "31f7e716ad098363e4ee8a16a62925e5832cc97d9e856a59149b79d96fccfca8",
+      "bytes": 394401
+    },
+    {
+      "kind": "marks",
+      "month": "2026-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2026-11.zip",
+      "sha256": "6b39de9a722acf15c36ae2e7e9675ba915283c7f3cc5d131da5005f7434c5e49",
+      "bytes": 225711
+    },
+    {
+      "kind": "funding",
+      "month": "2026-11",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/fundingRate/BTCUSDT/BTCUSDT-fundingRate-2026-11.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\funding\\BTCUSDT-fundingRate-2026-11.zip",
+      "sha256": "984610400ab023b5f275c6cb8fcc748270d56738524f70809111349d462fe6d2",
+      "bytes": 897
+    }
+  ],
+  "daily_gap_patches": [
+    {
+      "kind": "marks_daily",
+      "day": "2026-06-29",
+      "source_url": "https://data.binance.vision/data/futures/um/daily/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2026-06-29.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks_daily\\BTCUSDT-5m-2026-06-29.zip",
+      "sha256": "eef21086c97542d63dcc88d311e9c3835d107f9d4b4497f6b488e32640e778c7",
+      "bytes": 7814,
+      "gap_day": "2026-06-29"
+    }
+  ],
+  "monthly_gaps_before_patch": {
+    "trades": [],
+    "marks": [
+      {
+        "from_ms": 1782691200000,
+        "to_ms": 1782777600000,
+        "bars": 288
+      }
+    ],
+    "funding": []
+  },
+  "rows": {
+    "raw": {
+      "trades": 166752,
+      "marks": 166752,
+      "funding": 1737
+    },
+    "frozen": {
+      "trades_5m": 166752,
+      "marks_5m": 166752,
+      "funding": 1737,
+      "candles_15m": 55584,
+      "candles_1h": 13896
+    }
+  },
+  "duplicates_removed": {
+    "trades": 0,
+    "marks": 0,
+    "funding": 0
+  },
+  "gaps": {
+    "trades": [],
+    "marks": []
+  },
+  "funding_mark_price": {
+    "available_in_archive": false,
+    "method": "F02: use the latest M5 mark-price bar whose actual close_time <= the aligned funding settlement timestamp (bar closed and observable at settlement). Original funding time and M5 alignment are preserved.",
+    "error": "The settlement mark itself is not in the funding archive, so the observable preceding bar close is a proxy. Cash impact = rate * (proxy - true mark) * quantity; it affects funding attribution and near-breakeven trade PnL, not price signals.",
+    "anchor_month": "2025-04",
+    "anchor_warmup_package": {
+      "kind": "marks",
+      "month": "2025-04",
+      "source_url": "https://data.binance.vision/data/futures/um/monthly/markPriceKlines/BTCUSDT/5m/BTCUSDT-5m-2025-04.zip",
+      "path": "E:\\code\\python\\lh_demo_platform\\docs\\perp_research\\raw\\marks\\BTCUSDT-5m-2025-04.zip",
+      "sha256": "1aad080659abd851eafc5fca907a7439389aef934386a9ed6de1cefc52b24604",
+      "bytes": 220162
+    },
+    "max_anchor_lag_ms": 1,
+    "all_anchors_closed_at_settlement": true
+  },
+  "files": {
+    "candles_5m.csv": {
+      "sha256": "3cd7dcbf9ca0184ef8bde2b736560beea68fe023d300eff93a8b307fdc4107f3",
+      "bytes": 11708342
+    },
+    "mark_5m.csv": {
+      "sha256": "5e44cc13bd6545db830a52ed75d2b9d6ead08f6ceca7c963b35f4fd11bbdc30b",
+      "bytes": 13310900
+    },
+    "funding.csv": {
+      "sha256": "e8865f0fea51b46439df91517f783e9807091ac28357cba1a4f245d1bf095703",
+      "bytes": 143022
+    },
+    "candles_15m.csv": {
+      "sha256": "f9cff0da6bad8d0bac3aeb4a9542a7681f9b32662e2bc585ba0650c3dc5adc74",
+      "bytes": 4087412
+    },
+    "candles_1h.csv": {
+      "sha256": "c9b7475bf87ca9feee7970df5c7bba21684cec7310d61b198c565d4ab4d66327",
+      "bytes": 1053300
+    }
+  },
+  "rules": {
+    "source": "explicit research configuration",
+    "collected_date": "2026-12-01",
+    "note": "exchangeInfo unreachable; see research config for quantity step, min quantity and min notional."
+  }
+}

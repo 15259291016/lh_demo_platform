@@ -1,0 +1,8 @@
+# BN-PERP-01 验收候选与冻结产物需要按字节复核 SHA-256，
+# 因此这些路径禁用 Git 的自动换行转换。
+/backend/perp_research_*.py -text
+/backend/tests/test_perp_research.py -text
+/docs/BINANCE_BTC_PERPETUAL_RESEARCH_SPEC.md -text
+/docs/BN_PERP_01_HANDOFF_AND_OUTREACH.md -text
+/docs/perp_research/** -text
+/docs/acceptance_evidence/bn_perp_01/** -text

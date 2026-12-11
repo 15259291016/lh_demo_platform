@@ -1,0 +1,59 @@
+{
+  "task": "BN-PERP-01 second rework F06-F09",
+  "candidate_baseline": "main 35cbfa56b5ecf8b7d947679b85835782ff626cda",
+  "date": "2026-12-11",
+  "summary": {"PASS": 7, "FAIL": 0, "BLOCKED": 0, "NOT_RUN": 1},
+  "unittest_count": "21/21 targeted OK; full backend regression 140/140 OK; py_compile OK; clean empty-dir all OK (trades/equity/PNG byte-identical, JSON/Markdown differ only by generated_at)",
+  "rework_checks": [
+    {
+      "id": "F06",
+      "status": "PASS",
+      "scope": "低频趋势 M15 确认只用已收盘 H1；非整点与整点截断一致性",
+      "evidence": "test_f06_lowfreq_uses_only_closed_h1_and_truncation_agrees；2026-06-01T01:45Z 原空单 old_bias=-1、closed_h1_bias=0、信号移除；留出期方向匹配信号 807->749，方向差异 58；F06_F09_REGRESSION.json.F06"
+    },
+    {
+      "id": "F07",
+      "status": "PASS",
+      "scope": "低频趋势 24 小时实际持仓时限；4h、24h 前一根与边界",
+      "evidence": "test_f07_lowfreq_timeout_uses_24h_actual_duration；配置 max_hold_hours=24 派生 288 根 M5；旧候选 66 笔 4h 超时，新候选 2 笔超时均恰为 24h，无小于 24h 超时；F06_F09_REGRESSION.json.F07"
+    },
+    {
+      "id": "F08",
+      "status": "PASS",
+      "scope": "波动标签取入场时最近已收盘 M15；区间内与收盘边界",
+      "evidence": "test_f08_volatility_label_uses_closed_m15_at_entry；旧口径 24 笔快攻 + 2 笔布林带（基础）使用未收盘 M15，本轮 0 笔；标签值变化 3 笔，分行情指标已重算；F06_F09_REGRESSION.json.F08"
+    },
+    {
+      "id": "F09",
+      "status": "PASS",
+      "scope": "真实成交参考价滑点归因；持仓权益、资金费过账、平仓衔接与回撤重算",
+      "evidence": "test_f09_flat_price_equity_funding_and_exit_bridge；test_f09_gap_slippage_uses_fill_reference_not_signal_price；935 笔逐笔净盈亏/费用拆分/滑点/资金费误差均为 0；权益序列回撤与 summary 对平；F06_F09_REGRESSION.json.F09"
+    },
+    {
+      "id": "REGRESSION",
+      "status": "PASS",
+      "scope": "上轮 F01-F05 成本、资金费、KDJ、空目录复跑回归",
+      "evidence": "test_r03_net_pnl_excludes_duplicate_execution；test_r03_gap_excess_recorded_separately；test_r03_funding_proxy_closed_at_settlement；test_r05_kdj_current_bar_cross_only；test_r05_empty_output_dir_does_not_read_default_selection；funding 1737/1737 anchor_lag>=0"
+    }
+  ],
+  "tests": [
+    {"id": "R01", "status": "PASS", "scope": "去重与缺口", "evidence": "test_r01_duplicates_and_gaps；冻结 19 个月无缺口，2026-06-29 标记价日包补丁哈希一致"},
+    {"id": "R02", "status": "PASS", "scope": "收盘信号 / 下一根开盘成交 / 止损优先；F06 已收盘 H1", "evidence": "test_r02_next_open_fill_and_stop_first；test_r05_lowfreq_uses_m15_close_and_next_m5_open；test_f06_lowfreq_uses_only_closed_h1_and_truncation_agrees"},
+    {"id": "R03", "status": "PASS", "scope": "F01 净盈亏去重 + F02 资金费取价 + F09 费用拆分与权益对账", "evidence": "test_r03_net_pnl_excludes_duplicate_execution；test_r03_gap_excess_recorded_separately；test_r03_funding_proxy_closed_at_settlement；test_f09_flat_price_equity_funding_and_exit_bridge；test_f09_gap_slippage_uses_fill_reference_not_signal_price"},
+    {"id": "R04", "status": "PASS", "scope": "F01 仓位含止损成本 + 1 倍敞口 + 最小规则", "evidence": "test_r04_planned_stop_loss_within_budget_and_rules"},
+    {"id": "R05", "status": "PASS", "scope": "三条基线 + F04 KDJ 当根交叉与显式选型 + F07 24h 时限", "evidence": "test_r05_fast_attack_trend_only；test_r05_fee_adjusted_reward_risk_gate；test_r05_kdj_current_bar_cross_only；test_r05_empty_output_dir_does_not_read_default_selection；test_r05_fixed_sample_reproducible；test_f07_lowfreq_timeout_uses_24h_actual_duration"},
+    {"id": "R06", "status": "PASS", "scope": "F05/F08/F09 逐点回撤、双情景逐笔、分行情重算、窗口权益", "evidence": "test_r06_drawdown_pct_uses_point_in_time_peak；test_r06_holdout_outputs_and_gates；test_f08_volatility_label_uses_closed_m15_at_entry；summary.json windows/regime/volatility/rule_sensitivity"},
+    {"id": "R07", "status": "PASS", "scope": "离线可执行，REST 问题单列", "evidence": "test_r07_offline_works_and_rest_issue_recorded；两次空目录 all 完整复跑，CSV 与 PNG 逐字节一致"},
+    {"id": "R08", "status": "NOT_RUN", "scope": "二期 Demo 前向验证", "evidence": "按需求负责人确认本轮不启动，候选未达门槛"},
+    {"id": "REGRESSION", "status": "PASS", "scope": "后端全量回归", "evidence": "cd backend && python -m unittest discover -s tests -p 'test_*.py' -> 140/140 OK"},
+    {"id": "COMPILE", "status": "PASS", "scope": "语法检查", "evidence": "py_compile perp_research_data/engine/cli/tests + 证据脚本 OK"}
+  ],
+  "demo_gate_result": {
+    "lowfreq_trend": {"trades": 445, "base_net": -202.31, "stress_net": -253.71, "drawdown_pct": 42.38, "passed": false},
+    "bollinger": {"trades": 2, "base_net": -3.53, "stress_net": 0.0, "drawdown_pct": 0.71, "passed": false},
+    "fast_attack": {"trades": 34, "base_net": -3.87, "stress_net": -11.84, "drawdown_pct": 2.84, "passed": false}
+  },
+  "previous_candidate": "docs/perp_research/prev_round2/",
+  "clean_rerun_dir": "docs/perp_research/second_rework_tmp",
+  "r08": "NOT_RUN"
+}

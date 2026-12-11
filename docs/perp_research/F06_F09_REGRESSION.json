@@ -1,0 +1,134 @@
+{
+  "generated_at_utc": "2026-12-11T02:37:45.078627+00:00",
+  "data": "docs/perp_research/data (frozen official Binance Vision packages)",
+  "F06": {
+    "case_2026_06_01_01_45": {
+      "m15_close_utc": "2026-06-01T01:45:00Z",
+      "old_unclosed_h1_direction": -1,
+      "closed_h1_direction": 0,
+      "last_closed_h1_utc": "2026-06-01T01:00:00Z",
+      "signal_removed": true
+    },
+    "holdout_breakout_direction_counts": {
+      "old_unclosed_h1_direction_matches": 807,
+      "new_closed_h1_direction_matches": 749,
+      "removed_by_closed_h1": 58,
+      "first_removed": [
+        {
+          "m15_close_utc": "2026-06-01T01:45:00Z",
+          "direction": "SELL",
+          "old_bias": -1,
+          "new_bias": 0,
+          "last_closed_h1": "2026-06-01T01:00:00Z"
+        },
+        {
+          "m15_close_utc": "2026-06-07T22:15:00Z",
+          "direction": "BUY",
+          "old_bias": 1,
+          "new_bias": 0,
+          "last_closed_h1": "2026-06-07T22:00:00Z"
+        },
+        {
+          "m15_close_utc": "2026-06-09T04:45:00Z",
+          "direction": "BUY",
+          "old_bias": 1,
+          "new_bias": 0,
+          "last_closed_h1": "2026-06-09T04:00:00Z"
+        }
+      ]
+    }
+  },
+  "F07": {
+    "old_candidate": {
+      "label": "old 48 M5 bars = 4h",
+      "count": 66,
+      "min_hours": 4.0,
+      "max_hours": 4.0,
+      "all_24h": false,
+      "under_24h": 66
+    },
+    "new_candidate": {
+      "label": "new max_hold_hours=24",
+      "count": 2,
+      "min_hours": 24.0,
+      "max_hours": 24.0,
+      "all_24h": true,
+      "under_24h": 0
+    },
+    "config_max_hold_hours": 24,
+    "derived_max_bars": 288
+  },
+  "F08": {
+    "rule": "label from most recently closed M15 at simulated entry fill",
+    "invalid_label_times": 0,
+    "old_source_bar_unclosed_at_entry": {
+      "bollinger/base": 2,
+      "fast_attack/base": 24,
+      "fast_attack/stress": 7
+    },
+    "old_source_bar_unclosed_total": 33,
+    "label_value_changed_vs_previous": {
+      "bollinger/base:NORMAL->HIGH": 1,
+      "fast_attack/base:NORMAL->HIGH": 1,
+      "fast_attack/stress:HIGH->NORMAL": 1
+    },
+    "label_value_changed_total": 3
+  },
+  "F09": {
+    "trades_checked": 935,
+    "max_abs_errors": {
+      "net_pnl": 0.0,
+      "fee_split": 0.0,
+      "execution": 0.0,
+      "entry_fill": 0.0,
+      "exit_fill": 0.0,
+      "funding_events": 0.0
+    },
+    "equity_checks": {
+      "lowfreq_trend/base": {
+        "final_realized": 297.68598303,
+        "initial_plus_trades": 297.6859830289607,
+        "final_mark": 297.68598303,
+        "series_max_drawdown": 217.5714065,
+        "summary_max_drawdown": 217.57140649999997
+      },
+      "lowfreq_trend/stress": {
+        "final_realized": 246.29041005,
+        "initial_plus_trades": 246.29041005265086,
+        "final_mark": 246.29041005,
+        "series_max_drawdown": 263.24648381,
+        "summary_max_drawdown": 217.57140649999997
+      },
+      "bollinger/base": {
+        "final_realized": 496.46687635,
+        "initial_plus_trades": 496.46687635440634,
+        "final_mark": 496.46687635,
+        "series_max_drawdown": 3.53312365,
+        "summary_max_drawdown": 3.533123649999993
+      },
+      "bollinger/stress": {
+        "final_realized": 500.0,
+        "initial_plus_trades": 500.0,
+        "final_mark": 500.0,
+        "series_max_drawdown": 0.0,
+        "summary_max_drawdown": 3.533123649999993
+      },
+      "fast_attack/base": {
+        "final_realized": 496.1327178,
+        "initial_plus_trades": 496.13271779977106,
+        "final_mark": 496.1327178,
+        "series_max_drawdown": 14.48833832,
+        "summary_max_drawdown": 14.488338319999968
+      },
+      "fast_attack/stress": {
+        "final_realized": 488.15863004,
+        "initial_plus_trades": 488.15863003742606,
+        "final_mark": 488.15863004,
+        "series_max_drawdown": 14.83219266,
+        "summary_max_drawdown": 14.488338319999968
+      }
+    }
+  },
+  "previous_candidate": "docs/perp_research/prev_round2/",
+  "new_candidate": "docs/perp_research/output/"
+}
