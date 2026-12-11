@@ -140,6 +140,55 @@ class ExnessService:
             out["error"] = f"{type(exc).__name__}: {exc}"
         return out
 
+    def strategy_probe_symbol(self) -> tuple[str, str]:
+        """返回健康探测应使用的策略实际交易品种与来源标识。
+
+        背景：顶层 EXNESS.symbol 只是登录/默认节（当前为 EURUSDm），五支黄金
+        策略实际交易品种在各策略节（EXNESS_FUN / EXNESS_HEDGE_BOX /
+        EXNESS_DONCHIAN ...）的 symbol。健康看板若探测 EURUSDm，会在 XAUUSDm
+        K 线挂掉时误报正常，因此探测品种必须取策略交易品种。
+
+        优先级：
+        1) setting.json EXNESS.health_probe_symbol（显式覆盖，便于未来多品种）；
+        2) 策略节 symbol 中出现次数最多的品种（避免被单个节的配置漂移带偏）；
+        3) 兜底顶层 EXNESS.symbol。
+
+        返回 (symbol, source)，source 用于看板标识探测品种来源，便于排障。
+        """
+        full: dict = {}
+        try:
+            path = os.path.join(self.root_dir, "setting.json")
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    full = json.load(f) or {}
+        except Exception:
+            full = {}
+
+        exness_cfg = full.get("EXNESS", {}) if isinstance(full.get("EXNESS"), dict) else {}
+        explicit = str(exness_cfg.get("health_probe_symbol") or "").strip()
+        if explicit:
+            return explicit, "setting.EXNESS.health_probe_symbol"
+
+        strategy_symbols: list[str] = []
+        for key, val in full.items():
+            if not isinstance(val, dict):
+                continue
+            if key == "EXNESS" or not key.startswith("EXNESS_"):
+                continue
+            sym = str(val.get("symbol") or "").strip()
+            if sym:
+                strategy_symbols.append(sym)
+        if strategy_symbols:
+            # 取出现次数最多的策略品种；并列时取第一个，保证结果稳定。
+            counts: dict[str, int] = {}
+            for sym in strategy_symbols:
+                counts[sym] = counts.get(sym, 0) + 1
+            best = max(counts.items(), key=lambda kv: (kv[1], -strategy_symbols.index(kv[0])))[0]
+            return best, "strategy_sections"
+
+        fallback = str(exness_cfg.get("symbol") or "EURUSDm")
+        return fallback, "EXNESS.symbol (fallback)"
+
     def probe_market(self, symbol: str | None = None,
                      timeframe: str | None = None) -> dict:
         """只读行情探测：判断关键 K 线是否可读（健康看板 / 下单闸门使用）。
@@ -148,11 +197,17 @@ class ExnessService:
         仅在后端已建立会话时做一次轻量 copy_rates（只取少量 bar）；空列表
         视为成功（休市/无新 bar 不等于故障），None 或异常视为读取失败。
 
-        返回字段脱敏，只含品种/周期/可读性/原因，不含任何凭证。
+        默认探测品种取策略实际交易品种（见 strategy_probe_symbol），不再用
+        顶层 EXNESS.symbol(EURUSDm)，避免黄金行情异常被 EURUSDm 正常掩盖。
+        显式传入 symbol 时仍以调用方为准（手动下单闸门按实际下单品种探测）。
+
+        返回字段脱敏，只含品种/周期/可读性/原因/来源，不含任何凭证。
         """
+        probe_symbol, probe_source = self.strategy_probe_symbol()
         out: dict = {
             "readable": False,
-            "symbol": str(symbol or ""),
+            "symbol": str(symbol or probe_symbol),
+            "symbol_source": "caller" if symbol else probe_source,
             "timeframe": str(timeframe or "M5").upper(),
             "reason": "",
             "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -163,8 +218,6 @@ class ExnessService:
         if not self._connected:
             out["reason"] = "后端 MT5 会话未建立，未探测行情"
             return out
-        active = self._active_cfg()
-        out["symbol"] = str(symbol or active.get("symbol", "EURUSDm"))
         tf = TIMEFRAME_MAP.get(out["timeframe"])
         if tf is None:
             out["reason"] = f"不支持的周期 {out['timeframe']}"
