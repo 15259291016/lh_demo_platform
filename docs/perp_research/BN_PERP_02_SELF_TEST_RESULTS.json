@@ -1,0 +1,94 @@
+{
+  "task": "BN-PERP-02 回测修正与亏损归因",
+  "recheck": "独立复验退回两项整改后复提",
+  "baseline_archive": "11f5eac010f18f75ae21b6757aefdd1debb3e2c7",
+  "generated_at_beijing": "2026-12-11 18:05",
+  "environment": {
+    "python": "C:/Users/Administrator/.conda/envs/lh-demo-0.1/python.exe",
+    "data": "docs/perp_research/data (frozen official Binance Vision packages, unchanged)",
+    "config": "docs/perp_research/research_config.json (strategy parameters unchanged)"
+  },
+  "commands": {
+    "clean_rerun": "python backend/perp_research_cli.py all --out-dir docs/perp_research/output_perp02",
+    "clean_rerun_check": "python backend/perp_research_cli.py all --out-dir docs/perp_research/perp02_recheck_tmp",
+    "targeted": "cd backend && python -m unittest tests.test_perp_research -v",
+    "regression": "cd backend && python -m unittest discover -s tests -p \"test_*.py\"",
+    "compile": "python -m py_compile backend/perp_research_engine.py backend/perp_research_cli.py backend/tests/test_perp_research.py"
+  },
+  "A01": {
+    "subject": "多空资金费边界前/同刻/边界后退出、同刻新开仓与窗口末退出",
+    "result": "PASS",
+    "evidence": "synthetic matrix test; funding before/after/at, long/short signs, one event per position, new position at settlement not charged, window-end charged once"
+  },
+  "A02": {
+    "subject": "冻结数据复核 F10 三条旧记录",
+    "result": "PASS",
+    "records": [
+      {"strategy": "lowfreq_trend", "scenario": "base", "fill_utc": "2026-10-30T00:00:00Z", "added_funding": 0.007732, "status": "FIXED"},
+      {"strategy": "lowfreq_trend", "scenario": "stress", "fill_utc": "2026-10-30T00:00:00Z", "added_funding": 0.007732, "status": "FIXED"},
+      {"strategy": "fast_attack", "scenario": "base", "fill_utc": "2026-09-18T15:00:00Z", "added_funding": -0.022118, "status": "FIXED"}
+    ]
+  },
+  "A03": {
+    "subject": "替代规则合成样本：有成交、全零成交、并列、压力与基础不同",
+    "result": "PASS",
+    "evidence": "rank_by_net excludes zero-trade rows and lists ties; gate_check uses independent stress metrics; impossible notional yields zero trades under both costs"
+  },
+  "A04": {
+    "subject": "逐笔与权益序列独立汇总",
+    "result": "PASS",
+    "trades_checked": 935,
+    "max_identity_error_usdt": 0.0,
+    "tolerance_usdt": 0.01,
+    "evidence": "cost ledger, window net, realized equity and drawdown recomputed from trades.csv/equity.csv for base and stress"
+  },
+  "A05": {
+    "subject": "快攻归因、布林带漏斗与低频结论",
+    "result": "PASS",
+    "evidence": "group rows traceable to trades; funnel ordered by first blocking stage with frozen variant and KDJ reference; lowfreq reason groups include stop/target/timeout"
+  },
+  "A06": {
+    "subject": "冻结数据哈希、空目录复跑与测试",
+    "result": "PASS",
+    "frozen_csv_hashes": "5/5 match data/manifest.json",
+    "source_packages": "59/59 raw packages unchanged",
+    "clean_rerun": "second empty directory run: trades.csv, cost_detail.csv, equity.csv, attribution_groups.csv, bollinger_funnel.json, result_diff.json, scenario_reconciliation.json, window_boundary_check.json and both PNGs byte-identical; summary.json/variant_selection.json/report.md/RECONCILIATION.json/BN_PERP_02_EVIDENCE.json differ only by generated_at"
+  },
+  "C1": {
+    "subject": "复提1 分组按策略+场景隔离并逐维度对回场景总账",
+    "result": "PASS",
+    "checks": 30,
+    "all_ok": true,
+    "acceptance_example": "fast_attack SHORT base=22 / stress=7 (旧版误报混合 29)；lowfreq SHORT base=243 / stress=243",
+    "evidence": "scenario_reconciliation.json: 每 (策略,场景,维度) 分组求和回到该场景逐笔总账，字段 trades/gross/fee/execution/funding/net 全对齐"
+  },
+  "C2": {
+    "subject": "复提2 逐笔窗口、窗口收益与跨窗按 exit_event_ms 归属",
+    "result": "PASS",
+    "evidence": "window_of_exit() 半开区间 [start,end)；每策略每窗口 trades 与 net 由 exit_event_ms 重算对回 summary.windows；逐笔 window 标签一致"
+  },
+  "C3": {
+    "subject": "复提2 双月边界超时退出+资金费同刻、期末强平唯一归属",
+    "result": "PASS",
+    "boundary": "退出事件 2026-08-01T00:00:00Z 恰落双月边界：close_ms 归旧窗、exit_event_ms 归新窗；同刻资金费 -0.00124 U 已结；唯一窗口计数=1",
+    "terminal": "end_of_window 2026-12-01T00:00:00Z 归属最后窗口 2026-10-01~2026-12-01，仅计一次"
+  },
+  "C4": {
+    "subject": "复提证据文件生成与一致性",
+    "result": "PASS",
+    "files": ["RECONCILIATION.json", "scenario_reconciliation.json", "window_boundary_check.json", "BN_PERP_02_EVIDENCE.json"],
+    "all_pass": true
+  },
+  "totals": {
+    "targeted_tests": "31/31 OK (原 27 + 复提 C1-C4 共 4)",
+    "backend_full_regression": "150/150 OK",
+    "py_compile": "OK"
+  },
+  "demo_gate": {
+    "lowfreq_trend": false,
+    "bollinger": false,
+    "fast_attack": false
+  },
+  "r08": "NOT_RUN",
+  "submission_state": "候选留本地，待独立复验；未提交、未推送"
+}

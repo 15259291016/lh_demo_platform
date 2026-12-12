@@ -1,0 +1,1227 @@
+{
+  "generated_at_utc": "2026-12-11T09:55:04.133198+00:00",
+  "baseline_archive_commit": "11f5eac",
+  "archived_files_untouched": [
+    "output/trades.csv",
+    "output/summary.json",
+    "F06_F09_REGRESSION.json"
+  ],
+  "F10": {
+    "rule": "funding settles before same-timestamp trade; timeout/window-end exits use close boundary",
+    "legacy_records": [
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "fill_utc": "2026-10-30T00:00:00Z",
+        "exit_event_utc": "2026-10-31T00:00:00Z",
+        "exit_time_basis": "close_boundary",
+        "reason": "timeout",
+        "settlement_utc": "2026-10-31T00:00:00Z",
+        "rate": 0.0001,
+        "mark_price": 77316.64128986,
+        "old_quantity": 0.001,
+        "new_quantity": 0.001,
+        "old_funding": 0.01112375540105914,
+        "new_funding": 0.018855419530045138,
+        "expected_added_funding": 0.007731664128986,
+        "old_event_present": false,
+        "new_event_present": true,
+        "old_net_pnl": 0.5524311804010671,
+        "new_net_pnl": 0.5601628445300451,
+        "delta_net_pnl": 0.007731664128977966,
+        "status": "FIXED"
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "fill_utc": "2026-10-30T00:00:00Z",
+        "exit_event_utc": "2026-10-31T00:00:00Z",
+        "exit_time_basis": "close_boundary",
+        "reason": "timeout",
+        "settlement_utc": "2026-10-31T00:00:00Z",
+        "rate": 0.0001,
+        "mark_price": 77316.64128986,
+        "old_quantity": 0.001,
+        "new_quantity": 0.001,
+        "old_funding": 0.01112375540105914,
+        "new_funding": 0.018855419530045138,
+        "expected_added_funding": 0.007731664128986,
+        "old_event_present": false,
+        "new_event_present": true,
+        "old_net_pnl": 0.4825574704010605,
+        "new_net_pnl": 0.4902891345300452,
+        "delta_net_pnl": 0.007731664128984683,
+        "status": "FIXED"
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "fill_utc": "2026-09-18T15:00:00Z",
+        "exit_event_utc": "2026-09-18T16:00:00Z",
+        "exit_time_basis": "close_boundary",
+        "reason": "timeout",
+        "settlement_utc": "2026-09-18T16:00:00Z",
+        "rate": 6.853e-05,
+        "mark_price": 80688.8,
+        "old_quantity": 0.004,
+        "new_quantity": 0.004,
+        "old_funding": 0.0,
+        "new_funding": -0.022118413856,
+        "expected_added_funding": -0.022118413856,
+        "old_event_present": false,
+        "new_event_present": true,
+        "old_net_pnl": -1.321264966879951,
+        "new_net_pnl": -1.3433833807359883,
+        "delta_net_pnl": -0.0221184138560373,
+        "status": "FIXED"
+      }
+    ]
+  },
+  "F11": {
+    "rule": "alternate rules replayed under base and stress; zero trades = 证据不足; ties explicit",
+    "stress_drawdown_correction": {
+      "lowfreq_trend/stress": {
+        "archived_evidence_value": 217.57140649999997,
+        "series_recomputed_value": 263.24648381,
+        "new_stress_summary_usdt": 263.23875214,
+        "source": "new summary.json summary.lowfreq_trend.stress.max_drawdown_usdt"
+      },
+      "bollinger/stress": {
+        "archived_evidence_value": 3.533123649999993,
+        "series_recomputed_value": 0.0,
+        "new_stress_summary_usdt": 0.0,
+        "source": "new summary.json summary.bollinger.stress.max_drawdown_usdt"
+      },
+      "fast_attack/stress": {
+        "archived_evidence_value": 14.488338319999968,
+        "series_recomputed_value": 14.83219266,
+        "new_stress_summary_usdt": 14.832192660000032,
+        "source": "new summary.json summary.fast_attack.stress.max_drawdown_usdt"
+      }
+    },
+    "archived_evidence_kept": "docs/perp_research/F06_F09_REGRESSION.json"
+  },
+  "attribution_identity": {
+    "trades_checked": 935,
+    "max_abs_error": 0.0,
+    "by_scenario": {
+      "lowfreq_trend/base": {
+        "trades": 445,
+        "max_abs_error": 0.0,
+        "gross_pnl": -20.477182142856478,
+        "fee": 129.78066926736113,
+        "execution": 51.91226688785707,
+        "funding": -0.13616700884100028,
+        "net_pnl": -202.3062853069156
+      },
+      "lowfreq_trend/stress": {
+        "trades": 445,
+        "max_abs_error": 0.0,
+        "gross_pnl": -9.528042857142248,
+        "fee": 159.18773838519863,
+        "execution": 84.90012561428566,
+        "funding": -0.08595142660324023,
+        "net_pnl": -253.70185828322974
+      },
+      "bollinger/base": {
+        "trades": 2,
+        "max_abs_error": 0.0,
+        "gross_pnl": -2.198794285714277,
+        "fee": 0.9530924627365714,
+        "execution": 0.38123689714285713,
+        "funding": 0.0,
+        "net_pnl": -3.533123645593706
+      },
+      "fast_attack/base": {
+        "trades": 34,
+        "max_abs_error": 0.0,
+        "gross_pnl": 13.079029638570063,
+        "fee": 12.127201967192871,
+        "execution": 4.850881310038333,
+        "funding": 0.009653024575498253,
+        "net_pnl": -3.8894006140856487
+      },
+      "fast_attack/stress": {
+        "trades": 9,
+        "max_abs_error": 0.0,
+        "gross_pnl": -5.257553420889977,
+        "fee": 4.29500163604779,
+        "execution": 2.2906666980169397,
+        "funding": 0.001851792380415213,
+        "net_pnl": -11.84136996257429
+      }
+    }
+  },
+  "result_diff": {
+    "lowfreq_trend": {
+      "base_trades": [
+        445,
+        445
+      ],
+      "stress_trades": [
+        445,
+        445
+      ],
+      "base_net_pnl": [
+        -202.31401697103928,
+        -202.3062853069156
+      ],
+      "stress_net_pnl": [
+        -253.70958994734914,
+        -253.70185828322974
+      ],
+      "base_max_drawdown_pct": [
+        42.38180018695083,
+        42.38029409821766
+      ],
+      "stress_max_drawdown_usdt": [
+        263.24648379999996,
+        263.23875214
+      ],
+      "demo_gate": [
+        false,
+        false
+      ]
+    },
+    "bollinger": {
+      "base_trades": [
+        2,
+        2
+      ],
+      "stress_trades": [
+        0,
+        0
+      ],
+      "base_net_pnl": [
+        -3.533123645593685,
+        -3.533123645593706
+      ],
+      "stress_net_pnl": [
+        0,
+        0
+      ],
+      "base_max_drawdown_pct": [
+        0.7066247291187437,
+        0.7066247291187437
+      ],
+      "stress_max_drawdown_usdt": [
+        0.0,
+        0.0
+      ],
+      "demo_gate": [
+        false,
+        false
+      ]
+    },
+    "fast_attack": {
+      "base_trades": [
+        34,
+        34
+      ],
+      "stress_trades": [
+        9,
+        9
+      ],
+      "base_net_pnl": [
+        -3.8672822002289333,
+        -3.8894006140856487
+      ],
+      "stress_net_pnl": [
+        -11.841369962573964,
+        -11.84136996257429
+      ],
+      "base_max_drawdown_pct": [
+        2.8373953932099942,
+        2.841727062182775
+      ],
+      "stress_max_drawdown_usdt": [
+        14.832192660000032,
+        14.832192660000032
+      ],
+      "demo_gate": [
+        false,
+        false
+      ]
+    }
+  },
+  "scenario_reconciliation": {
+    "rule": "每维按 (策略, 场景) 分组求和 = 该场景逐笔总账；场景严格隔离",
+    "fields": [
+      "trades",
+      "gross_pnl",
+      "fee",
+      "execution",
+      "funding",
+      "net_pnl"
+    ],
+    "checks": [
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "dimension": "regime",
+        "groups": 1,
+        "total": {
+          "trades": 34,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "group_sum": {
+          "trades": 34.0,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "dimension": "direction",
+        "groups": 2,
+        "total": {
+          "trades": 34,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "group_sum": {
+          "trades": 34.0,
+          "gross_pnl": 13.079029638570061,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038335,
+          "funding": 0.00965302457549825,
+          "net_pnl": -3.8894006140856496
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -1.7763568394002505e-15,
+          "fee": 0.0,
+          "execution": 1.7763568394002505e-15,
+          "funding": -3.469446951953614e-18,
+          "net_pnl": -8.881784197001252e-16
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "dimension": "reason",
+        "groups": 3,
+        "total": {
+          "trades": 34,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "group_sum": {
+          "trades": 34.0,
+          "gross_pnl": 13.079029638570058,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038334,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856465
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -5.329070518200751e-15,
+          "fee": 0.0,
+          "execution": 8.881784197001252e-16,
+          "funding": 0.0,
+          "net_pnl": 2.220446049250313e-15
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "dimension": "window",
+        "groups": 3,
+        "total": {
+          "trades": 34,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "group_sum": {
+          "trades": 34.0,
+          "gross_pnl": 13.07902963857006,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038334,
+          "funding": 0.00965302457549825,
+          "net_pnl": -3.889400614085649
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -3.552713678800501e-15,
+          "fee": 0.0,
+          "execution": 8.881784197001252e-16,
+          "funding": -3.469446951953614e-18,
+          "net_pnl": -4.440892098500626e-16
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "base",
+        "dimension": "regime_direction_reason",
+        "groups": 6,
+        "total": {
+          "trades": 34,
+          "gross_pnl": 13.079029638570063,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "net_pnl": -3.8894006140856487
+        },
+        "group_sum": {
+          "trades": 34.0,
+          "gross_pnl": 13.079029638570058,
+          "fee": 12.127201967192871,
+          "execution": 4.850881310038334,
+          "funding": 0.00965302457549825,
+          "net_pnl": -3.889400614085652
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -5.329070518200751e-15,
+          "fee": 0.0,
+          "execution": 8.881784197001252e-16,
+          "funding": -3.469446951953614e-18,
+          "net_pnl": -3.1086244689504383e-15
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "stress",
+        "dimension": "regime",
+        "groups": 1,
+        "total": {
+          "trades": 9,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "group_sum": {
+          "trades": 9.0,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "stress",
+        "dimension": "direction",
+        "groups": 2,
+        "total": {
+          "trades": 9,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "group_sum": {
+          "trades": 9.0,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.295001636047789,
+          "execution": 2.29066669801694,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": -8.881784197001252e-16,
+          "execution": 4.440892098500626e-16,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "stress",
+        "dimension": "reason",
+        "groups": 2,
+        "total": {
+          "trades": 9,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "group_sum": {
+          "trades": 9.0,
+          "gross_pnl": -5.257553420889979,
+          "fee": 4.29500163604779,
+          "execution": 2.29066669801694,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -1.7763568394002505e-15,
+          "fee": 0.0,
+          "execution": 4.440892098500626e-16,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "stress",
+        "dimension": "window",
+        "groups": 3,
+        "total": {
+          "trades": 9,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "group_sum": {
+          "trades": 9.0,
+          "gross_pnl": -5.257553420889978,
+          "fee": 4.295001636047789,
+          "execution": 2.29066669801694,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -8.881784197001252e-16,
+          "fee": -8.881784197001252e-16,
+          "execution": 4.440892098500626e-16,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "fast_attack",
+        "scenario": "stress",
+        "dimension": "regime_direction_reason",
+        "groups": 3,
+        "total": {
+          "trades": 9,
+          "gross_pnl": -5.257553420889977,
+          "fee": 4.29500163604779,
+          "execution": 2.2906666980169397,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "group_sum": {
+          "trades": 9.0,
+          "gross_pnl": -5.257553420889979,
+          "fee": 4.295001636047789,
+          "execution": 2.29066669801694,
+          "funding": 0.001851792380415213,
+          "net_pnl": -11.84136996257429
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -1.7763568394002505e-15,
+          "fee": -8.881784197001252e-16,
+          "execution": 4.440892098500626e-16,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "dimension": "regime",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -20.477182142856478,
+          "fee": 129.78066926736113,
+          "execution": 51.91226688785707,
+          "funding": -0.13616700884100028,
+          "net_pnl": -202.3062853069156
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -20.47718214285647,
+          "fee": 129.78066926736108,
+          "execution": 51.91226688785716,
+          "funding": -0.13616700884100041,
+          "net_pnl": -202.3062853069157
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 7.105427357601002e-15,
+          "fee": -5.684341886080802e-14,
+          "execution": 8.526512829121202e-14,
+          "funding": -1.3877787807814457e-16,
+          "net_pnl": -8.526512829121202e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "dimension": "direction",
+        "groups": 2,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -20.477182142856478,
+          "fee": 129.78066926736113,
+          "execution": 51.91226688785707,
+          "funding": -0.13616700884100028,
+          "net_pnl": -202.3062853069156
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -20.477182142856467,
+          "fee": 129.78066926736108,
+          "execution": 51.912266887857164,
+          "funding": -0.1361670088410002,
+          "net_pnl": -202.3062853069157
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 1.0658141036401503e-14,
+          "fee": -5.684341886080802e-14,
+          "execution": 9.237055564881302e-14,
+          "funding": 8.326672684688674e-17,
+          "net_pnl": -8.526512829121202e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "dimension": "reason",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -20.477182142856478,
+          "fee": 129.78066926736113,
+          "execution": 51.91226688785707,
+          "funding": -0.13616700884100028,
+          "net_pnl": -202.3062853069156
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -20.477182142856297,
+          "fee": 129.7806692673611,
+          "execution": 51.91226688785716,
+          "funding": -0.13616700884100044,
+          "net_pnl": -202.30628530691578
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 1.8118839761882555e-13,
+          "fee": -2.842170943040401e-14,
+          "execution": 8.526512829121202e-14,
+          "funding": -1.6653345369377348e-16,
+          "net_pnl": -1.7053025658242404e-13
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "dimension": "window",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -20.477182142856478,
+          "fee": 129.78066926736113,
+          "execution": 51.91226688785707,
+          "funding": -0.13616700884100028,
+          "net_pnl": -202.3062853069156
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -20.477182142856485,
+          "fee": 129.78066926736108,
+          "execution": 51.91226688785714,
+          "funding": -0.13616700884100036,
+          "net_pnl": -202.30628530691558
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -7.105427357601002e-15,
+          "fee": -5.684341886080802e-14,
+          "execution": 7.105427357601002e-14,
+          "funding": -8.326672684688674e-17,
+          "net_pnl": 2.842170943040401e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "base",
+        "dimension": "regime_direction_reason",
+        "groups": 14,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -20.477182142856478,
+          "fee": 129.78066926736113,
+          "execution": 51.91226688785707,
+          "funding": -0.13616700884100028,
+          "net_pnl": -202.3062853069156
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -20.477182142856513,
+          "fee": 129.78066926736108,
+          "execution": 51.912266887857136,
+          "funding": -0.13616700884100036,
+          "net_pnl": -202.3062853069157
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -3.552713678800501e-14,
+          "fee": -5.684341886080802e-14,
+          "execution": 6.394884621840902e-14,
+          "funding": -8.326672684688674e-17,
+          "net_pnl": -8.526512829121202e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "dimension": "regime",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -9.528042857142248,
+          "fee": 159.18773838519863,
+          "execution": 84.90012561428566,
+          "funding": -0.08595142660324023,
+          "net_pnl": -253.70185828322974
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -9.528042857142237,
+          "fee": 159.1877383851986,
+          "execution": 84.90012561428571,
+          "funding": -0.08595142660324037,
+          "net_pnl": -253.70185828322985
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 1.0658141036401503e-14,
+          "fee": -2.842170943040401e-14,
+          "execution": 5.684341886080802e-14,
+          "funding": -1.3877787807814457e-16,
+          "net_pnl": -1.1368683772161603e-13
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "dimension": "direction",
+        "groups": 2,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -9.528042857142248,
+          "fee": 159.18773838519863,
+          "execution": 84.90012561428566,
+          "funding": -0.08595142660324023,
+          "net_pnl": -253.70185828322974
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -9.528042857142232,
+          "fee": 159.1877383851986,
+          "execution": 84.90012561428574,
+          "funding": -0.08595142660324029,
+          "net_pnl": -253.70185828322985
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 1.5987211554602254e-14,
+          "fee": -2.842170943040401e-14,
+          "execution": 8.526512829121202e-14,
+          "funding": -5.551115123125783e-17,
+          "net_pnl": -1.1368683772161603e-13
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "dimension": "reason",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -9.528042857142248,
+          "fee": 159.18773838519863,
+          "execution": 84.90012561428566,
+          "funding": -0.08595142660324023,
+          "net_pnl": -253.70185828322974
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -9.528042857142315,
+          "fee": 159.18773838519857,
+          "execution": 84.90012561428574,
+          "funding": -0.08595142660324036,
+          "net_pnl": -253.70185828322965
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -6.750155989720952e-14,
+          "fee": -5.684341886080802e-14,
+          "execution": 8.526512829121202e-14,
+          "funding": -1.249000902703301e-16,
+          "net_pnl": 8.526512829121202e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "dimension": "window",
+        "groups": 3,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -9.528042857142248,
+          "fee": 159.18773838519863,
+          "execution": 84.90012561428566,
+          "funding": -0.08595142660324023,
+          "net_pnl": -253.70185828322974
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -9.528042857142253,
+          "fee": 159.18773838519857,
+          "execution": 84.9001256142857,
+          "funding": -0.08595142660324026,
+          "net_pnl": -253.70185828322968
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": -5.329070518200751e-15,
+          "fee": -5.684341886080802e-14,
+          "execution": 4.263256414560601e-14,
+          "funding": -2.7755575615628914e-17,
+          "net_pnl": 5.684341886080802e-14
+        },
+        "ok": true
+      },
+      {
+        "strategy": "lowfreq_trend",
+        "scenario": "stress",
+        "dimension": "regime_direction_reason",
+        "groups": 14,
+        "total": {
+          "trades": 445,
+          "gross_pnl": -9.528042857142248,
+          "fee": 159.18773838519863,
+          "execution": 84.90012561428566,
+          "funding": -0.08595142660324023,
+          "net_pnl": -253.70185828322974
+        },
+        "group_sum": {
+          "trades": 445.0,
+          "gross_pnl": -9.528042857142202,
+          "fee": 159.18773838519857,
+          "execution": 84.90012561428573,
+          "funding": -0.08595142660324046,
+          "net_pnl": -253.70185828322988
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 4.618527782440651e-14,
+          "fee": -5.684341886080802e-14,
+          "execution": 7.105427357601002e-14,
+          "funding": -2.220446049250313e-16,
+          "net_pnl": -1.4210854715202004e-13
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "base",
+        "dimension": "regime",
+        "groups": 1,
+        "total": {
+          "trades": 2,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "group_sum": {
+          "trades": 2.0,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "base",
+        "dimension": "direction",
+        "groups": 2,
+        "total": {
+          "trades": 2,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "group_sum": {
+          "trades": 2.0,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "base",
+        "dimension": "reason",
+        "groups": 1,
+        "total": {
+          "trades": 2,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "group_sum": {
+          "trades": 2.0,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "base",
+        "dimension": "window",
+        "groups": 1,
+        "total": {
+          "trades": 2,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "group_sum": {
+          "trades": 2.0,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "base",
+        "dimension": "regime_direction_reason",
+        "groups": 2,
+        "total": {
+          "trades": 2,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "group_sum": {
+          "trades": 2.0,
+          "gross_pnl": -2.198794285714277,
+          "fee": 0.9530924627365714,
+          "execution": 0.38123689714285713,
+          "funding": 0.0,
+          "net_pnl": -3.533123645593706
+        },
+        "diff": {
+          "trades": 0.0,
+          "gross_pnl": 0.0,
+          "fee": 0.0,
+          "execution": 0.0,
+          "funding": 0.0,
+          "net_pnl": 0.0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "stress",
+        "dimension": "regime",
+        "groups": 0,
+        "total": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "group_sum": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "diff": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "stress",
+        "dimension": "direction",
+        "groups": 0,
+        "total": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "group_sum": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "diff": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "stress",
+        "dimension": "reason",
+        "groups": 0,
+        "total": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "group_sum": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "diff": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "stress",
+        "dimension": "window",
+        "groups": 0,
+        "total": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "group_sum": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "diff": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "ok": true
+      },
+      {
+        "strategy": "bollinger",
+        "scenario": "stress",
+        "dimension": "regime_direction_reason",
+        "groups": 0,
+        "total": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "group_sum": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "diff": {
+          "trades": 0,
+          "gross_pnl": 0,
+          "fee": 0,
+          "execution": 0,
+          "funding": 0,
+          "net_pnl": 0
+        },
+        "ok": true
+      }
+    ],
+    "all_ok": true,
+    "mismatches": []
+  },
+  "window_boundary_check": {
+    "boundary_utc": "2026-08-01T00:00:00Z",
+    "timeout_exit_event_utc": "2026-08-01T00:00:00Z",
+    "exit_time_basis": "close_boundary",
+    "reason": "timeout",
+    "close_ms_utc": "2026-07-31T23:55:00Z",
+    "funding_settled_at_boundary": true,
+    "expected_funding": -0.00124,
+    "funding": -0.00124,
+    "window_by_close_ms": "2026-06-01~2026-08-01",
+    "window_by_exit_event_ms": "2026-08-01~2026-10-01",
+    "expected_window": "2026-08-01~2026-10-01",
+    "window_owner": [
+      "2026-08-01",
+      "2026-10-01"
+    ],
+    "window_trades_total": 1,
+    "pass": true,
+    "note": "退出事件恰落在内部双月边界时归属其后的窗口（按 exit_event_ms 半开区间 [start,end)）；同刻先结资金费再成交；该笔只在唯一窗口计一次。",
+    "terminal_close_ownership": {
+      "terminal_exit_utc": "2026-12-01T00:00:00Z",
+      "exit_event_ms": 1796083200000,
+      "reason": "end_of_window",
+      "expected_window": "2026-10-01~2026-12-01",
+      "window_by_close_ms": "2026-10-01~2026-12-01",
+      "window_by_exit_event_ms": "2026-10-01~2026-12-01",
+      "window_owner": [
+        "2026-10-01",
+        "2026-12-01"
+      ],
+      "window_trades_total": 1,
+      "pass": true,
+      "note": "全期末强平的 exit_event_ms 落在最后窗口右边界，半开区间 [start,end) 会判 OUTSIDE，故显式定义归属最后一个窗口，保证每笔只计一次、窗口汇总与总账对平。"
+    }
+  }
+}

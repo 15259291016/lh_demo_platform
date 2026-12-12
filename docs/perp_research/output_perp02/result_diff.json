@@ -1,0 +1,92 @@
+{
+  "lowfreq_trend": {
+    "base_trades": [
+      445,
+      445
+    ],
+    "stress_trades": [
+      445,
+      445
+    ],
+    "base_net_pnl": [
+      -202.31401697103928,
+      -202.3062853069156
+    ],
+    "stress_net_pnl": [
+      -253.70958994734914,
+      -253.70185828322974
+    ],
+    "base_max_drawdown_pct": [
+      42.38180018695083,
+      42.38029409821766
+    ],
+    "stress_max_drawdown_usdt": [
+      263.24648379999996,
+      263.23875214
+    ],
+    "demo_gate": [
+      false,
+      false
+    ]
+  },
+  "bollinger": {
+    "base_trades": [
+      2,
+      2
+    ],
+    "stress_trades": [
+      0,
+      0
+    ],
+    "base_net_pnl": [
+      -3.533123645593685,
+      -3.533123645593706
+    ],
+    "stress_net_pnl": [
+      0,
+      0
+    ],
+    "base_max_drawdown_pct": [
+      0.7066247291187437,
+      0.7066247291187437
+    ],
+    "stress_max_drawdown_usdt": [
+      0.0,
+      0.0
+    ],
+    "demo_gate": [
+      false,
+      false
+    ]
+  },
+  "fast_attack": {
+    "base_trades": [
+      34,
+      34
+    ],
+    "stress_trades": [
+      9,
+      9
+    ],
+    "base_net_pnl": [
+      -3.8672822002289333,
+      -3.8894006140856487
+    ],
+    "stress_net_pnl": [
+      -11.841369962573964,
+      -11.84136996257429
+    ],
+    "base_max_drawdown_pct": [
+      2.8373953932099942,
+      2.841727062182775
+    ],
+    "stress_max_drawdown_usdt": [
+      14.832192660000032,
+      14.832192660000032
+    ],
+    "demo_gate": [
+      false,
+      false
+    ]
+  }
+}

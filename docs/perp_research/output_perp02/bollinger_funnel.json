@@ -1,0 +1,78 @@
+{
+  "variant": {
+    "name": "noregime_nokdj",
+    "use_regime": false,
+    "use_kdj": false
+  },
+  "kdj_applicable_in_frozen_variant": false,
+  "ordered_steps": [
+    {
+      "order": 1,
+      "stage": "regime_filter",
+      "count": 0,
+      "description": "RANGE 过滤（未进入布林带/RSI 检查）"
+    },
+    {
+      "order": 2,
+      "stage": "no_band_reentry",
+      "count": 52039,
+      "description": "布林带与 RSI 未触发"
+    },
+    {
+      "order": 3,
+      "stage": "insufficient_kdj_history",
+      "count": 0,
+      "description": "KDJ 历史不足"
+    },
+    {
+      "order": 4,
+      "stage": "kdj_reject_direct",
+      "count": 0,
+      "description": "KDJ 当根未交叉，直接拒绝"
+    },
+    {
+      "order": 5,
+      "stage": "position_occupied",
+      "count": 0,
+      "description": "已有持仓占用，候选未使用"
+    },
+    {
+      "order": 6,
+      "stage": "range_risk_reward_gate",
+      "count": 663,
+      "description": "扣费后盈亏比门槛拒绝"
+    },
+    {
+      "order": 7,
+      "stage": "invalid_target_stop",
+      "count": 0,
+      "description": "止损/止盈相对成交价无效"
+    },
+    {
+      "order": 8,
+      "stage": "sizing_reject",
+      "count": 0,
+      "description": "按止损风险取整后低于最小数量/名义金额"
+    },
+    {
+      "order": 9,
+      "stage": "filled",
+      "count": 2,
+      "description": "实际成交"
+    }
+  ],
+  "signals_generated": 665,
+  "rejections": {
+    "range_risk_reward_gate": 663,
+    "quantity_step_floored": 2
+  },
+  "kdj_reference": {
+    "direct_rejected_signals": 473,
+    "with_kdj_trades": 0,
+    "with_kdj_net_pnl": 0,
+    "without_kdj_trades": 2,
+    "without_kdj_net_pnl": -3.533123645593706,
+    "note": "KDJ path comparison is separate from the frozen noregime_nokdj funnel; 0 trades = 证据不足."
+  },
+  "note": "Signal-stage counts come from signals_bollinger; replay-stage counts are first-blocking per candidate. A candidate is counted once at the earliest stage it fails."
+}

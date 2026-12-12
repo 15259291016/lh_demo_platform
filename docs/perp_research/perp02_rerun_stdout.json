@@ -1,0 +1,38 @@
+{
+  "lowfreq_trend": {
+    "trades": 445,
+    "positive_windows": 0,
+    "base_net": -202.3062853069156,
+    "stress_net": -253.70185828322974,
+    "base_drawdown_pct": 42.38029409821766,
+    "stress_drawdown_pct": 51.740287972920335,
+    "drop_best_net": -209.32962736733774,
+    "evidence": "sufficient",
+    "ranking_eligible": true,
+    "passed": false
+  },
+  "bollinger": {
+    "trades": 2,
+    "positive_windows": 0,
+    "base_net": -3.533123645593706,
+    "stress_net": 0,
+    "base_drawdown_pct": 0.7066247291187437,
+    "stress_drawdown_pct": 0.0,
+    "drop_best_net": 0,
+    "evidence": "insufficient",
+    "ranking_eligible": true,
+    "passed": false
+  },
+  "fast_attack": {
+    "trades": 34,
+    "positive_windows": 1,
+    "base_net": -3.8894006140856487,
+    "stress_net": -11.84136996257429,
+    "base_drawdown_pct": 2.841727062182775,
+    "stress_drawdown_pct": 2.948799856900457,
+    "drop_best_net": -10.969716139375663,
+    "evidence": "sufficient",
+    "ranking_eligible": true,
+    "passed": false
+  }
+}

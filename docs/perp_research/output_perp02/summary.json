@@ -1,0 +1,1447 @@
+{
+  "generated_at_utc": "2026-12-11T09:55:04.117319+00:00",
+  "config": {
+    "schema_version": "bn-perp-01-research-v1",
+    "instrument": "BTCUSDT USD-M perpetual",
+    "initial_balance": 500.0,
+    "max_leverage": 1.0,
+    "research_start": "2025-06-01",
+    "research_end_exclusive": "2026-12-01",
+    "warmup_start": "2025-05-01",
+    "rules": {
+      "quantity_step": 0.001,
+      "min_quantity": 0.001,
+      "min_notional": 5.0,
+      "risk_fraction": 0.005,
+      "source": "explicit research configuration",
+      "collected_date": "2026-12-10",
+      "note": "exchangeInfo unreachable; explicit assumptions. Sensitivity review required if ranking or Demo gate changes."
+    },
+    "costs": {
+      "base": {
+        "fee_rate": 0.0005,
+        "execution_rate": 0.0002
+      },
+      "stress": {
+        "fee_rate": 0.00075,
+        "execution_rate": 0.0004
+      }
+    },
+    "strategies": {
+      "lowfreq_trend": {
+        "h1_fast": 20,
+        "h1_slow": 50,
+        "breakout": 20,
+        "atr_mult": 1.5,
+        "target_mult": 3.0,
+        "max_hold_hours": 24
+      },
+      "fast_attack": {
+        "mode": "mainnet",
+        "entry_confirmation": "kdj",
+        "max_hold_bars": 12,
+        "minimum_reward_risk": 1.2
+      }
+    },
+    "bollinger_variants": [
+      {
+        "name": "regime_kdj",
+        "use_regime": true,
+        "use_kdj": true
+      },
+      {
+        "name": "regime_nokdj",
+        "use_regime": true,
+        "use_kdj": false
+      },
+      {
+        "name": "noregime_kdj",
+        "use_regime": false,
+        "use_kdj": true
+      },
+      {
+        "name": "noregime_nokdj",
+        "use_regime": false,
+        "use_kdj": false
+      }
+    ],
+    "selection_rule": "Freeze before reading holdout. Aggregate out-of-fold exploration test windows; require at least 10 closed trades, then choose highest expectancy, tie-break by higher net PnL then lower max drawdown.",
+    "exploration_windows": [
+      {
+        "train": [
+          "2025-06-01",
+          "2025-12-01"
+        ],
+        "test": [
+          "2025-12-01",
+          "2026-02-01"
+        ]
+      },
+      {
+        "train": [
+          "2025-08-01",
+          "2026-02-01"
+        ],
+        "test": [
+          "2026-02-01",
+          "2026-04-01"
+        ]
+      },
+      {
+        "train": [
+          "2025-10-01",
+          "2026-04-01"
+        ],
+        "test": [
+          "2026-04-01",
+          "2026-06-01"
+        ]
+      }
+    ],
+    "holdout_windows": [
+      [
+        "2026-06-01",
+        "2026-08-01"
+      ],
+      [
+        "2026-08-01",
+        "2026-10-01"
+      ],
+      [
+        "2026-10-01",
+        "2026-12-01"
+      ]
+    ],
+    "demo_gate": {
+      "min_trades": 30,
+      "min_positive_windows": 2,
+      "max_drawdown_pct": 10,
+      "drop_best": 2
+    }
+  },
+  "holdout": [
+    [
+      "2026-06-01",
+      "2026-08-01"
+    ],
+    [
+      "2026-08-01",
+      "2026-10-01"
+    ],
+    [
+      "2026-10-01",
+      "2026-12-01"
+    ]
+  ],
+  "selected_variant": {
+    "name": "noregime_nokdj",
+    "use_regime": false,
+    "use_kdj": false
+  },
+  "summary": {
+    "lowfreq_trend": {
+      "base": {
+        "trades": 445,
+        "wins": 144,
+        "losses": 301,
+        "win_rate": 32.359550561797754,
+        "net_pnl": -202.3062853069156,
+        "net_pnl_drop_best": -209.32962736733774,
+        "average_win": 1.833607255256962,
+        "average_loss": -1.5493213623385986,
+        "expectancy": -0.4546208658582375,
+        "profit_factor": 0.5661881898668026,
+        "best_trade": 3.5783323024049873,
+        "gross_pnl": -20.477182142856478,
+        "fees": 129.78066926736113,
+        "execution_cost": 51.91226688785707,
+        "funding": -0.13616700884100028,
+        "max_drawdown_usdt": 217.56367483999998,
+        "max_drawdown_pct": 42.38029409855589,
+        "evidence": "sufficient"
+      },
+      "stress": {
+        "trades": 445,
+        "wins": 139,
+        "losses": 306,
+        "win_rate": 31.235955056179776,
+        "net_pnl": -253.70185828322974,
+        "net_pnl_drop_best": -253.70185828322974,
+        "average_win": 1.3202774802803048,
+        "average_loss": -1.428824928242458,
+        "expectancy": -0.5701165354679321,
+        "profit_factor": 0.4197392390395189,
+        "best_trade": 3.4057122832349873,
+        "gross_pnl": -9.528042857142248,
+        "fees": 159.18773838519863,
+        "execution_cost": 84.90012561428566,
+        "funding": -0.08595142660324023,
+        "max_drawdown_usdt": 263.23875214,
+        "max_drawdown_pct": 51.740287972920335,
+        "evidence": "sufficient"
+      },
+      "windows": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 146,
+          "wins": 47,
+          "losses": 99,
+          "win_rate": 32.19178082191781,
+          "net_pnl": -81.43185496589997,
+          "net_pnl_drop_best": -81.43185496589997,
+          "average_win": 2.3664527661939476,
+          "average_loss": -1.9460114644142987,
+          "expectancy": -0.5577524312732877,
+          "profit_factor": 0.5773180145153405,
+          "best_trade": 3.5783323024049873,
+          "gross_pnl": -12.639707142857132,
+          "fees": 49.055354071113584,
+          "execution_cost": 19.622141122857144,
+          "funding": -0.11465262907216536,
+          "max_drawdown_usdt": 95.01849418999996,
+          "max_drawdown_pct": 18.509117992861544,
+          "evidence": "sufficient",
+          "ending_mark_equity": 418.56814503,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 147,
+          "wins": 49,
+          "losses": 98,
+          "win_rate": 33.333333333333336,
+          "net_pnl": -64.49045987727095,
+          "net_pnl_drop_best": -64.49045987727095,
+          "average_win": 1.671156006821389,
+          "average_loss": -1.4936439205257044,
+          "expectancy": -0.43871061141000656,
+          "profit_factor": 0.5594224914841848,
+          "best_trade": 3.1457626639730005,
+          "gross_pnl": -1.8177928571423194,
+          "fees": 44.70453210320786,
+          "execution_cost": 17.88181276857143,
+          "funding": -0.08632214834935957,
+          "max_drawdown_usdt": 159.28277980999997,
+          "max_drawdown_pct": 31.027473028977447,
+          "evidence": "sufficient",
+          "ending_mark_equity": 354.07768516,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 152,
+          "wins": 48,
+          "losses": 104,
+          "win_rate": 31.57894736842105,
+          "net_pnl": -56.38397046374467,
+          "net_pnl_drop_best": -56.38397046374467,
+          "average_win": 1.4776983419091432,
+          "average_loss": -1.2241681814940732,
+          "expectancy": -0.3709471741035837,
+          "profit_factor": 0.5571249356524659,
+          "best_trade": 2.3428058292357186,
+          "gross_pnl": -6.019682142857034,
+          "fees": 36.020783093039626,
+          "execution_cost": 14.40831299642857,
+          "funding": 0.06480776858052457,
+          "max_drawdown_usdt": 217.56367483999998,
+          "max_drawdown_pct": 42.38029409855589,
+          "evidence": "sufficient",
+          "ending_mark_equity": 297.69371469,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ],
+      "regime": {
+        "RANGE": {
+          "trades": 148,
+          "wins": 45,
+          "losses": 103,
+          "win_rate": 30.405405405405407,
+          "net_pnl": -78.03806096238146,
+          "net_pnl_drop_best": -78.03806096238146,
+          "average_win": 1.6003138639756693,
+          "average_loss": -1.4568173285561803,
+          "expectancy": -0.5272841956917663,
+          "profit_factor": 0.47992719303005166,
+          "best_trade": 3.2752509496292275,
+          "gross_pnl": -14.599139285714063,
+          "fees": 45.29378543312821,
+          "execution_cost": 18.117513589285718,
+          "funding": -0.027622654253430433,
+          "max_drawdown_usdt": 217.56367483999998,
+          "max_drawdown_pct": 42.38029409855589,
+          "evidence": "sufficient"
+        },
+        "UNKNOWN": {
+          "trades": 206,
+          "wins": 67,
+          "losses": 139,
+          "win_rate": 32.52427184466019,
+          "net_pnl": -104.21676931046574,
+          "net_pnl_drop_best": -104.21676931046574,
+          "average_win": 1.7709265320449064,
+          "average_loss": -1.6033729996940613,
+          "expectancy": -0.5059066471381833,
+          "profit_factor": 0.5323852089101022,
+          "best_trade": 3.5783323024049873,
+          "gross_pnl": -20.663221428571333,
+          "fees": 59.70661590560786,
+          "execution_cost": 23.882645535714296,
+          "funding": 0.03571355942770098,
+          "max_drawdown_usdt": 217.56367483999998,
+          "max_drawdown_pct": 42.38029409855589,
+          "evidence": "sufficient"
+        },
+        "TREND": {
+          "trades": 91,
+          "wins": 32,
+          "losses": 59,
+          "win_rate": 35.16483516483517,
+          "net_pnl": -20.051455034068493,
+          "net_pnl_drop_best": -20.051455034068493,
+          "average_win": 2.2929138509715203,
+          "average_loss": -1.5834694621213072,
+          "expectancy": -0.2203456597150384,
+          "profit_factor": 0.7853730822104595,
+          "best_trade": 3.308406780184294,
+          "gross_pnl": 14.785178571428926,
+          "fees": 24.78026792862501,
+          "execution_cost": 9.91210776285714,
+          "funding": -0.14425791401527097,
+          "max_drawdown_usdt": 214.11377309999995,
+          "max_drawdown_pct": 41.70827083704478,
+          "evidence": "sufficient"
+        }
+      },
+      "volatility": {
+        "NORMAL": {
+          "trades": 372,
+          "wins": 117,
+          "losses": 255,
+          "win_rate": 31.451612903225808,
+          "net_pnl": -189.54920560419524,
+          "net_pnl_drop_best": -189.54920560419524,
+          "average_win": 1.7130138416480822,
+          "average_loss": -1.5293012748118462,
+          "expectancy": -0.5095408752800943,
+          "profit_factor": 0.5139412813560096,
+          "best_trade": 3.397251370237144,
+          "gross_pnl": -25.145867857142264,
+          "fees": 117.27027792708682,
+          "execution_cost": 46.90811016499993,
+          "funding": -0.22494965496603772,
+          "max_drawdown_usdt": 217.56367483999998,
+          "max_drawdown_pct": 42.38029409855589,
+          "evidence": "sufficient"
+        },
+        "HIGH": {
+          "trades": 73,
+          "wins": 27,
+          "losses": 46,
+          "win_rate": 36.986301369863014,
+          "net_pnl": -12.757079702720596,
+          "net_pnl_drop_best": -12.757079702720596,
+          "average_win": 2.3561787142287725,
+          "average_loss": -1.6603022823238578,
+          "expectancy": -0.17475451647562465,
+          "profit_factor": 0.8329654650379714,
+          "best_trade": 3.5783323024049873,
+          "gross_pnl": 4.668685714285793,
+          "fees": 12.51039134027429,
+          "execution_cost": 5.00415672285714,
+          "funding": 0.08878264612503728,
+          "max_drawdown_usdt": 214.11377309999995,
+          "max_drawdown_pct": 41.70827083704478,
+          "evidence": "sufficient"
+        }
+      },
+      "signal_counts": {
+        "no_m15_close_breakout": 16820,
+        "signal": 749
+      },
+      "rejections": {
+        "quantity_step_floored": 445,
+        "position_occupied": 304
+      },
+      "drawdown_pct": 42.38029409821766,
+      "final_equity": 297.693714693084
+    },
+    "bollinger": {
+      "base": {
+        "trades": 2,
+        "wins": 0,
+        "losses": 2,
+        "win_rate": 0.0,
+        "net_pnl": -3.533123645593706,
+        "net_pnl_drop_best": 0,
+        "average_win": null,
+        "average_loss": -1.766561822796853,
+        "expectancy": -1.766561822796853,
+        "profit_factor": 0.0,
+        "best_trade": -1.301434531164014,
+        "gross_pnl": -2.198794285714277,
+        "fees": 0.9530924627365714,
+        "execution_cost": 0.38123689714285713,
+        "funding": 0.0,
+        "max_drawdown_usdt": 3.533123649999993,
+        "max_drawdown_pct": 0.7066247299999986,
+        "evidence": "insufficient"
+      },
+      "stress": {
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "win_rate": null,
+        "net_pnl": 0,
+        "net_pnl_drop_best": 0,
+        "average_win": null,
+        "average_loss": null,
+        "expectancy": null,
+        "profit_factor": null,
+        "best_trade": null,
+        "gross_pnl": 0,
+        "fees": 0,
+        "execution_cost": 0,
+        "funding": 0,
+        "max_drawdown_usdt": 0.0,
+        "max_drawdown_pct": 0.0,
+        "evidence": "no_trades"
+      },
+      "windows": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 2,
+          "wins": 0,
+          "losses": 2,
+          "win_rate": 0.0,
+          "net_pnl": -3.533123645593706,
+          "net_pnl_drop_best": -3.533123645593706,
+          "average_win": null,
+          "average_loss": -1.766561822796853,
+          "expectancy": -1.766561822796853,
+          "profit_factor": 0.0,
+          "best_trade": -1.301434531164014,
+          "gross_pnl": -2.198794285714277,
+          "fees": 0.9530924627365714,
+          "execution_cost": 0.38123689714285713,
+          "funding": 0.0,
+          "max_drawdown_usdt": 3.533123649999993,
+          "max_drawdown_pct": 0.7066247299999986,
+          "evidence": "insufficient",
+          "ending_mark_equity": 496.46687635,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 3.533123649999993,
+          "max_drawdown_pct": 0.7066247299999986,
+          "evidence": "no_trades",
+          "ending_mark_equity": 496.46687635,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 3.533123649999993,
+          "max_drawdown_pct": 0.7066247299999986,
+          "evidence": "no_trades",
+          "ending_mark_equity": 496.46687635,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ],
+      "regime": {
+        "RANGE": {
+          "trades": 2,
+          "wins": 0,
+          "losses": 2,
+          "win_rate": 0.0,
+          "net_pnl": -3.533123645593706,
+          "net_pnl_drop_best": -3.533123645593706,
+          "average_win": null,
+          "average_loss": -1.766561822796853,
+          "expectancy": -1.766561822796853,
+          "profit_factor": 0.0,
+          "best_trade": -1.301434531164014,
+          "gross_pnl": -2.198794285714277,
+          "fees": 0.9530924627365714,
+          "execution_cost": 0.38123689714285713,
+          "funding": 0.0,
+          "max_drawdown_usdt": 3.533123649999993,
+          "max_drawdown_pct": 0.7066247299999986,
+          "evidence": "insufficient"
+        }
+      },
+      "volatility": {
+        "HIGH": {
+          "trades": 2,
+          "wins": 0,
+          "losses": 2,
+          "win_rate": 0.0,
+          "net_pnl": -3.533123645593706,
+          "net_pnl_drop_best": -3.533123645593706,
+          "average_win": null,
+          "average_loss": -1.766561822796853,
+          "expectancy": -1.766561822796853,
+          "profit_factor": 0.0,
+          "best_trade": -1.301434531164014,
+          "gross_pnl": -2.198794285714277,
+          "fees": 0.9530924627365714,
+          "execution_cost": 0.38123689714285713,
+          "funding": 0.0,
+          "max_drawdown_usdt": 3.533123649999993,
+          "max_drawdown_pct": 0.7066247299999986,
+          "evidence": "insufficient"
+        }
+      },
+      "signal_counts": {
+        "no_band_reentry": 52039,
+        "signal": 665
+      },
+      "rejections": {
+        "range_risk_reward_gate": 663,
+        "quantity_step_floored": 2
+      },
+      "drawdown_pct": 0.7066247291187437,
+      "final_equity": 496.4668763544063
+    },
+    "fast_attack": {
+      "base": {
+        "trades": 34,
+        "wins": 15,
+        "losses": 19,
+        "win_rate": 44.11764705882353,
+        "net_pnl": -3.8894006140856487,
+        "net_pnl_drop_best": -10.969716139375663,
+        "average_win": 2.0489527685361693,
+        "average_loss": -1.8222995864277995,
+        "expectancy": -0.1143941357084015,
+        "profit_factor": 0.8876664973186597,
+        "best_trade": 3.590741509129974,
+        "gross_pnl": 13.079029638570063,
+        "fees": 12.127201967192871,
+        "execution_cost": 4.850881310038333,
+        "funding": 0.009653024575498253,
+        "max_drawdown_usdt": 14.510456729999987,
+        "max_drawdown_pct": 2.8417270608186427,
+        "evidence": "sufficient"
+      },
+      "stress": {
+        "trades": 9,
+        "wins": 2,
+        "losses": 7,
+        "win_rate": 22.22222222222222,
+        "net_pnl": -11.84136996257429,
+        "net_pnl_drop_best": -11.84136996257429,
+        "average_win": 0.8865522905902185,
+        "average_loss": -1.944924934822104,
+        "expectancy": -1.3157077736193656,
+        "profit_factor": 0.13023672529424213,
+        "best_trade": 1.2733100282000145,
+        "gross_pnl": -5.257553420889977,
+        "fees": 4.29500163604779,
+        "execution_cost": 2.2906666980169397,
+        "funding": 0.001851792380415213,
+        "max_drawdown_usdt": 14.832192660000032,
+        "max_drawdown_pct": 2.948799856900457,
+        "evidence": "insufficient"
+      },
+      "windows": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 13,
+          "wins": 8,
+          "losses": 5,
+          "win_rate": 61.53846153846154,
+          "net_pnl": 7.447903165002209,
+          "net_pnl_drop_best": 7.447903165002209,
+          "average_win": 1.9694750696583199,
+          "average_loss": -1.6615794784528704,
+          "expectancy": 0.5729156280770928,
+          "profit_factor": 1.8964847317369493,
+          "best_trade": 3.489574016160035,
+          "gross_pnl": 13.698623828480073,
+          "fees": 4.484750258289578,
+          "execution_cost": 1.793900651260784,
+          "funding": 0.027930246072498256,
+          "max_drawdown_usdt": 5.0304733799999894,
+          "max_drawdown_pct": 0.9851676345320527,
+          "evidence": "insufficient",
+          "ending_mark_equity": 507.44790317,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 11,
+          "wins": 4,
+          "losses": 7,
+          "win_rate": 36.36363636363637,
+          "net_pnl": -0.4441008823883026,
+          "net_pnl_drop_best": -0.4441008823883026,
+          "average_win": 2.46890169488298,
+          "average_loss": -1.474243951702889,
+          "expectancy": -0.04037280748984572,
+          "profit_factor": 0.9569657497152718,
+          "best_trade": 3.590741509129974,
+          "gross_pnl": 5.2983498489199565,
+          "fees": 4.0704554450894745,
+          "execution_cost": 1.628182389969784,
+          "funding": -0.043812896249000005,
+          "max_drawdown_usdt": 8.307810969999991,
+          "max_drawdown_pct": 1.6270012508155538,
+          "evidence": "insufficient",
+          "ending_mark_equity": 507.00380228,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 10,
+          "wins": 3,
+          "losses": 7,
+          "win_rate": 30.0,
+          "net_pnl": -10.893202896699556,
+          "net_pnl_drop_best": -10.893202896699556,
+          "average_win": 1.7009613970813533,
+          "average_loss": -2.2851552982776595,
+          "expectancy": -1.0893202896699556,
+          "profit_factor": 0.3190082776612379,
+          "best_trade": 2.7676029254040664,
+          "gross_pnl": -5.917944038829969,
+          "fees": 3.571996263813819,
+          "execution_cost": 1.4287982688077658,
+          "funding": 0.025535674751999998,
+          "max_drawdown_usdt": 14.510456729999987,
+          "max_drawdown_pct": 2.8417270608186427,
+          "evidence": "insufficient",
+          "ending_mark_equity": 496.11059939,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ],
+      "regime": {
+        "TREND": {
+          "trades": 34,
+          "wins": 15,
+          "losses": 19,
+          "win_rate": 44.11764705882353,
+          "net_pnl": -3.8894006140856487,
+          "net_pnl_drop_best": -3.8894006140856487,
+          "average_win": 2.0489527685361693,
+          "average_loss": -1.8222995864277995,
+          "expectancy": -0.1143941357084015,
+          "profit_factor": 0.8876664973186597,
+          "best_trade": 3.590741509129974,
+          "gross_pnl": 13.079029638570063,
+          "fees": 12.127201967192871,
+          "execution_cost": 4.850881310038333,
+          "funding": 0.009653024575498253,
+          "max_drawdown_usdt": 14.510456729999987,
+          "max_drawdown_pct": 2.8417270608186427,
+          "evidence": "sufficient"
+        }
+      },
+      "volatility": {
+        "HIGH": {
+          "trades": 25,
+          "wins": 11,
+          "losses": 14,
+          "win_rate": 44.0,
+          "net_pnl": -1.8759609760436153,
+          "net_pnl_drop_best": -1.8759609760436153,
+          "average_win": 2.316846279648724,
+          "average_loss": -1.9543764322985417,
+          "expectancy": -0.07503843904174473,
+          "profit_factor": 0.9314373575325249,
+          "best_trade": 3.590741509129974,
+          "gross_pnl": 9.971235974759944,
+          "fees": 8.469982334737942,
+          "execution_cost": 3.3879933327446157,
+          "funding": 0.010778716678999996,
+          "max_drawdown_usdt": 14.510456729999987,
+          "max_drawdown_pct": 2.8417270608186427,
+          "evidence": "insufficient"
+        },
+        "NORMAL": {
+          "trades": 9,
+          "wins": 4,
+          "losses": 5,
+          "win_rate": 44.44444444444444,
+          "net_pnl": -2.0134396380420325,
+          "net_pnl_drop_best": -2.0134396380420325,
+          "average_win": 1.3122456129766429,
+          "average_loss": -1.4524844179897207,
+          "expectancy": -0.2237155153380036,
+          "profit_factor": 0.7227592099296061,
+          "best_trade": 2.7676029254040664,
+          "gross_pnl": 3.107793663810117,
+          "fees": 3.657219632454929,
+          "execution_cost": 1.4628879772937182,
+          "funding": -0.001125692103501743,
+          "max_drawdown_usdt": 9.343026280000004,
+          "max_drawdown_pct": 1.8338291484094595,
+          "evidence": "insufficient"
+        }
+      },
+      "signal_counts": {
+        "regime_filter": 46419,
+        "no_kdj_confirmation": 2547,
+        "no_raw_signal": 2691,
+        "signal": 488,
+        "higher_timeframe_disagreement": 559
+      },
+      "rejections": {
+        "cost_adjusted_risk_reward_gate": 419,
+        "quantity_step_floored": 34,
+        "position_occupied": 35
+      },
+      "drawdown_pct": 2.841727062182775,
+      "final_equity": 496.11059938591427
+    }
+  },
+  "gates": {
+    "lowfreq_trend": {
+      "trades": 445,
+      "positive_windows": 0,
+      "base_net": -202.3062853069156,
+      "stress_net": -253.70185828322974,
+      "base_drawdown_pct": 42.38029409821766,
+      "stress_drawdown_pct": 51.740287972920335,
+      "drop_best_net": -209.32962736733774,
+      "evidence": "sufficient",
+      "ranking_eligible": true,
+      "passed": false
+    },
+    "bollinger": {
+      "trades": 2,
+      "positive_windows": 0,
+      "base_net": -3.533123645593706,
+      "stress_net": 0,
+      "base_drawdown_pct": 0.7066247291187437,
+      "stress_drawdown_pct": 0.0,
+      "drop_best_net": 0,
+      "evidence": "insufficient",
+      "ranking_eligible": true,
+      "passed": false
+    },
+    "fast_attack": {
+      "trades": 34,
+      "positive_windows": 1,
+      "base_net": -3.8894006140856487,
+      "stress_net": -11.84136996257429,
+      "base_drawdown_pct": 2.841727062182775,
+      "stress_drawdown_pct": 2.948799856900457,
+      "drop_best_net": -10.969716139375663,
+      "evidence": "sufficient",
+      "ranking_eligible": true,
+      "passed": false
+    }
+  },
+  "kdj_compare": {
+    "variant": {
+      "name": "noregime_nokdj",
+      "use_regime": false,
+      "use_kdj": false
+    },
+    "with_kdj": {
+      "trades": 0,
+      "wins": 0,
+      "losses": 0,
+      "win_rate": null,
+      "net_pnl": 0,
+      "net_pnl_drop_best": 0,
+      "average_win": null,
+      "average_loss": null,
+      "expectancy": null,
+      "profit_factor": null,
+      "best_trade": null,
+      "gross_pnl": 0,
+      "fees": 0,
+      "execution_cost": 0,
+      "funding": 0,
+      "max_drawdown_usdt": 0.0,
+      "max_drawdown_pct": 0.0,
+      "evidence": "no_trades"
+    },
+    "without_kdj": {
+      "trades": 2,
+      "wins": 0,
+      "losses": 2,
+      "win_rate": 0.0,
+      "net_pnl": -3.533123645593706,
+      "net_pnl_drop_best": -3.533123645593706,
+      "average_win": null,
+      "average_loss": -1.766561822796853,
+      "expectancy": -1.766561822796853,
+      "profit_factor": 0.0,
+      "best_trade": -1.301434531164014,
+      "gross_pnl": -2.198794285714277,
+      "fees": 0.9530924627365714,
+      "execution_cost": 0.38123689714285713,
+      "funding": 0.0,
+      "max_drawdown_usdt": 3.533123649999993,
+      "max_drawdown_pct": 0.7066247299999986,
+      "evidence": "insufficient"
+    },
+    "signal_counts": {
+      "with_kdj": {
+        "no_band_reentry": 52039,
+        "signal": 192,
+        "kdj_reject_direct": 473
+      },
+      "without_kdj": {
+        "no_band_reentry": 52039,
+        "signal": 665
+      }
+    },
+    "direct_rejected_signals": 473,
+    "path_difference": {
+      "net_pnl_with": 0,
+      "net_pnl_without": -3.533123645593706,
+      "net_pnl_delta": 3.533123645593706,
+      "trades_with": 0,
+      "trades_without": 2
+    },
+    "filtered_trades": [
+      {
+        "signal_ms": 1782701100000,
+        "direction": "SHORT",
+        "net_pnl": -1.301434531164014,
+        "classification": "filtered_loss"
+      },
+      {
+        "signal_ms": 1782741000000,
+        "direction": "LONG",
+        "net_pnl": -2.2316891144296918,
+        "classification": "filtered_loss"
+      }
+    ],
+    "filtered_loss_count": 2,
+    "missed_win_count": 0,
+    "filtered_loss_usdt": -3.533123645593706,
+    "missed_win_usdt": 0,
+    "note": "filtered_trades counts signal-level overlap only, not KDJ net contribution; use path_difference for two complete capital paths."
+  },
+  "rule_sensitivity": {
+    "alternate_rules": {
+      "quantity_step": 0.01,
+      "min_quantity": 0.01,
+      "min_notional": 10.0,
+      "risk_fraction": 0.005,
+      "max_leverage": 1.0,
+      "source": "explicit research configuration",
+      "collected_date": "2026-12-10",
+      "note": "sensitivity: coarser step and higher notional"
+    },
+    "cost_scenarios": {
+      "base": {
+        "fee_rate": 0.0005,
+        "execution_rate": 0.0002
+      },
+      "stress": {
+        "fee_rate": 0.00075,
+        "execution_rate": 0.0004
+      }
+    },
+    "base_ranking": {
+      "ranking": [
+        "bollinger",
+        "fast_attack",
+        "lowfreq_trend"
+      ],
+      "ties": {},
+      "insufficient": [],
+      "insufficient_label": "证据不足"
+    },
+    "alternate_ranking": {
+      "ranking": [],
+      "ties": {},
+      "insufficient": [
+        "bollinger",
+        "fast_attack",
+        "lowfreq_trend"
+      ],
+      "insufficient_label": "证据不足"
+    },
+    "ranking_changed": true,
+    "base_gates": {
+      "lowfreq_trend": {
+        "trades": 445,
+        "positive_windows": 0,
+        "base_net": -202.3062853069156,
+        "stress_net": -253.70185828322974,
+        "base_drawdown_pct": 42.38029409821766,
+        "stress_drawdown_pct": 51.740287972920335,
+        "drop_best_net": -209.32962736733774,
+        "evidence": "sufficient",
+        "ranking_eligible": true,
+        "passed": false
+      },
+      "bollinger": {
+        "trades": 2,
+        "positive_windows": 0,
+        "base_net": -3.533123645593706,
+        "stress_net": 0,
+        "base_drawdown_pct": 0.7066247291187437,
+        "stress_drawdown_pct": 0.0,
+        "drop_best_net": 0,
+        "evidence": "insufficient",
+        "ranking_eligible": true,
+        "passed": false
+      },
+      "fast_attack": {
+        "trades": 34,
+        "positive_windows": 1,
+        "base_net": -3.8894006140856487,
+        "stress_net": -11.84136996257429,
+        "base_drawdown_pct": 2.841727062182775,
+        "stress_drawdown_pct": 2.948799856900457,
+        "drop_best_net": -10.969716139375663,
+        "evidence": "sufficient",
+        "ranking_eligible": true,
+        "passed": false
+      }
+    },
+    "alternate_gates": {
+      "lowfreq_trend": {
+        "trades": 0,
+        "positive_windows": 0,
+        "base_net": 0,
+        "stress_net": 0,
+        "base_drawdown_pct": 0.0,
+        "stress_drawdown_pct": 0.0,
+        "drop_best_net": 0,
+        "evidence": "no_trades",
+        "ranking_eligible": false,
+        "passed": false
+      },
+      "bollinger": {
+        "trades": 0,
+        "positive_windows": 0,
+        "base_net": 0,
+        "stress_net": 0,
+        "base_drawdown_pct": 0.0,
+        "stress_drawdown_pct": 0.0,
+        "drop_best_net": 0,
+        "evidence": "no_trades",
+        "ranking_eligible": false,
+        "passed": false
+      },
+      "fast_attack": {
+        "trades": 0,
+        "positive_windows": 0,
+        "base_net": 0,
+        "stress_net": 0,
+        "base_drawdown_pct": 0.0,
+        "stress_drawdown_pct": 0.0,
+        "drop_best_net": 0,
+        "evidence": "no_trades",
+        "ranking_eligible": false,
+        "passed": false
+      }
+    },
+    "scenarios": {
+      "lowfreq_trend": {
+        "base": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        },
+        "stress": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        }
+      },
+      "bollinger": {
+        "base": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        },
+        "stress": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        }
+      },
+      "fast_attack": {
+        "base": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        },
+        "stress": {
+          "trades": 0,
+          "net_pnl": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "fees": 0,
+          "execution": 0,
+          "funding": 0,
+          "gross_pnl": 0
+        }
+      }
+    },
+    "windows": {
+      "lowfreq_trend": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ],
+      "bollinger": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ],
+      "fast_attack": [
+        {
+          "window": [
+            "2026-06-01",
+            "2026-08-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-08-01",
+            "2026-10-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        },
+        {
+          "window": [
+            "2026-10-01",
+            "2026-12-01"
+          ],
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "win_rate": null,
+          "net_pnl": 0,
+          "net_pnl_drop_best": 0,
+          "average_win": null,
+          "average_loss": null,
+          "expectancy": null,
+          "profit_factor": null,
+          "best_trade": null,
+          "gross_pnl": 0,
+          "fees": 0,
+          "execution_cost": 0,
+          "funding": 0,
+          "max_drawdown_usdt": 0.0,
+          "max_drawdown_pct": 0.0,
+          "evidence": "no_trades",
+          "ending_mark_equity": 500.0,
+          "cross_window_positions": 0,
+          "cross_window_strategies": []
+        }
+      ]
+    },
+    "rejections": {
+      "lowfreq_trend": {
+        "quantity_step_floored": 749,
+        "below_min_quantity": 749
+      },
+      "bollinger": {
+        "range_risk_reward_gate": 663,
+        "quantity_step_floored": 2,
+        "below_min_quantity": 2
+      },
+      "fast_attack": {
+        "cost_adjusted_risk_reward_gate": 432,
+        "quantity_step_floored": 56,
+        "below_min_quantity": 56
+      }
+    },
+    "note": "F11: both scenarios are replayed independently; zero-trade rows are 证据不足 and excluded from ranking; exact ties are listed explicitly."
+  },
+  "attribution_groups": 83,
+  "bollinger_funnel": {
+    "variant": {
+      "name": "noregime_nokdj",
+      "use_regime": false,
+      "use_kdj": false
+    },
+    "kdj_applicable_in_frozen_variant": false,
+    "ordered_steps": [
+      {
+        "order": 1,
+        "stage": "regime_filter",
+        "count": 0,
+        "description": "RANGE 过滤（未进入布林带/RSI 检查）"
+      },
+      {
+        "order": 2,
+        "stage": "no_band_reentry",
+        "count": 52039,
+        "description": "布林带与 RSI 未触发"
+      },
+      {
+        "order": 3,
+        "stage": "insufficient_kdj_history",
+        "count": 0,
+        "description": "KDJ 历史不足"
+      },
+      {
+        "order": 4,
+        "stage": "kdj_reject_direct",
+        "count": 0,
+        "description": "KDJ 当根未交叉，直接拒绝"
+      },
+      {
+        "order": 5,
+        "stage": "position_occupied",
+        "count": 0,
+        "description": "已有持仓占用，候选未使用"
+      },
+      {
+        "order": 6,
+        "stage": "range_risk_reward_gate",
+        "count": 663,
+        "description": "扣费后盈亏比门槛拒绝"
+      },
+      {
+        "order": 7,
+        "stage": "invalid_target_stop",
+        "count": 0,
+        "description": "止损/止盈相对成交价无效"
+      },
+      {
+        "order": 8,
+        "stage": "sizing_reject",
+        "count": 0,
+        "description": "按止损风险取整后低于最小数量/名义金额"
+      },
+      {
+        "order": 9,
+        "stage": "filled",
+        "count": 2,
+        "description": "实际成交"
+      }
+    ],
+    "signals_generated": 665,
+    "rejections": {
+      "range_risk_reward_gate": 663,
+      "quantity_step_floored": 2
+    },
+    "kdj_reference": {
+      "direct_rejected_signals": 473,
+      "with_kdj_trades": 0,
+      "with_kdj_net_pnl": 0,
+      "without_kdj_trades": 2,
+      "without_kdj_net_pnl": -3.533123645593706,
+      "note": "KDJ path comparison is separate from the frozen noregime_nokdj funnel; 0 trades = 证据不足."
+    },
+    "note": "Signal-stage counts come from signals_bollinger; replay-stage counts are first-blocking per candidate. A candidate is counted once at the earliest stage it fails."
+  },
+  "rework": "BN-PERP-01 F01-F09 retained; BN-PERP-02 F10 funding-before-trade at same timestamp with close-boundary exits, F11 dual-scenario alternate rules with 证据不足 and tie handling, raw-reference P&L ledger and loss attribution",
+  "volatility_method": "M15 ATR14 / close, 90th percentile of prior 30 complete UTC days",
+  "volatility_label_time": "most recently closed M15 bar at simulated entry fill (next M5 open)",
+  "h1_trend_lookback": "only H1 bars closed at or before the M15 confirmation timestamp",
+  "lowfreq_max_hold_hours": 24,
+  "exit_time_convention": "timeout and end_of_window use the M5 close boundary; opening gaps and intraday stop/target fills are stamped at the M5 bar open",
+  "pnl_identity": "net_pnl = gross_pnl(raw reference prices) - fee - execution_cost + funding",
+  "cross_checks": {
+    "f10_cases": 3,
+    "identity_max_error": 0.0,
+    "scenario_reconciliation_all_ok": true,
+    "window_boundary_pass": true,
+    "terminal_close_pass": true,
+    "files": [
+      "BN_PERP_02_EVIDENCE.json",
+      "result_diff.json",
+      "scenario_reconciliation.json",
+      "window_boundary_check.json"
+    ]
+  }
+}
