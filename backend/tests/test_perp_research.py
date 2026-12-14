@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib.util
 import json
 import sys
@@ -71,7 +72,8 @@ class PerpResearchTests(unittest.TestCase):
                                    initial_balance=500, start=0, end=4 * BAR_MS)
             trade = result['trades'][0]
             self.assertAlmostEqual(trade['net_pnl'],
-                                   trade['gross_pnl'] - trade['fee'] + trade['funding'], places=8)
+                                   trade['gross_pnl'] - trade['fee'] - trade['execution_cost'] + trade['funding'],
+                                   places=8)
             self.assertGreater(trade['execution_cost'], 0)  # attribution only
 
     def test_r03_gap_excess_recorded_separately(self):
@@ -316,7 +318,9 @@ class PerpResearchTests(unittest.TestCase):
         self.assertAlmostEqual(trade['fee'], trade['entry_fee'] + trade['exit_fee'], places=10)
         self.assertAlmostEqual(trade['execution_cost'], cost.execution_rate * 200 * qty, places=10)
         self.assertAlmostEqual(trade['funding'], -0.0001 * 100 * qty, places=10)
-        self.assertAlmostEqual(trade['net_pnl'], trade['gross_pnl'] - trade['fee'] + trade['funding'], places=8)
+        self.assertAlmostEqual(trade['net_pnl'],
+                               trade['gross_pnl'] - trade['fee'] - trade['execution_cost'] + trade['funding'],
+                               places=8)
 
         marked_exit = 100 * (1 - cost.execution_rate)
         expected = ((marked_exit - trade['entry_price']) * qty - trade['entry_fee']
@@ -359,6 +363,287 @@ class PerpResearchTests(unittest.TestCase):
     def test_r08_demo_not_run(self):
         handoff = (ROOT / 'docs/BN_PERP_01_HANDOFF_AND_OUTREACH.md').read_text(encoding='utf-8')
         self.assertIn('R08 按 `NOT_RUN` 记录', handoff)
+
+
+class Perp02Tests(unittest.TestCase):
+    """BN-PERP-02 A01-A06: F10/F11, attribution ledger and reproducibility."""
+
+    OUT2 = ROOT / 'docs/perp_research' / 'output_perp02'
+    GATE = {'min_trades': 30, 'min_positive_windows': 2, 'max_drawdown_pct': 10, 'drop_best': 2}
+
+    @staticmethod
+    def matrix(n=12, price=100.0):
+        base = utc_ms('2026-06-01')
+        candles = [{'open_time': base + i * BAR_MS, 'open': price, 'high': price + 0.5,
+                    'low': price - 0.5, 'close': price, 'volume': 1} for i in range(n)]
+        marks = [{'open_time': c['open_time'], 'close': price} for c in candles]
+        return base, candles, marks
+
+    @staticmethod
+    def signal(direction=1, max_bars=2):
+        stop, target = (80.0, 120.0) if direction > 0 else (120.0, 80.0)
+        return {'strategy': 'test', 'signal': 'BUY_SIGNAL' if direction > 0 else 'SELL_SIGNAL',
+                'reference': 100.0, 'stop_reference': stop, 'target_reference': target,
+                'max_bars': max_bars}
+
+    # ---------- A01 ----------
+    def test_a01_funding_before_at_after_exit_and_new_position(self):
+        base, candles, marks = self.matrix()
+        funding = [{'time': base + 3 * BAR_MS, 'rate': 0.0001, 'mark_price': 100.0}]
+        cases = {}
+        for label, direction, bars, expected in (
+                ('before_long', 1, 1, 0.0), ('at_long', 1, 2, -0.0001 * 100),
+                ('at_short', -1, 2, 0.0001 * 100), ('after_long', 1, 3, -0.0001 * 100)):
+            result = engine.replay(candles, marks, funding, {base: self.signal(direction, bars)},
+                                   initial_balance=500, start=base, end=base + 12 * BAR_MS)
+            trade = result['trades'][0]
+            cases[label] = trade
+            self.assertEqual(trade['reason'], 'timeout', label)
+            self.assertAlmostEqual(trade['funding'], expected * trade['quantity'], places=10, msg=label)
+            self.assertEqual(len(trade['funding_events']), 1 if expected else 0, label)
+        self.assertEqual(cases['at_long']['exit_event_ms'], base + 3 * BAR_MS)
+        self.assertEqual(cases['at_long']['exit_time_basis'], 'close_boundary')
+        self.assertLess(cases['at_long']['exit_event_ms'], cases['after_long']['exit_event_ms'] + 1)
+
+        signals = {base: self.signal(1, 2), base + 3 * BAR_MS: self.signal(1, 6)}
+        result = engine.replay(candles, marks, funding, signals, initial_balance=500,
+                               start=base, end=base + 12 * BAR_MS)
+        self.assertEqual(len(result['trades']), 2)
+        self.assertEqual([len(t['funding_events']) for t in result['trades']], [1, 0])
+        self.assertGreaterEqual(result['trades'][1]['fill_ms'], base + 4 * BAR_MS)
+
+        end = base + 3 * BAR_MS
+        window_end = engine.replay(candles, marks, funding, {base: self.signal(1, 10)},
+                                   initial_balance=500, start=base, end=end)
+        trade = window_end['trades'][0]
+        self.assertEqual(trade['reason'], 'end_of_window')
+        self.assertEqual(trade['exit_event_ms'], end)
+        self.assertEqual(len(trade['funding_events']), 1)
+        after = engine.replay(candles, marks, funding, {},
+                              initial_balance=500, start=end, end=base + 12 * BAR_MS)
+        self.assertEqual(after['trades'], [])
+
+    # ---------- A02 ----------
+    def test_a02_legacy_f10_records_reconciled(self):
+        with (self.OUT2 / 'trades.csv').open(encoding='utf-8', newline='') as handle:
+            new = list(csv.DictReader(handle))
+        with (OUT / 'trades.csv').open(encoding='utf-8', newline='') as handle:
+            old = list(csv.DictReader(handle))
+        for strategy, scenario, fill in cli.F10_LEGACY_CASES:
+            def pick(rows):
+                return next(r for r in rows if r['strategy'] == strategy and r['scenario'] == scenario
+                            and r['fill_time_utc'] == fill)
+            old_trade, new_trade = pick(old), pick(new)
+            boundary = int(new_trade['close_bar_end_ms'])
+            events = json.loads(new_trade['funding_events'])
+            old_events = json.loads(old_trade['funding_events'])
+            with (DATA / 'funding.csv').open(encoding='utf-8', newline='') as handle:
+                settlement = next(r for r in csv.DictReader(handle) if int(r['time']) == boundary)
+            expected = (-1 if new_trade['direction'] == 'LONG' else 1) * float(settlement['rate']) * float(
+                settlement['mark_price']) * float(new_trade['quantity'])
+            self.assertIn(boundary, {int(e['time']) for e in events})
+            self.assertNotIn(boundary, {int(e['time']) for e in old_events})
+            self.assertAlmostEqual(float(new_trade['funding']) - float(old_trade['funding']), expected,
+                                   delta=0.02, msg=f'{strategy}/{scenario}')
+
+    # ---------- A03 ----------
+    def test_a03_alternate_rules_two_scenarios_zero_and_ties(self):
+        empty = engine.metrics([], [])
+        self.assertEqual(empty['evidence'], 'no_trades')
+        rank = cli.rank_by_net({'a': {'trades': 10, 'net_pnl': 5.0},
+                                'b': {'trades': 0, 'net_pnl': 0.0},
+                                'c': {'trades': 10, 'net_pnl': 5.0}})
+        self.assertEqual(rank['ranking'], ['a', 'c'])
+        self.assertEqual(rank['insufficient'], ['b'])
+        self.assertEqual(rank['ties'], {'net_pnl=5.000000': ['a', 'c']})
+
+        summary = {
+            'x': {'base': {'trades': 40, 'net_pnl': 10.0, 'net_pnl_drop_best': 8.0, 'evidence': 'sufficient'},
+                  'stress': {'net_pnl': 1.0, 'max_drawdown_usdt': 7.5, 'max_drawdown_pct': 1.5},
+                  'windows': [{'net_pnl': 4.0}, {'net_pnl': 2.0}], 'drawdown_pct': 5.0},
+            'z': {'base': {'trades': 0, 'net_pnl': 0.0, 'net_pnl_drop_best': 0.0, 'evidence': 'no_trades'},
+                  'stress': {'net_pnl': 0.0, 'max_drawdown_usdt': 0.0, 'max_drawdown_pct': 0.0},
+                  'windows': [], 'drawdown_pct': 0.0},
+        }
+        gate = cli.gate_check(summary, self.GATE)
+        self.assertTrue(gate['x']['passed'])
+        self.assertEqual(gate['x']['stress_net'], 1.0)
+        self.assertEqual(gate['x']['stress_drawdown_pct'], 1.5)
+        self.assertEqual(gate['z']['evidence'], 'no_trades')
+        self.assertFalse(gate['z']['passed'])
+        self.assertFalse(gate['z']['ranking_eligible'])
+
+        base, candles, marks = self.matrix()
+        signals = {base: self.signal(1, 6)}
+        low = cli.rules_from(cli.load_config(), False)
+        high = cli.rules_from(cli.load_config(), True)
+        self.assertGreater(high.min_quantity, low.min_quantity)
+        self.assertGreater(high.min_notional, low.min_notional)
+        self.assertGreater(high.quantity_step, low.quantity_step)
+        impossible = engine.RuleConfig(quantity_step=0.01, min_quantity=0.01,
+                                       min_notional=1e9, risk_fraction=0.005, max_leverage=1.0)
+        for cost in (engine.BASE_COST, engine.STRESS_COST):
+            result = engine.replay(candles, marks, [], signals, cost=cost, rules=impossible,
+                                   initial_balance=500, start=base, end=base + 12 * BAR_MS)
+            self.assertIn('below_min_notional', result['rejections'])
+            self.assertEqual(result['trades'], [])
+
+    # ---------- A04 ----------
+    def test_a04_trade_and_equity_ledger_recomputes(self):
+        summary = json.loads((self.OUT2 / 'summary.json').read_text(encoding='utf-8'))
+        with (self.OUT2 / 'trades.csv').open(encoding='utf-8', newline='') as handle:
+            trades = list(csv.DictReader(handle))
+        with (self.OUT2 / 'equity.csv').open(encoding='utf-8', newline='') as handle:
+            equity = list(csv.DictReader(handle))
+        for name in summary['summary']:
+            for scenario in ('base', 'stress'):
+                subset = [t for t in trades if t['strategy'] == name and t['scenario'] == scenario]
+                rows = [r for r in equity if r['strategy'] == name and r['scenario'] == scenario]
+                net = sum(float(t['net_pnl']) for t in subset)
+                self.assertAlmostEqual(net, summary['summary'][name][scenario]['net_pnl'], delta=0.01)
+                self.assertAlmostEqual(500 + net, float(rows[-1]['realized_equity']), delta=0.01)
+                for trade in subset:
+                    self.assertLess(abs(float(trade['gross_pnl']) - float(trade['fee'])
+                                        - float(trade['execution_cost']) + float(trade['funding'])
+                                        - float(trade['net_pnl'])), 0.01)
+                peak = 500.0
+                dd = 0.0
+                for row in rows:
+                    peak = max(peak, float(row['mark_equity']))
+                    dd = max(dd, peak - float(row['mark_equity']))
+                expected_dd = summary['summary'][name][scenario]['max_drawdown_usdt']
+                self.assertAlmostEqual(dd, expected_dd, delta=0.01, msg=f'{name}/{scenario}')
+        for name, item in summary['summary'].items():
+            subset = [t for t in trades if t['strategy'] == name and t['scenario'] == 'base']
+            for window in item['windows']:
+                start, end = cli.utc_ms(window['window'][0]), cli.utc_ms(window['window'][1])
+                net = sum(float(t['net_pnl']) for t in subset if start <= int(t['close_ms']) < end)
+                self.assertAlmostEqual(net, window['net_pnl'], delta=0.01, msg=name)
+
+    # ---------- A05 ----------
+    def test_a05_attribution_groups_and_bollinger_funnel(self):
+        with (self.OUT2 / 'attribution_groups.csv').open(encoding='utf-8', newline='') as handle:
+            groups = list(csv.DictReader(handle))
+        self.assertTrue(groups)
+        fast = [g for g in groups if g['strategy'] == 'fast_attack']
+        self.assertTrue({'regime', 'direction', 'reason', 'window'} <= {g['dimension'] for g in fast})
+        for group in groups:
+            if int(group['trades']) < 30:
+                self.assertEqual(group['evidence'], 'insufficient')
+            else:
+                self.assertEqual(group['evidence'], 'sufficient')
+            self.assertLess(abs(float(group['gross_pnl']) - float(group['fee'])
+                                - float(group['execution']) + float(group['funding'])
+                                - float(group['net_pnl'])), 0.01)
+        funnel = json.loads((self.OUT2 / 'bollinger_funnel.json').read_text(encoding='utf-8'))
+        stages = funnel['ordered_steps']
+        self.assertEqual([s['order'] for s in stages], list(range(1, len(stages) + 1)))
+        self.assertIn('kdj_reject_direct', {s['stage'] for s in stages})
+        self.assertIn('position_occupied', {s['stage'] for s in stages})
+        self.assertIn('filled', {s['stage'] for s in stages})
+        self.assertTrue(all(s['count'] >= 0 for s in stages))
+        summary = json.loads((self.OUT2 / 'summary.json').read_text(encoding='utf-8'))
+        self.assertEqual([s for s in stages if s['stage'] == 'filled'][0]['count'],
+                         summary['summary']['bollinger']['base']['trades'])
+        low = [g for g in groups if g['strategy'] == 'lowfreq_trend' and g['dimension'] == 'reason']
+        self.assertTrue({g['group'] for g in low} & {'stop', 'target', 'timeout'})
+
+    # ---------- A06 ----------
+    def test_a06_frozen_hashes_and_clean_outputs(self):
+        manifest = json.loads((DATA / 'manifest.json').read_text(encoding='utf-8'))
+        for name, meta in manifest['files'].items():
+            digest = hashlib.sha256((DATA / name).read_bytes()).hexdigest()
+            self.assertEqual(digest, meta['sha256'], name)
+        summary = json.loads((self.OUT2 / 'summary.json').read_text(encoding='utf-8'))
+        selection = json.loads((self.OUT2 / 'variant_selection.json').read_text(encoding='utf-8'))
+        self.assertEqual(summary['selected_variant']['name'], selection['selected'])
+        for name in ('trades.csv', 'cost_detail.csv', 'equity.csv', 'attribution_groups.csv',
+                     'bollinger_funnel.json', 'BN_PERP_02_EVIDENCE.json', 'result_diff.json', 'report.md'):
+            self.assertGreater((self.OUT2 / name).stat().st_size, 0, name)
+        self.assertEqual(summary['cross_checks']['identity_max_error'] < 0.01, True)
+
+
+class Perp02RecheckTests(unittest.TestCase):
+    """BN-PERP-02 二次复提: per-scenario groups (item 1) + window exit attribution (item 2)."""
+
+    OUT2 = ROOT / 'docs/perp_research' / 'output_perp02'
+
+    @staticmethod
+    def rows(name):
+        with (Perp02RecheckTests.OUT2 / name).open(encoding='utf-8', newline='') as handle:
+            return list(csv.DictReader(handle))
+
+    # ---------- item 1: per-scenario group isolation ----------
+    def test_c1_groups_isolate_scenarios_and_reconcile_to_ledger(self):
+        trades = self.rows('trades.csv')
+        groups = self.rows('attribution_groups.csv')
+        fields = ('trades', 'gross_pnl', 'fee', 'execution', 'funding', 'net_pnl')
+        trade_field = {'gross_pnl': 'gross_pnl', 'fee': 'fee', 'execution': 'execution_cost',
+                       'funding': 'funding', 'net_pnl': 'net_pnl'}
+        for strategy in ('fast_attack', 'lowfreq_trend', 'bollinger'):
+            for scenario in ('base', 'stress'):
+                ledger = [t for t in trades if t['strategy'] == strategy and t['scenario'] == scenario]
+                total = {'trades': len(ledger)}
+                for f in fields[1:]:
+                    total[f] = sum(float(t[trade_field[f]]) for t in ledger)
+                for dim in ('regime', 'direction', 'reason', 'window', 'regime_direction_reason'):
+                    gm = [g for g in groups if g['strategy'] == strategy and g['scenario'] == scenario
+                          and g['dimension'] == dim]
+                    # 零成交场景（bollinger/stress）无分组，合计应为 0，与总账对平
+                    if ledger:
+                        self.assertTrue(gm, f'{strategy}/{scenario}/{dim} has groups')
+                    for f in fields:
+                        self.assertAlmostEqual(sum(float(g[f]) for g in gm), total[f], delta=1e-8,
+                                               msg=f'{strategy}/{scenario}/{dim}/{f}')
+        # the acceptance example: fast SHORT must be 22 base + 7 stress, not a mixed 29
+        short = [g for g in groups if g['strategy'] == 'fast_attack' and g['dimension'] == 'direction'
+                 and g['group'] == 'SHORT']
+        self.assertEqual({g['scenario']: int(g['trades']) for g in short}, {'base': 22, 'stress': 7})
+        for g in groups:
+            self.assertIn(g['scenario'], ('base', 'stress'))
+            self.assertLess(abs(float(g['gross_pnl']) - float(g['fee']) - float(g['execution'])
+                                + float(g['funding']) - float(g['net_pnl'])), 0.01)
+
+    # ---------- item 2: window by exit event time ----------
+    def test_c2_window_attribution_uses_exit_event_ms(self):
+        summary = json.loads((self.OUT2 / 'summary.json').read_text(encoding='utf-8'))
+        trades = self.rows('trades.csv')
+        windows = summary['holdout']
+        for name, item in summary['summary'].items():
+            subset = [t for t in trades if t['strategy'] == name and t['scenario'] == 'base']
+            for w in item['windows']:
+                key = w['window']
+                group = [t for t in subset if cli.window_of_exit(int(t['exit_event_ms']), windows) == f'{key[0]}~{key[1]}']
+                net = sum(float(t['net_pnl']) for t in group)
+                self.assertAlmostEqual(net, w['net_pnl'], delta=0.01, msg=f'{name}/{key}')
+                self.assertEqual(len(group), w['trades'], msg=f'{name}/{key} trades')
+            for t in subset:
+                self.assertEqual(t['window'],
+                                 cli.window_of_exit(int(t['exit_event_ms']), windows), msg=name)
+
+    def test_c3_boundary_timeout_funding_and_terminal_ownership(self):
+        config = cli.load_config()
+        boundary = cli.window_boundary_checks(config)
+        self.assertTrue(boundary['pass'], boundary)
+        self.assertEqual(boundary['boundary_utc'], boundary['timeout_exit_event_utc'])
+        self.assertTrue(boundary['funding_settled_at_boundary'])
+        self.assertNotEqual(boundary['window_by_close_ms'], boundary['window_by_exit_event_ms'])
+        self.assertEqual(boundary['window_by_exit_event_ms'], boundary['expected_window'])
+        self.assertEqual(boundary['window_trades_total'], 1)
+        terminal = cli.terminal_close_ownership(config)
+        self.assertTrue(terminal['pass'], terminal)
+        self.assertEqual(terminal['window_trades_total'], 1)
+        self.assertEqual(terminal['window_owner'], config['holdout_windows'][-1])
+
+    def test_c4_reconciliation_evidence_files(self):
+        rec = json.loads((self.OUT2 / 'RECONCILIATION.json').read_text(encoding='utf-8'))
+        self.assertTrue(rec['all_pass'], rec)
+        self.assertTrue(rec['scenario_reconciliation']['all_ok'])
+        self.assertTrue(rec['window_boundary_check']['pass'])
+        self.assertTrue(rec['terminal_close_ownership']['pass'])
+        evidence = json.loads((self.OUT2 / 'BN_PERP_02_EVIDENCE.json').read_text(encoding='utf-8'))
+        self.assertTrue(evidence['scenario_reconciliation']['all_ok'])
+        self.assertTrue(evidence['window_boundary_check']['pass'])
 
 
 if __name__ == '__main__':

@@ -1,0 +1,47 @@
+{
+  "task": "BN-PERP-02",
+  "recheck": "独立复验两项整改后复提；新增面向组长的二次复提对接单",
+  "baseline_archive_commit": "11f5eac010f18f75ae21b6757aefdd1debb3e2c7",
+  "candidate_head": "11f5eac010f18f75ae21b6757aefdd1debb3e2c7",
+  "candidate_state": "local uncommitted; not submitted or pushed",
+  "file_sha256": {
+    "backend/perp_research_engine.py": "ece3e9bcab13b962b279d54caa2e4ba17e0533310a78e22dbc57f35abc63314a",
+    "backend/perp_research_cli.py": "bc06571a762974cbea1e2c5275f4a273b06825dea6f1dc750c0512042eb42a58",
+    "backend/tests/test_perp_research.py": "f1ee9b28a5fc7765c4f71a6948f43bf271155ac29fbb886f2bc173bac0a20c44",
+    "docs/perp_research/BN_PERP_02_ATTRIBUTION_SPEC.md": "6b1f3d20b34fb9fd53db8d716d3347f9fd9a25c261ebf31af086171e775df2f3",
+    "docs/perp_research/BN_PERP_02_CONCLUSION.md": "79b2c9512ad99fa7310c46bfca35306213dfbd2f63e399156e79d6a7fcdf021b",
+    "docs/perp_research/BN_PERP_02_SUBMISSION.md": "a3c3705afbeb751ead492ff7f0a446692d17ba0bf915ec584d3291b1058a0890",
+    "docs/perp_research/BN_PERP_02_LEADER_BRIEF.md": "033effc1d718375b3cc360bc546931a2d8482cbd4fc6254399b14bdfcada273a",
+    "docs/perp_research/BN_PERP_02_RECHECK_HANDOFF.md": "b90000e9f7ea86d5caaaa7a758ebe5a0d5d488b2e37b458c6cb5b020724e453d",
+    "docs/perp_research/BN_PERP_02_SELF_TEST_RESULTS.json": "ef563a7d0c16d8c09f9b9b7ac97961c49ddc4e5d6dffdb7deb899380012e343b",
+    "docs/perp_research/perp02_rerun_stdout.json": "e75005d2b1b1be2d12fcc09ef5598cc2599aed9c24a753bdf35c18c8fd41cba0",
+    "docs/perp_research/perp02_recheck_stdout.json": "e75005d2b1b1be2d12fcc09ef5598cc2599aed9c24a753bdf35c18c8fd41cba0",
+    "docs/perp_research/output_perp02/BN_PERP_02_EVIDENCE.json": "bd4aa0bc2902ef6fd8beb6ba996544a8587cb970577ba4e3d4d82359cae927b9",
+    "docs/perp_research/output_perp02/RECONCILIATION.json": "dc1da95e19d041dde5835882cc908446447477761c6f1fad96ef62ee7b5050ea",
+    "docs/perp_research/output_perp02/attribution_groups.csv": "69492a9043fc5fd2514fefa499c5fd6a26927a36a7ce0fa841bbc3ee158ce301",
+    "docs/perp_research/output_perp02/bollinger_funnel.json": "6ac44310cae5cd1e74e6b113547e9cb2c32ee90e7501373b250697a90d3f22e0",
+    "docs/perp_research/output_perp02/cost_breakdown.png": "a900ddedde4818c90997d8007f2a20eebf963cc73065e7503076a43ffdd152df",
+    "docs/perp_research/output_perp02/cost_detail.csv": "9ea7b386faed905ea432d8e7976953d721f2f6b6e8466cac797ebe396c4ef4ce",
+    "docs/perp_research/output_perp02/equity.csv": "10f51a7298ee72027fe0dbedcbd60e7931f74c4c7a2b262156ec4b698f17759b",
+    "docs/perp_research/output_perp02/equity_drawdown.png": "e2e72337ebb29213781d5919b77f592ce0551ded9bcf8804c92d11c8f80c0f62",
+    "docs/perp_research/output_perp02/report.md": "7abfc262d74e2f583eae494c13c5cb92605cb2cbad8c3fbdab208d3ff46bcbdf",
+    "docs/perp_research/output_perp02/result_diff.json": "70fe2670bd370a10fabf6c11a97b3c0e8057e07993012c2b61a87ae855066433",
+    "docs/perp_research/output_perp02/scenario_reconciliation.json": "51c57533e01ba0f25cbf0850f55069cdd21bf146f313eb855a5a225559b5f10b",
+    "docs/perp_research/output_perp02/summary.json": "4a03ad82937ee38ee20bdf4440627ea8380efbc4f32e4d01daf53fd701dd7de0",
+    "docs/perp_research/output_perp02/trades.csv": "d91f7e5f0c4919aa1bba261ee27ab75fae1ea2c577f523c9fa2ae559c70a4b09",
+    "docs/perp_research/output_perp02/variant_selection.json": "0876655be8e43f13db4729b30c4570078a94eebdc2845840bd96f0829f5365ae",
+    "docs/perp_research/output_perp02/window_boundary_check.json": "057f5a1c0a7071623ad943cbf07b526b0a36b7353cd5c3eabd15df3a99cf556d"
+  },
+  "frozen_data_sha256": {
+    "candles_5m.csv": "3cd7dcbf9ca0184ef8bde2b736560beea68fe023d300eff93a8b307fdc4107f3",
+    "candles_15m.csv": "f9cff0da6bad8d0bac3aeb4a9542a7681f9b32662e2bc585ba0650c3dc5adc74",
+    "candles_1h.csv": "c9b7475bf87ca9feee7970df5c7bba21684cec7310d61b198c565d4ab4d66327",
+    "mark_5m.csv": "5e44cc13bd6545db830a52ed75d2b9d6ead08f6ceca7c963b35f4fd11bbdc30b",
+    "funding.csv": "e8865f0fea51b46439df91517f783e9807091ac28357cba1a4f245d1bf095703"
+  },
+  "baseline_candidate_reference": {
+    "path": "docs/perp_research/candidate_version.json",
+    "sha256": "369bbbf441f101e84e175cb5ac3b01a8d9fdca6ae8ff3d76af9cbd67feaefa4e"
+  },
+  "note": "Three engine/CLI/test files intentionally changed from archived BN-PERP-01 candidate; two recheck items fixed (per-scenario attribution groups + exit_event_ms window attribution); archived output/data remain untouched; R08 NOT_RUN."
+}

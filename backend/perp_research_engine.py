@@ -68,7 +68,7 @@ def floor_step(value: float, step: float) -> float:
 
 
 def size_position(equity: float, entry: float, stop: float, cost: CostConfig, rules: RuleConfig,
-                  direction: int = 1):
+                  direction: int = 1, counter: Counter | None = None):
     """Return (quantity, reason) under planned stop-loss, exposure and rule constraints.
 
     F01: the entry price already includes adverse execution slippage. The planned
@@ -86,6 +86,8 @@ def size_position(equity: float, entry: float, stop: float, cost: CostConfig, ru
     by_exposure = equity / (entry * (rules.max_leverage + round_trip))
     raw = min(by_risk, by_exposure)
     qty = floor_step(raw, rules.quantity_step)
+    if counter is not None and qty < raw - 1e-12:
+        counter['quantity_step_floored'] += 1
     if qty < rules.min_quantity:
         return 0.0, 'below_min_quantity'
     if qty * entry < rules.min_notional:
@@ -407,20 +409,37 @@ def replay(candles: list[dict], marks: list[dict], funding: list[dict], signals:
     rejections = Counter()
     cursor = 0
     fund_times = sorted(fund_by_time)
+
+    def apply_funding(through_ms: int) -> None:
+        """Settle every funding event up to through_ms before any same-time trade.
+
+        F10: funding is charged to a position opened strictly before the event.
+        A position that opens at the settlement timestamp is not charged for it.
+        Timeout / end-of-window exits settle funding at their close boundary;
+        intraday stop/target exits keep the M5 bar-open convention.
+        """
+        nonlocal cursor
+        while cursor < len(fund_times) and fund_times[cursor] <= through_ms:
+            when = fund_times[cursor]
+            if position and position.opened_at < when:
+                for row in fund_by_time[when]:
+                    cash_flow = -position.direction * row['rate'] * row['mark_price'] * position.quantity
+                    position.funding += cash_flow
+                    position.funding_events.append({'time': when, 'rate': row['rate'],
+                                                    'mark_price': row['mark_price'], 'cash': cash_flow})
+            cursor += 1
+
     for i, candle in enumerate(candles):
         stamp = int(candle['open_time'])
         if stamp < start or stamp >= end:
             continue
         # Funding at the bar open is applied before any entry at that timestamp.
-        while cursor < len(fund_times) and fund_times[cursor] <= stamp:
-            for row in fund_by_time[fund_times[cursor]]:
-                if position and position.opened_at < fund_times[cursor]:
-                    cash_flow = -position.direction * row['rate'] * row['mark_price'] * position.quantity
-                    position.funding += cash_flow
-                    position.funding_events.append({'time': fund_times[cursor], 'rate': row['rate'],
-                                                    'mark_price': row['mark_price'], 'cash': cash_flow})
-            cursor += 1
+        apply_funding(stamp)
         candidate = signals.get(candles[i - 1]['open_time']) if i else None
+        # A candidate blocked by an open position is counted once, in signal order.
+        if candidate and position is not None:
+            rejections['position_occupied'] += 1
+            candidate = None
         if candidate and position is None:
             direction = 1 if candidate['signal'] == 'BUY_SIGNAL' else -1
             reference = candidate.get('reference', candle['open'])
@@ -442,7 +461,8 @@ def replay(candles: list[dict], marks: list[dict], funding: list[dict], signals:
             if not accepted:
                 pass
             else:
-                quantity, reason = size_position(cash, entry, stop, cost, rules, direction)
+                quantity, reason = size_position(cash, entry, stop, cost, rules, direction,
+                                                  counter=rejections)
                 if reason:
                     rejections[reason] += 1
                 elif not (direction * (entry - stop) > 0 and direction * (target - entry) > 0):
@@ -460,30 +480,43 @@ def replay(candles: list[dict], marks: list[dict], funding: list[dict], signals:
             stop_hit = candle['low'] <= position.stop if side > 0 else candle['high'] >= position.stop
             target_hit = candle['high'] >= position.target if side > 0 else candle['low'] <= position.target
             reason = None
+            exit_event_ms = stamp
+            exit_basis = 'bar_open_trigger'
+            close_boundary = stamp + BAR_MS
             if stop_hit:
                 reason, price = 'stop', (min(candle['open'], position.stop) if side > 0
                                          else max(candle['open'], position.stop))
+                if (side > 0 and candle['open'] <= position.stop) or (side < 0 and candle['open'] >= position.stop):
+                    exit_basis = 'bar_open_gap'
             elif target_hit:
                 reason, price = 'target', position.target
-            elif stamp + BAR_MS >= position.opened_at + position.max_bars * BAR_MS:
+            elif close_boundary >= position.opened_at + position.max_bars * BAR_MS:
                 reason, price = 'timeout', candle['close']
-            elif i == len(candles) - 1 or stamp + BAR_MS >= end:
+                exit_event_ms = min(close_boundary, end)
+                exit_basis = 'close_boundary'
+                # F10: the 24h timeout lands exactly on a settlement boundary in
+                # three archived trades; funding must precede the exit print.
+                apply_funding(exit_event_ms)
+            elif close_boundary >= end or i == len(candles) - 1:
                 reason, price = 'end_of_window', candle['close']
+                exit_event_ms = min(close_boundary, end)
+                exit_basis = 'close_boundary'
+                # F10: settle funding at the close boundary before flattening.
+                apply_funding(exit_event_ms)
             if reason:
                 exit_price = price * (1 - side * cost.execution_rate)
                 exit_fee = cost.fee_rate * exit_price * position.quantity
                 fee = position.entry_fee + exit_fee
-                # F09: execution attribution uses the real simulated fill
-                # references (next M5 open at entry and the raw exit reference),
-                # not the signal reference price. Filled prices already embed
-                # slippage, so execution_cost is an attribution line only.
+                # F09/F10: execution uses the real simulated fill references.
+                # Attribution identity for BN-PERP-02 is stated on RAW prices:
+                # gross = side * (raw exit - raw entry) * qty, and
+                # net = gross - fee - execution + funding.
                 execution = cost.execution_rate * (position.entry_fill_reference + price) * position.quantity
-                gross = side * (exit_price - position.entry) * position.quantity
+                gross = side * (price - position.entry_fill_reference) * position.quantity
                 gap_excess = 0.0
                 if reason == 'stop':
-                    stop_fill = position.stop * (1 - side * cost.execution_rate)
-                    gap_excess = max(0.0, side * (stop_fill - exit_price)) * position.quantity
-                pnl = gross - fee + position.funding
+                    gap_excess = max(0.0, side * (position.stop - price)) * position.quantity
+                pnl = gross - fee - execution + position.funding
                 cash += pnl
                 # F08: the volatility label is the most recently closed M15 bar
                 # at entry time. A bar that closes after the fill can never be
@@ -498,7 +531,8 @@ def replay(candles: list[dict], marks: list[dict], funding: list[dict], signals:
                     'fill_time_utc': iso_ms(position.opened_at), 'fill_ms': position.opened_at,
                     'close_time_utc': iso_ms(stamp), 'close_ms': stamp,
                     'close_bar_end_utc': iso_ms(stamp + BAR_MS), 'close_bar_end_ms': stamp + BAR_MS,
-                    'reason': reason,
+                    'exit_event_utc': iso_ms(exit_event_ms), 'exit_event_ms': exit_event_ms,
+                    'exit_time_basis': exit_basis, 'reason': reason,
                     'quantity': position.quantity, 'reference_price': position.reference,
                     'entry_fill_reference': position.entry_fill_reference,
                     'exit_fill_reference': price,
@@ -574,6 +608,7 @@ def metrics(trades: list[dict], equity: list[dict], *, drop_best: int = 0) -> di
         'expectancy': fmean(values) if values else None,
         'profit_factor': (sum(wins) / abs(sum(losses))) if losses and sum(losses) else ('no_losses' if wins else None),
         'best_trade': max(values) if values else None,
+        'gross_pnl': sum(t.get('gross_pnl', 0.0) for t in trades),
         'fees': sum(t['fee'] for t in trades), 'execution_cost': sum(t['execution_cost'] for t in trades),
         'funding': sum(t['funding'] for t in trades),
         'max_drawdown_usdt': max_dd, 'max_drawdown_pct': max_dd_pct,

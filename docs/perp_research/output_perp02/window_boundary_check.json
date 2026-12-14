@@ -1,0 +1,52 @@
+{
+  "window_boundary": {
+    "boundary_utc": "2026-08-01T00:00:00Z",
+    "timeout_exit_event_utc": "2026-08-01T00:00:00Z",
+    "exit_time_basis": "close_boundary",
+    "reason": "timeout",
+    "close_ms_utc": "2026-07-31T23:55:00Z",
+    "funding_settled_at_boundary": true,
+    "expected_funding": -0.00124,
+    "funding": -0.00124,
+    "window_by_close_ms": "2026-06-01~2026-08-01",
+    "window_by_exit_event_ms": "2026-08-01~2026-10-01",
+    "expected_window": "2026-08-01~2026-10-01",
+    "window_owner": [
+      "2026-08-01",
+      "2026-10-01"
+    ],
+    "window_trades_total": 1,
+    "pass": true,
+    "note": "退出事件恰落在内部双月边界时归属其后的窗口（按 exit_event_ms 半开区间 [start,end)）；同刻先结资金费再成交；该笔只在唯一窗口计一次。",
+    "terminal_close_ownership": {
+      "terminal_exit_utc": "2026-12-01T00:00:00Z",
+      "exit_event_ms": 1796083200000,
+      "reason": "end_of_window",
+      "expected_window": "2026-10-01~2026-12-01",
+      "window_by_close_ms": "2026-10-01~2026-12-01",
+      "window_by_exit_event_ms": "2026-10-01~2026-12-01",
+      "window_owner": [
+        "2026-10-01",
+        "2026-12-01"
+      ],
+      "window_trades_total": 1,
+      "pass": true,
+      "note": "全期末强平的 exit_event_ms 落在最后窗口右边界，半开区间 [start,end) 会判 OUTSIDE，故显式定义归属最后一个窗口，保证每笔只计一次、窗口汇总与总账对平。"
+    }
+  },
+  "terminal_close": {
+    "terminal_exit_utc": "2026-12-01T00:00:00Z",
+    "exit_event_ms": 1796083200000,
+    "reason": "end_of_window",
+    "expected_window": "2026-10-01~2026-12-01",
+    "window_by_close_ms": "2026-10-01~2026-12-01",
+    "window_by_exit_event_ms": "2026-10-01~2026-12-01",
+    "window_owner": [
+      "2026-10-01",
+      "2026-12-01"
+    ],
+    "window_trades_total": 1,
+    "pass": true,
+    "note": "全期末强平的 exit_event_ms 落在最后窗口右边界，半开区间 [start,end) 会判 OUTSIDE，故显式定义归属最后一个窗口，保证每笔只计一次、窗口汇总与总账对平。"
+  }
+}
