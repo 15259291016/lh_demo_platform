@@ -50,6 +50,7 @@ class StrategyStatsService:
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, str], tuple[float, dict]] = {}
         self._cache_ttl = 15.0
+        self._inflight: dict[tuple[str, str], threading.Event] = {}
 
     # ------------------------------------------------------------------
     # magic -> 策略名
@@ -200,6 +201,7 @@ class StrategyStatsService:
                     {
                         "date": _date_of(r["time"]),
                         "position_id": pid,
+                        "magic": magic,
                         "strategy": strategy,
                         "side": side,
                         "closed": closed,
@@ -224,21 +226,31 @@ class StrategyStatsService:
         key = (date_from.strftime("%Y-%m-%d"), date_to.strftime("%Y-%m-%d"))
 
         now = _time.time()
-        with self._lock:
-            hit = self._cache.get(key)
-            # force=True 时跳过缓存：刚开/平仓后前端要立刻看到新记录，
-            # 不能等 15 秒 TTL 过期
-            if hit and not force and now - hit[0] < self._cache_ttl:
-                return hit[1]
+        while True:
+            with self._lock:
+                hit = self._cache.get(key)
+                if hit and not force and now - hit[0] < self._cache_ttl:
+                    return hit[1]
+                inflight = self._inflight.get(key)
+                if inflight is None:
+                    inflight = threading.Event()
+                    self._inflight[key] = inflight
+                    break
+            inflight.wait()
+            force = False
+            now = _time.time()
 
-        built = self._build(date_from, date_to)
-
-        with self._lock:
-            # 只保留最近若干个区间的缓存，避免无限增长
-            if len(self._cache) > 8:
-                self._cache.clear()
-            self._cache[key] = (now, built)
-        return built
+        try:
+            built = self._build(date_from, date_to)
+            with self._lock:
+                if len(self._cache) > 8:
+                    self._cache.clear()
+                self._cache[key] = (_time.time(), built)
+            return built
+        finally:
+            with self._lock:
+                self._inflight.pop(key, None)
+                inflight.set()
 
     # ------------------------------------------------------------------
     # 对外
@@ -263,6 +275,7 @@ class StrategyStatsService:
                 self._empty_day(t["date"]),
             )
             day["trades"] += 1
+            day["closed"] += 1 if t["closed"] else 0
             day["buy"] += 1 if t["side"] == "BUY" else 0
             day["sell"] += 1 if t["side"] == "SELL" else 0
             # 已平仓胜负按"持仓"计一次（完全平仓才算），落在它区间内最后一笔成交日
@@ -283,6 +296,9 @@ class StrategyStatsService:
             day = daily.setdefault(leg["date"], self._empty_day(leg["date"]))
             day["net"] = round(day["net"] + leg["net"], 2)
             day["profit"] = round(day["profit"] + leg["profit"], 2)
+            magic_key = str(leg["magic"])
+            day.setdefault("magic_net", {})
+            day["magic_net"][magic_key] = round(day["magic_net"].get(magic_key, 0.0) + leg["net"], 2)
             ds = day["strategies"].setdefault(leg["strategy"] or UNKNOWN_LABEL, self._empty_day_strategy())
             ds["net"] = round(ds["net"] + leg["net"], 2)
             ds["profit"] = round(ds["profit"] + leg["profit"], 2)
@@ -364,6 +380,7 @@ class StrategyStatsService:
         return {
             "date": date,
             "trades": 0,
+            "closed": 0,
             "buy": 0,
             "sell": 0,
             "profit": 0.0,

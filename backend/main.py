@@ -1241,7 +1241,13 @@ def _principal_cached(force: bool = False) -> float:
 
 def _build_daily_risk_view() -> dict:
     cfg = daily_risk.load_config(force=True)
-    realized_map = exn.get_today_realized_by_magic()
+    stats = stats_svc.summary(days=1)
+    today = daily_risk.today_str()
+    today_summary = next((day for day in stats.get("daily", []) if day.get("date") == today), {})
+    realized_map = {
+        int(magic): float(net)
+        for magic, net in today_summary.get("magic_net", {}).items()
+    }
     floating_map = exn.get_floating_by_magic()
     magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
 
@@ -1266,10 +1272,12 @@ def _build_daily_risk_view() -> dict:
 
     return {
         "ok": True,
-        "today": daily_risk.today_str(),
+        "today": today,
         "principal": round(principal, 2),
         "updated_at": cfg.get("updated_at", ""),
         "strategies": rows,
+        "closed_trades": int(today_summary.get("closed", 0)),
+        "pnl_summary": stats,
     }
 
 

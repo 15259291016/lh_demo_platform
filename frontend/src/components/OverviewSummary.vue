@@ -100,8 +100,6 @@ const loading = ref(false)
 const error = ref('')
 let timer = null
 
-// 手动与策略营收（精简版）：与总览页其他模块同为「今日」口径，取自策略页同一接口
-const pnlDays = 1
 const pnlSummary = ref(null)
 const pnlRows = computed(() => {
   const list = pnlSummary.value?.strategies || []
@@ -135,9 +133,7 @@ function sum(list, key) {
   return list.reduce((acc, r) => acc + Number(r[key] || 0), 0)
 }
 
-// 今日已平仓笔数：单独取 1 天数据，避免覆盖 K 线用的 3 天成交标记
-const todayTrades = ref([])
-const tradeCount = computed(() => todayTrades.value.filter((t) => t.closed).length)
+const tradeCount = computed(() => Number(risk.value?.closed_trades || 0))
 
 const strategyRows = computed(() => {
   const list = exness.strategies || {}
@@ -192,15 +188,12 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [daily, trades, summary] = await Promise.all([
+    const [daily] = await Promise.all([
       api.get('/risk/daily'),
-      api.get('/stats/trades', { params: { days: 1, limit: 500 } }),
-      api.get('/stats/summary', { params: { days: pnlDays } }),
       exness.loadStrategies(),
     ])
     risk.value = daily.data
-    todayTrades.value = trades.data?.trades || []
-    pnlSummary.value = summary.data
+    pnlSummary.value = daily.data?.pnl_summary || null
   } catch (e) {
     error.value = e?.response?.data?.detail ?? e.message
   } finally {

@@ -1141,11 +1141,9 @@ class ExnessService:
                 )
         return daily_risk.principal_from_deals(flows, float(acc.balance))
 
-    def get_today_realized_by_magic(self) -> dict[int, float]:
-        """今日各 magic 的已实现盈亏（仅出场分腿）。"""
-        now = datetime.now()
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        deals = self.get_deal_history(start, now + timedelta(minutes=5))
+    @staticmethod
+    def realized_by_magic(deals: list[dict]) -> dict[int, float]:
+        """从已读取的成交分腿中归集今日已实现盈亏。"""
         out: dict[int, float] = {}
         for d in deals:
             if d["entry"] not in (1, 3):
@@ -1154,6 +1152,13 @@ class ExnessService:
             net = d["profit"] + d["commission"] + d["swap"] + d["fee"]
             out[magic] = round(out.get(magic, 0.0) + net, 2)
         return out
+
+    def get_today_realized_by_magic(self) -> dict[int, float]:
+        """今日各 magic 的已实现盈亏（仅出场分腿）。"""
+        now = datetime.now()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        deals = self.get_deal_history(start, now + timedelta(minutes=5))
+        return self.realized_by_magic(deals)
 
     def get_floating_by_magic(self) -> dict[int, float]:
         """各 magic 当前浮动盈亏。"""
