@@ -46,9 +46,9 @@ class StrategyStatsService:
         self.exn = exn
         self.root_dir = root_dir
         self._lock = threading.Lock()
-        self._cache: dict[tuple[str, str], tuple[float, dict]] = {}
+        self._cache: dict[tuple, tuple[float, dict]] = {}
         self._cache_ttl = 15.0
-        self._inflight: dict[tuple[str, str], threading.Event] = {}
+        self._inflight: dict[tuple, threading.Event] = {}
 
     # ------------------------------------------------------------------
     # magic -> 策略名
@@ -235,7 +235,8 @@ class StrategyStatsService:
         date_from = (date_to - timedelta(days=days - 1)).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        key = (date_from.strftime("%Y-%m-%d"), date_to.strftime("%Y-%m-%d"))
+        account = self.exn._active_cfg()
+        key = (date_from.date(), date_to.date(), account.get("login"), account.get("server"))
 
         now = _time.time()
         while True:
@@ -254,6 +255,8 @@ class StrategyStatsService:
 
         try:
             built = self._build(date_from, date_to)
+            if self.exn._active_cfg() is not account:
+                raise RuntimeError("统计期间 MT5 账户已切换，请重试")
             with self._lock:
                 if len(self._cache) > 8:
                     self._cache.clear()

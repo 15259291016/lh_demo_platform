@@ -1232,6 +1232,9 @@ _DAILY_RISK_LOCK = threading.Lock()
 _DAILY_RISK_SNAPSHOT = None
 _DAILY_RISK_PENDING = False
 _DAILY_RISK_RETRY_AT = 0.0
+_DAILY_SUMMARY_SNAPSHOT = None
+_DAILY_SUMMARY_PENDING = False
+_DAILY_SUMMARY_RETRY_AT = 0.0
 
 
 def _principal_cached(force: bool = False) -> float:
@@ -1286,21 +1289,57 @@ def _daily_risk_snapshot(today: str, needs_pct: bool) -> tuple:
         return snapshot, stale, _DAILY_RISK_PENDING
 
 
+def _refresh_daily_summary(key: tuple) -> None:
+    global _DAILY_SUMMARY_SNAPSHOT, _DAILY_SUMMARY_PENDING, _DAILY_SUMMARY_RETRY_AT
+    cfg = exn._active_cfg()
+    try:
+        if (cfg.get("login"), cfg.get("server")) != key[1:]:
+            return
+        stats = stats_svc.summary(days=1)
+        with _DAILY_RISK_LOCK:
+            if exn._active_cfg() is cfg and daily_risk.today_str() == key[0] and stats["to"] == key[0]:
+                _DAILY_SUMMARY_SNAPSHOT = (key, time.monotonic(), stats)
+    except Exception:
+        logger.exception("刷新今日概览成交汇总失败")
+    finally:
+        with _DAILY_RISK_LOCK:
+            _DAILY_SUMMARY_PENDING = False
+            _DAILY_SUMMARY_RETRY_AT = time.monotonic() + 5
+
+
+def _daily_summary_snapshot(today: str) -> tuple:
+    global _DAILY_SUMMARY_PENDING
+    cfg = exn._active_cfg()
+    key = (today, cfg.get("login"), cfg.get("server"))
+    with _DAILY_RISK_LOCK:
+        snapshot = _DAILY_SUMMARY_SNAPSHOT
+        if snapshot is not None and snapshot[0] != key:
+            snapshot = None
+        now = time.monotonic()
+        stale = snapshot is None or now - snapshot[1] >= 25
+        if stale and not _DAILY_SUMMARY_PENDING and now >= _DAILY_SUMMARY_RETRY_AT:
+            _DAILY_SUMMARY_PENDING = True
+            worker = threading.Thread(target=_refresh_daily_summary, args=(key,),
+                                      daemon=True, name="exness-daily-summary")
+            try:
+                worker.start()
+            except RuntimeError:
+                _DAILY_SUMMARY_PENDING = False
+                logger.exception("启动今日概览刷新失败")
+        return snapshot[2] if snapshot else None, stale, _DAILY_SUMMARY_PENDING
+
+
 def _build_daily_risk_view(include_summary: bool = False) -> dict:
     cfg = daily_risk.load_config(force=True)
     today = daily_risk.today_str()
     needs_pct = any(str(e.get("mode", "")).lower() == "principal_pct"
                     for e in cfg["strategies"].values())
-    stats = stats_svc.summary(days=1) if include_summary else None
-    if stats is None:
-        snapshot, stale, refreshing = _daily_risk_snapshot(today, needs_pct)
-        realized_map, floating_map, principal, status = snapshot[2:] if snapshot else ({}, {}, 0.0, {})
-    else:
+    snapshot, stale, refreshing = _daily_risk_snapshot(today, needs_pct)
+    realized_map, floating_map, principal, status = snapshot[2:] if snapshot else ({}, {}, 0.0, {})
+    stats, summary_stale, summary_refreshing = _daily_summary_snapshot(today) if include_summary else (None, False, False)
+    if stats is not None:
         day = next((row for row in stats["daily"] if row["date"] == today), {})
         realized_map = {int(magic): net for magic, net in day.get("magic_net", {}).items()}
-        floating_map = exn.get_floating_by_magic()
-        principal = _principal_cached() if needs_pct else 0.0
-        status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
     magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
 
     rows = []
@@ -1323,12 +1362,15 @@ def _build_daily_risk_view(include_summary: bool = False) -> dict:
         "principal": round(principal, 2),
         "updated_at": cfg.get("updated_at", ""),
         "strategies": rows,
+        "data_ready": snapshot is not None,
+        "data_stale": stale,
+        "refreshing": refreshing,
     }
-    if stats is not None:
-        result["closed_trades"] = stats["totals"]["closed"]
+    if include_summary:
+        result["closed_trades"] = stats["totals"]["closed"] if stats else None
         result["pnl_summary"] = stats
-    else:
-        result.update(data_ready=snapshot is not None, data_stale=stale, refreshing=refreshing)
+        result["summary_stale"] = summary_stale
+        result["summary_refreshing"] = summary_refreshing
     return result
 
 

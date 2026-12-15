@@ -8,6 +8,9 @@
     </div>
 
     <p v-if="error" class="error-tip">{{ error }}</p>
+    <p v-if="risk?.data_ready === false" class="empty-tip">今日盈亏暂不可用，正在等待后台数据。</p>
+    <p v-else-if="risk?.data_stale" class="empty-tip">当前显示上次成功读取的盈亏。</p>
+    <p v-if="risk?.summary_stale" class="empty-tip">{{ pnlSummary ? '成交统计显示上次成功读取的结果。' : '成交统计暂不可用，正在等待后台数据。' }}</p>
 
     <div class="kpi-row">
       <div class="kpi">
@@ -17,18 +20,18 @@
       </div>
       <div class="kpi" :class="sign(realized)">
         <span class="kpi-label">今日已实现</span>
-        <b class="kpi-value">{{ fmtPnl(realized) }}</b>
-        <em class="kpi-sub">{{ tradeCount }} 笔已平仓</em>
+        <b class="kpi-value">{{ risk?.data_ready === false ? '—' : fmtPnl(realized) }}</b>
+        <em class="kpi-sub">{{ tradeCount ?? '—' }} 笔已平仓</em>
       </div>
       <div class="kpi" :class="sign(floating)">
         <span class="kpi-label">当前浮动</span>
-        <b class="kpi-value">{{ fmtPnl(floating) }}</b>
+        <b class="kpi-value">{{ risk?.data_ready === false ? '—' : fmtPnl(floating) }}</b>
         <em class="kpi-sub">{{ positionCount }} 个持仓</em>
       </div>
       <div class="kpi" :class="sign(total)">
         <span class="kpi-label">今日合计</span>
-        <b class="kpi-value">{{ fmtPnl(total) }}</b>
-        <em class="kpi-sub">止盈目标 {{ fmt(targetTotal) }}</em>
+        <b class="kpi-value">{{ risk?.data_ready === false ? '—' : fmtPnl(total) }}</b>
+        <em class="kpi-sub">止盈目标 {{ risk?.data_ready === false ? '—' : fmt(targetTotal) }}</em>
       </div>
     </div>
 
@@ -50,7 +53,7 @@
       <p class="empty-tip">今日暂无平仓成交</p>
     </div>
 
-    <div class="risk-block" v-if="riskRows.length">
+    <div class="risk-block" v-if="risk?.data_ready !== false && riskRows.length">
       <div class="block-title">单日风控进度</div>
       <div v-for="r in riskRows" :key="r.name" class="risk-row">
         <div class="risk-head">
@@ -88,7 +91,7 @@
 
 <script setup>
 import axios from 'axios'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useExnessStore } from '../stores/exness'
 import { strategyLabel } from '../utils/strategyLabels'
 
@@ -134,7 +137,7 @@ function sum(list, key) {
   return list.reduce((acc, r) => acc + Number(r[key] || 0), 0)
 }
 
-const tradeCount = computed(() => Number(risk.value?.closed_trades || 0))
+const tradeCount = computed(() => risk.value?.closed_trades ?? null)
 
 const strategyRows = computed(() => {
   const list = exness.strategies || {}
@@ -191,10 +194,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [daily] = await Promise.all([
-      api.get('/risk/daily', { params: { include_summary: true } }),
-      exness.loadStrategies(),
-    ])
+    const daily = await api.get('/risk/daily', { params: { include_summary: true } })
     risk.value = daily.data
     pnlSummary.value = daily.data?.pnl_summary || null
   } catch (e) {
@@ -207,8 +207,18 @@ async function load() {
 
 onMounted(() => {
   load()
-  timer = setInterval(load, 15000)
+  let elapsed = 0
+  timer = setInterval(() => {
+    elapsed += 3
+    if (document.visibilityState !== 'visible' || requestPending) return
+    if (risk.value?.refreshing || risk.value?.summary_refreshing || elapsed >= 15) {
+      elapsed = 0
+      load()
+    }
+  }, 3000)
 })
+
+onBeforeUnmount(() => clearInterval(timer))
 
 defineExpose({ reload: load })
 </script>
