@@ -936,14 +936,7 @@ def daily_guard(cfg: BoxHedgeConfig) -> dict:
     realized = _today_realized(cfg)
     floating = sum(float(p.profit) for p in get_positions(cfg))
     entry = daily_risk.get_entry("gold_box_hedge") or {}
-    # 本金基准：硬编码 0 会让「按本金百分比」的配置算出 0 阈值、风控形同失效
-    principal = 0.0
-    try:
-        _acc = mt5.account_info()
-        if _acc is not None:
-            principal = float(_acc.balance or 0.0)
-    except Exception:
-        principal = 0.0
+    principal = daily_risk.strategy_day_balance(mt5) if entry.get("mode") == "principal_pct" else 0.0
     res = daily_risk.evaluate("gold_box_hedge", realized=realized, floating=floating, principal=principal)
     if res["status"] not in ("target", "stop"):
         return res
@@ -998,7 +991,7 @@ def run(cfg: BoxHedgeConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
             time.sleep(max(1.0, cfg.loop_seconds))
             continue
         guard = daily_guard(cfg)
-        if guard["status"] in ("target", "stop"):
+        if guard["status"] in ("target", "stop", "balance_unavailable"):
             time.sleep(max(1.0, cfg.loop_seconds))
             continue
 

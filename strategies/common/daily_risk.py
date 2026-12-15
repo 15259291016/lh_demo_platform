@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime
 from typing import Any, Iterable
 
@@ -29,6 +30,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 RUNTIME_DIR = os.path.join(_ROOT, "runtime")
 CONFIG_PATH = os.path.join(RUNTIME_DIR, "daily_risk.json")
 STATE_PATH = os.path.join(RUNTIME_DIR, "daily_risk_state.json")
+START_BALANCE_PATH = os.path.join(RUNTIME_DIR, "daily_risk_start_balance.json")
 
 # ── 默认策略清单 ────────────────────────────────────────────────────────
 # enabled 默认关闭以外的策略不受影响；金额单位 USD，mode 支持 usd / principal_pct
@@ -236,6 +238,66 @@ def resolve_amount(entry: dict, principal: float, key: str) -> float:
 # ══════════════════════════════════════════════════════════════════════
 # 本金基准
 # ══════════════════════════════════════════════════════════════════════
+_DAILY_BALANCE_CACHE: tuple[tuple, float] | None = None
+_CAPTURED_START_BALANCES: set[tuple] = set()
+_START_BALANCE_LOCK = threading.Lock()
+
+
+def capture_start_balance(account) -> None:
+    """项目本次启动首次连接该账户时，保存当天的风控基准。"""
+    day = today_str()
+    key = (account.login, account.server)
+    with _START_BALANCE_LOCK:
+        if key in _CAPTURED_START_BALANCES:
+            return
+        saved = _read_json(START_BALANCE_PATH) or {}
+        accounts = saved.get("accounts", {}) if saved.get("date") == day else {}
+        accounts[f"{account.server}:{account.login}"] = round(max(0.0, account.balance), 2)
+        _atomic_write(START_BALANCE_PATH, {"date": day, "accounts": accounts})
+        _CAPTURED_START_BALANCES.add(key)
+
+
+def day_opening_balance(mt5) -> float:
+    """用当前余额减去今天的账面变动，还原当日零点余额。"""
+    global _DAILY_BALANCE_CACHE
+    now = datetime.now()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    before = mt5.account_info()
+    if before is None:
+        raise RuntimeError("读取账户余额失败")
+    key = (before.login, before.server, now.date())
+    startup = _read_json(START_BALANCE_PATH) or {}
+    if startup.get("date") == now.date().isoformat():
+        value = startup.get("accounts", {}).get(f"{before.server}:{before.login}")
+        if value is not None:
+            return float(value)
+    cached = _DAILY_BALANCE_CACHE
+    if cached is not None and cached[0] == key:
+        return cached[1]
+
+    start_ts = int(start.timestamp())
+    end_ts = int(now.replace(hour=23, minute=59, second=59).timestamp())
+    deals = mt5.history_deals_get(start_ts, end_ts)
+    after = mt5.account_info()
+    if (deals is None or after is None or
+            (after.login, after.server, after.balance) != (before.login, before.server, before.balance)
+            or datetime.now().date() != now.date()):
+        raise RuntimeError("读取期间账户或余额发生变化，或当日成交不可用")
+    # 信用额度单独记在 account.credit，不属于 account.balance。
+    delta = sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)
+                for d in deals if d.type != mt5.DEAL_TYPE_CREDIT and start_ts <= d.time <= end_ts)
+    value = round(max(0.0, before.balance - delta), 2)
+    _DAILY_BALANCE_CACHE = (key, value)
+    return value
+
+
+def strategy_day_balance(mt5) -> float:
+    try:
+        return day_opening_balance(mt5)
+    except RuntimeError:
+        return 0.0
+
+
 def principal_from_deals(deals: Iterable[dict], current_balance: float) -> float:
     """推算本金基准：最近一次入金/出金之后的基准余额。
 
@@ -286,6 +348,10 @@ def evaluate(
     if not entry.get("enabled", False):
         status = "disabled"
         reason = "未启用单日止盈止损"
+    elif (entry["mode"] == "principal_pct" and principal <= 0
+          and (entry["target"] > 0 or entry["stop"] > 0)):
+        status = "balance_unavailable"
+        reason = "当日期初余额不可用，等待后重试"
     else:
         # 止损优先判定：同一轮同时满足时按风险侧处理
         if stop_usd > 0 and total <= -stop_usd:

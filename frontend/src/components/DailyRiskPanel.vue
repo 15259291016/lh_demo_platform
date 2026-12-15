@@ -3,7 +3,7 @@
     <div class="card-header">
       <h2>单日止盈止损</h2>
       <span v-if="risk.view && risk.view.principal > 0" class="principal">
-        本金基准 {{ risk.view.principal.toFixed(2) }} USD
+        当日余额基准 {{ risk.view.principal.toFixed(2) }} USD
       </span>
     </div>
 
@@ -53,7 +53,7 @@
             <td>
               <select v-model="risk.draft[s.name].mode" :disabled="!risk.draft[s.name].enabled">
                 <option value="usd">固定金额</option>
-                <option value="principal_pct">本金百分比</option>
+                <option value="principal_pct">余额基准百分比</option>
               </select>
             </td>
             <td>
@@ -67,7 +67,7 @@
                 />
                 <span class="unit">{{ unitOf(s.name) }}</span>
               </div>
-              <div class="usd-tip">= {{ risk.toUsd(s.name, 'target').toFixed(2) }} USD</div>
+              <div class="usd-tip">{{ thresholdText(s.name, 'target') }}</div>
             </td>
             <td>
               <div class="input-wrap">
@@ -80,7 +80,7 @@
                 />
                 <span class="unit">{{ unitOf(s.name) }}</span>
               </div>
-              <div class="usd-tip">= {{ risk.toUsd(s.name, 'stop').toFixed(2) }} USD</div>
+              <div class="usd-tip">{{ thresholdText(s.name, 'stop') }}</div>
             </td>
           </template>
           <template v-else>
@@ -145,16 +145,23 @@ function unitOf(name) {
   return risk.draft[name]?.mode === 'principal_pct' ? '%' : 'USD'
 }
 
+function thresholdText(name, key) {
+  if (risk.draft[name]?.mode === 'principal_pct' && !(risk.view?.principal > 0)) return '余额基准待获取'
+  return `= ${risk.toUsd(name, key).toFixed(2)} USD`
+}
+
 function badgeText(s) {
   if (s.locked) return s.locked_kind === 'target' ? '已止盈锁定' : '已止损锁定'
   if (s.status === 'target') return '触发止盈'
   if (s.status === 'stop') return '触发止损'
+  if (s.status === 'balance_unavailable') return '余额基准不可用'
   if (!s.enabled) return '不限制'
   return '正常'
 }
 
 function badgeClass(s) {
   if (s.locked || s.status === 'target' || s.status === 'stop') return 'badge-stop'
+  if (s.status === 'balance_unavailable') return 'badge-off'
   if (!s.enabled) return 'badge-off'
   return 'badge-ok'
 }

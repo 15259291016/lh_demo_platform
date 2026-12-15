@@ -1674,57 +1674,8 @@ def get_strategy_rounds(cfg: FunConfig, days_back: int = 10) -> Optional[list]:
     return rounds
 
 
-_PRINCIPAL_CACHE: dict = {"ts": 0.0, "value": 0.0, "source": ""}
-_PRINCIPAL_TTL: float = 300.0   # 本金基线缓存 5 分钟
-
-
-def get_principal(cfg: FunConfig, force: bool = False) -> float:
-    """本金基准（用于「按本金比例」的日风控）。
-
-    为什么不用净值：净值会随浮亏/已实现盈亏即时变化，按净值百分比算上限
-    会「越亏上限越小」，等于变相放大风险。本金在一轮资金周期内是固定的。
-
-    优先级：
-      1. 最近一次入金/出金发生后的基准余额
-         = 当前余额 - 该时点之后的全部交易净额
-      2. 当前余额（兜底）
-    """
-    now_ts = time.time()
-    if (not force and _PRINCIPAL_CACHE["value"] > 0
-            and now_ts - _PRINCIPAL_CACHE["ts"] < _PRINCIPAL_TTL):
-        return float(_PRINCIPAL_CACHE["value"])
-
-    ai = mt5.account_info()
-    balance = float(ai.balance) if ai else 0.0
-    value = 0.0
-    source = "balance"
-
-    try:
-        deals = mt5.history_deals_get(datetime(2015, 1, 1),
-                                      datetime.now() + timedelta(days=1))
-        if deals:
-            bal_deals = [d for d in deals if int(getattr(d, "type", -1)) == mt5.DEAL_TYPE_BALANCE]
-            if bal_deals:
-                last_ts = max(int(d.time) for d in bal_deals)
-                after = sum(_deal_net(d) for d in deals
-                            if int(getattr(d, "type", -1)) != mt5.DEAL_TYPE_BALANCE
-                            and int(d.time) > last_ts)
-                value = round(balance - after, 2)
-                source = "last_deposit"
-            else:
-                trade_net = sum(_deal_net(d) for d in deals
-                                if int(getattr(d, "type", -1)) != mt5.DEAL_TYPE_BALANCE)
-                value = round(balance - trade_net, 2)
-                source = "since_inception"
-    except Exception as exc:
-        print(f"  [本金] 读取入金记录失败，回退当前余额: {exc}")
-
-    if value <= 0:
-        value = balance
-        source = "balance"
-
-    _PRINCIPAL_CACHE.update({"ts": now_ts, "value": value, "source": source})
-    return value
+def get_principal(cfg: FunConfig) -> float:
+    return daily_risk.strategy_day_balance(mt5)
 
 
 def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
@@ -1871,7 +1822,7 @@ def daily_risk_check(cfg: FunConfig) -> tuple:
 
     # 触及阈值则强平并锁单
     res = check_daily_target_stop(cfg)
-    if res["status"] in ("target", "stop"):
+    if res["status"] in ("target", "stop", "balance_unavailable"):
         return False, res["reason"]
 
     if STAT.cooldown_until is not None and datetime.now() < STAT.cooldown_until:

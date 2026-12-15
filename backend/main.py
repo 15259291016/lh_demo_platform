@@ -1227,7 +1227,6 @@ def exness_stats_trades(
 # ══════════════════════════════════════════════════════════════════════════
 # 单日止盈止损（按策略配置，供前端面板读写）
 # ══════════════════════════════════════════════════════════════════════════
-_PRINCIPAL_CACHE = {"ts": 0.0, "value": 0.0, "account": None}
 _DAILY_RISK_LOCK = threading.Lock()
 _DAILY_RISK_SNAPSHOT = None
 _DAILY_RISK_PENDING = False
@@ -1235,19 +1234,6 @@ _DAILY_RISK_RETRY_AT = 0.0
 _DAILY_SUMMARY_SNAPSHOT = None
 _DAILY_SUMMARY_PENDING = False
 _DAILY_SUMMARY_RETRY_AT = 0.0
-
-
-def _principal_cached(force: bool = False) -> float:
-    global _PRINCIPAL_CACHE
-    cfg = exn._active_cfg()
-    account = (cfg.get("login"), cfg.get("server"))
-    cache = _PRINCIPAL_CACHE
-    if not force and cache["account"] == account and time.monotonic() - cache["ts"] < 120:
-        return cache["value"]
-    value = float(exn.get_principal())
-    if exn._active_cfg() is cfg:
-        _PRINCIPAL_CACHE = {"ts": time.monotonic(), "value": value, "account": account}
-    return value
 
 
 def _refresh_daily_risk_snapshot(key: tuple, needs_pct: bool) -> None:
@@ -1258,7 +1244,7 @@ def _refresh_daily_risk_snapshot(key: tuple, needs_pct: bool) -> None:
             return
         realized = exn.get_today_realized_by_magic()
         floating = exn.get_floating_by_magic()
-        principal = _principal_cached() if needs_pct else 0.0
+        principal = exn.get_principal() if needs_pct else 0.0
         status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
         snapshot = (key, time.monotonic(), realized, floating, principal, status)
         with _DAILY_RISK_LOCK:

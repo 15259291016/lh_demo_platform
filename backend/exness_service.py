@@ -249,8 +249,11 @@ class ExnessService:
             self._connected = False
         self._ensure_connected()
         acc = mt5.account_info()
+        if acc is None:
+            raise RuntimeError("无法读取项目启动时的 MT5 账户余额")
+        daily_risk.capture_start_balance(acc)
         return {
-            "login": acc.login if acc else int(login),
+            "login": acc.login,
             "server": server,
             "ok": True,
         }
@@ -1125,31 +1128,9 @@ class ExnessService:
         rows.sort(key=lambda r: (r["time"], r["ticket"]))
         return rows
 
-    def get_principal(self, lookback_days: int = 365) -> float:
-        """推算本金基准 = 最近一次出入金之后的基准余额。
-
-        该账户历史净入金可能为负（出入金混用），因此不能用净入金直接当本金。
-        """
+    def get_principal(self) -> float:
         self._ensure_connected()
-        acc = mt5.account_info()
-        if acc is None:
-            raise RuntimeError("读取账户信息失败")
-
-        now = datetime.now()
-        deals = mt5.history_deals_get(now - timedelta(days=lookback_days), now + timedelta(minutes=5)) or []
-        flows: list[dict] = []
-        for d in deals:
-            if d.type == mt5.DEAL_TYPE_BALANCE:
-                flows.append({"kind": "balance", "time": int(d.time), "net": float(d.profit)})
-            elif d.type in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
-                flows.append(
-                    {
-                        "kind": "trade",
-                        "time": int(d.time),
-                        "net": float(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)),
-                    }
-                )
-        return daily_risk.principal_from_deals(flows, float(acc.balance))
+        return daily_risk.day_opening_balance(mt5)
 
     @staticmethod
     def realized_by_magic(deals: list[dict]) -> dict[int, float]:

@@ -679,14 +679,11 @@ def daily_guard(cfg: dict, magic: int, virtual_state: dict) -> bool:
         return True
     realized = _today_realized(magic)
     floating = sum(float(p.profit) for p in get_positions(cfg, magic)) if not cfg["dry_run"] else 0.0
-    principal = 0.0
-    try:
-        acc = mt5.account_info()
-        if acc is not None:
-            principal = float(acc.balance or 0.0)
-    except Exception:
-        principal = 0.0
+    entry = daily_risk.get_entry(STRATEGY_NAME) or {}
+    principal = daily_risk.strategy_day_balance(mt5) if entry.get("mode") == "principal_pct" else 0.0
     res = daily_risk.evaluate(STRATEGY_NAME, realized=realized, floating=floating, principal=principal)
+    if res["status"] == "balance_unavailable":
+        return True
     if res["status"] not in ("target", "stop"):
         return False
     label = "单日止盈" if res["status"] == "target" else "单日止损"
