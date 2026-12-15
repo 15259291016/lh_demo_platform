@@ -15,6 +15,8 @@
     <p v-if="risk.error" class="error-tip">{{ risk.error }}</p>
     <p v-else-if="risk.loading && !risk.view" class="empty-tip">加载中…</p>
     <p v-else-if="savedTip" class="saved-tip">{{ savedTip }}</p>
+    <p v-if="risk.view?.data_ready === false" class="hint">配置已加载，盈亏和运行状态暂不可用，正在等待后台数据。</p>
+    <p v-else-if="risk.view?.data_stale" class="hint">当前显示上次成功读取的数据，后台正在更新。</p>
 
     <table v-if="risk.view">
       <thead>
@@ -39,7 +41,7 @@
       <tbody>
         <tr v-for="s in risk.view.strategies" :key="s.name">
           <td>
-            <span class="run-dot" :class="{ on: s.running }" :title="s.running ? '策略运行中' : '策略未运行'"></span>
+            <span v-if="risk.view.data_ready !== false" class="run-dot" :class="{ on: s.running }" :title="s.running ? '策略运行中' : '策略未运行'"></span>
             {{ s.label }}
             <span class="name-sub">{{ s.name }}</span>
           </td>
@@ -85,11 +87,12 @@
             <td colspan="4" class="muted">—</td>
           </template>
 
-          <td class="mono" :class="pnlClass(s.realized)">{{ fmtMoney(s.realized) }}</td>
-          <td class="mono" :class="pnlClass(s.floating)">{{ fmtMoney(s.floating) }}</td>
-          <td class="mono" :class="pnlClass(s.total)"><b>{{ fmtMoney(s.total) }}</b></td>
+          <td class="mono" :class="pnlClass(s.realized)">{{ risk.view.data_ready === false ? '—' : fmtMoney(s.realized) }}</td>
+          <td class="mono" :class="pnlClass(s.floating)">{{ risk.view.data_ready === false ? '—' : fmtMoney(s.floating) }}</td>
+          <td class="mono" :class="pnlClass(s.total)"><b>{{ risk.view.data_ready === false ? '—' : fmtMoney(s.total) }}</b></td>
           <td>
-            <span class="badge" :class="badgeClass(s)">{{ badgeText(s) }}</span>
+            <span v-if="s.locked || risk.view.data_ready !== false" class="badge" :class="badgeClass(s)">{{ badgeText(s) }}</span>
+            <span v-else class="muted">—</span>
             <div v-if="s.locked && s.locked_at" class="lock-time">{{ s.locked_at.slice(11) }}</div>
           </td>
           <td>
@@ -178,11 +181,16 @@ async function onResume(s) {
 
 let timer = null
 
-onMounted(async () => {
-  await risk.load()
+onMounted(() => {
+  risk.load()
+  let elapsed = 0
   timer = setInterval(() => {
-    if (document.visibilityState === 'visible' && !risk.dirty) risk.load(true)
-  }, 30000)
+    elapsed += 3
+    if (document.visibilityState === 'visible' && !risk.dirty && (risk.view?.refreshing || elapsed >= 30)) {
+      elapsed = 0
+      risk.load(true)
+    }
+  }, 3000)
 })
 
 onBeforeUnmount(() => {

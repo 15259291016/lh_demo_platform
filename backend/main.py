@@ -1227,33 +1227,81 @@ def exness_stats_trades(
 # ══════════════════════════════════════════════════════════════════════════
 # 单日止盈止损（按策略配置，供前端面板读写）
 # ══════════════════════════════════════════════════════════════════════════
-_PRINCIPAL_CACHE = {"ts": 0.0, "value": 0.0}
+_PRINCIPAL_CACHE = {"ts": 0.0, "value": 0.0, "account": None}
+_DAILY_RISK_LOCK = threading.Lock()
+_DAILY_RISK_SNAPSHOT = None
+_DAILY_RISK_PENDING = False
+_DAILY_RISK_RETRY_AT = 0.0
 
 
 def _principal_cached(force: bool = False) -> float:
-    now = time.time()
-    if not force and _PRINCIPAL_CACHE["value"] > 0 and now - _PRINCIPAL_CACHE["ts"] < 120:
-        return _PRINCIPAL_CACHE["value"]
+    global _PRINCIPAL_CACHE
+    cfg = exn._active_cfg()
+    account = (cfg.get("login"), cfg.get("server"))
+    cache = _PRINCIPAL_CACHE
+    if not force and cache["account"] == account and time.monotonic() - cache["ts"] < 120:
+        return cache["value"]
     value = float(exn.get_principal())
-    _PRINCIPAL_CACHE.update({"ts": now, "value": value})
+    if exn._active_cfg() is cfg:
+        _PRINCIPAL_CACHE = {"ts": time.monotonic(), "value": value, "account": account}
     return value
+
+
+def _refresh_daily_risk_snapshot(key: tuple, needs_pct: bool) -> None:
+    global _DAILY_RISK_SNAPSHOT, _DAILY_RISK_PENDING, _DAILY_RISK_RETRY_AT
+    try:
+        cfg = exn._active_cfg()
+        if (cfg.get("login"), cfg.get("server")) != key[1:3]:
+            return
+        realized = exn.get_today_realized_by_magic()
+        floating = exn.get_floating_by_magic()
+        principal = _principal_cached() if needs_pct else 0.0
+        status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
+        snapshot = (key, time.monotonic(), realized, floating, principal, status)
+        with _DAILY_RISK_LOCK:
+            if exn._active_cfg() is cfg and daily_risk.today_str() == key[0]:
+                _DAILY_RISK_SNAPSHOT = snapshot
+    except Exception:
+        logger.exception("刷新单日风控行情快照失败")
+    finally:
+        with _DAILY_RISK_LOCK:
+            _DAILY_RISK_RETRY_AT = time.monotonic() + 5
+            _DAILY_RISK_PENDING = False
+
+
+def _daily_risk_snapshot(today: str, needs_pct: bool) -> tuple:
+    global _DAILY_RISK_PENDING
+    account = exn._active_cfg()
+    key = (today, account.get("login"), account.get("server"), needs_pct)
+    with _DAILY_RISK_LOCK:
+        snapshot = _DAILY_RISK_SNAPSHOT
+        if snapshot is not None and snapshot[0] != key:
+            snapshot = None
+        now = time.monotonic()
+        stale = snapshot is None or now - snapshot[1] >= 25
+        if stale and not _DAILY_RISK_PENDING and now >= _DAILY_RISK_RETRY_AT:
+            _DAILY_RISK_PENDING = True
+            threading.Thread(target=_refresh_daily_risk_snapshot, args=(key, needs_pct),
+                             daemon=True, name="exness-daily-risk").start()
+        return snapshot, stale, _DAILY_RISK_PENDING
 
 
 def _build_daily_risk_view(include_summary: bool = False) -> dict:
     cfg = daily_risk.load_config(force=True)
     today = daily_risk.today_str()
+    needs_pct = any(str(e.get("mode", "")).lower() == "principal_pct"
+                    for e in cfg["strategies"].values())
     stats = stats_svc.summary(days=1) if include_summary else None
     if stats is None:
-        realized_map = exn.get_today_realized_by_magic()
+        snapshot, stale, refreshing = _daily_risk_snapshot(today, needs_pct)
+        realized_map, floating_map, principal, status = snapshot[2:] if snapshot else ({}, {}, 0.0, {})
     else:
         day = next((row for row in stats["daily"] if row["date"] == today), {})
         realized_map = {int(magic): net for magic, net in day.get("magic_net", {}).items()}
-    floating_map = exn.get_floating_by_magic()
+        floating_map = exn.get_floating_by_magic()
+        principal = _principal_cached() if needs_pct else 0.0
+        status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
     magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
-
-    needs_pct = any(str(e.get("mode", "")).lower() == "principal_pct"
-                    for e in cfg["strategies"].values())
-    principal = _principal_cached() if needs_pct else 0.0
 
     rows = []
     for name, entry in cfg["strategies"].items():
@@ -1265,7 +1313,6 @@ def _build_daily_risk_view(include_summary: bool = False) -> dict:
         rows.append(view)
 
     # 运行状态一并返回，前端可直接显示
-    status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
     running = {k: bool(v.get("running")) for k, v in status.items()}
     for row in rows:
         row["running"] = running.get(row["name"], False)
@@ -1280,6 +1327,8 @@ def _build_daily_risk_view(include_summary: bool = False) -> dict:
     if stats is not None:
         result["closed_trades"] = stats["totals"]["closed"]
         result["pnl_summary"] = stats
+    else:
+        result.update(data_ready=snapshot is not None, data_stale=stale, refreshing=refreshing)
     return result
 
 
