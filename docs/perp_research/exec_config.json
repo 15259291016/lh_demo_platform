@@ -1,0 +1,58 @@
+{
+  "schema_version": "bn-perp-03-exec-stage1-v1",
+  "stage": "stage1_engineering",
+  "instrument": "BTCUSDT USD-M perpetual",
+  "baseline_archive": "8263c4f",
+  "initial_balance": 500.0,
+  "max_leverage": 1.0,
+  "data": {
+    "official_aggtrade_zip": "docs/perp_research/raw_perp03/BTCUSDT-aggTrades-2026-11-30.zip",
+    "official_aggtrade_url": "https://data.binance.vision/data/futures/um/daily/aggTrades/BTCUSDT/BTCUSDT-aggTrades-2026-11-30.zip",
+    "aggtrade_sha256": "a73e9ce3202125d982c2285b6b4d08706e7a6abc718262dc8a62498900a89bfa",
+    "frozen_kline_dir": "docs/perp_research/data",
+    "sample_date": "2026-11-30",
+    "sample_window_utc": ["2026-11-30T00:00:00Z", "2026-12-01T00:00:00Z"],
+    "source_tag_official": "official_futures_um_aggTrades",
+    "source_tag_synthetic": "synthetic_orderbook_derived_from_official_aggTrades",
+    "spot_stream_included": false,
+    "spot_stream_note": "data-stream.binance.vision /ws/ returns spot BTCUSDT (~47xxx), not USD-M perpetual; excluded from perpetual matching."
+  },
+  "rules": {
+    "price_step": 0.1,
+    "quantity_step": 0.001,
+    "min_quantity": 0.001,
+    "min_notional": 5.0,
+    "risk_fraction": 0.005,
+    "source": "explicit research assumption (static)",
+    "assumption_basis": "fapi.binance.com /fapi/v1/exchangeInfo returned 502 in this environment on 2026-12-14; values mirror the BN-PERP-02 frozen research_config.json to keep position sizing comparable. Not fetched from live exchangeInfo."
+  },
+  "fees": {
+    "base": {"maker_fee_rate": 0.0002, "taker_fee_rate": 0.0005, "source": "explicit research assumption"},
+    "stress": {"maker_fee_rate": 0.0004, "taker_fee_rate": 0.00075, "source": "explicit research assumption"},
+    "assumption_basis": "No verified account fee schedule available (fapi 502). Base mirrors BN-PERP-02 base taker 0.0005; maker set below taker as a documented assumption. Stress           mirrors BN-PERP-02 stress taker 0.00075. All fees are simulated, not measured."
+  },
+  "execution": {
+    "submit_latency_ms": {"base": 250, "stress": 500},
+    "passive_wait_ms": 5000,
+    "queue_front_multiplier": {"base": 1.0, "stress": 2.0},
+    "half_spread_ticks": 1,
+    "depth_per_level_btc": 0.5,
+    "visible_levels": 5,
+    "assumption_basis": "Stage-1 explicit assumptions per Spec D02 (250/500 ms, 5 s wait, 2x stress queue). Synthetic orderbook mid is derived from official aggTrades print price; spread/depth are simulated because official historical packages contain no orderbook depth snapshots."
+  },
+  "signal": {
+    "generator": "backend/perp_research_engine.py::signals_fast",
+    "cross_check": "strategies/binance/btc_perpetual/main.py::snapshot",
+    "strategy_key": "fast_attack",
+    "note": "Same closed-K-line fast-attack signals drive both paths; only entry execution differs. Exit model is the shared active-taker model."
+  },
+  "gate": {
+    "min_trades": 30,
+    "min_positive_windows": 2,
+    "require_base_and_stress_positive": true,
+    "max_drawdown_pct": 10,
+    "drop_best": 2,
+    "note": "Existing Demo gate retained. Stage 1 is engineering validation only; gate not evaluated for strategy admission."
+  },
+  "r08": "NOT_RUN"
+}

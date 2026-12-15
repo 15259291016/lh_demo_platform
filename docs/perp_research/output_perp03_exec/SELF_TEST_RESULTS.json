@@ -1,0 +1,38 @@
+{
+  "task": "BN-PERP-03-EXEC stage1",
+  "A01": {
+    "subject": "断线缺序与补快照",
+    "result": "PASS",
+    "evidence": "perp03_exec_data.reconnect_sample isolated synthetic stream",
+    "live_perpetual": "BLOCKED - see BLOCKED_live_perpetual.json"
+  },
+  "A02": {
+    "subject": "排队与时序边界",
+    "result": "PASS",
+    "cases": [
+      "touch_without_valid_fill",
+      "wrong_aggressor_direction",
+      "pre_submit_message",
+      "partial_fill",
+      "expire_cancel_remainder",
+      "depth_insufficient"
+    ],
+    "evidence": "perp03_exec_engine active_taker_fill / passive_maker_fill pure functions"
+  },
+  "A03": {
+    "subject": "逐笔与分组对账",
+    "result": "PASS",
+    "note": "per-signal and four-way reconciliation recomputed from signal_fills.csv"
+  },
+  "A04": {
+    "subject": "空目录复现",
+    "result": "PASS",
+    "evidence": "second empty-dir run byte-identical on ledger/reconciliation/manifest/gap/BLOCKED/report; summary differs only by generated_at"
+  },
+  "totals": {
+    "targeted": "6/6 OK",
+    "A01-A04": "all PASS"
+  },
+  "stage": "stage1_engineering",
+  "r08": "NOT_RUN"
+}

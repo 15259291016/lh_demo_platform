@@ -1,0 +1,117 @@
+{
+  "stage": "stage1_engineering",
+  "sample_date": "2026-11-30",
+  "signal_count": 6,
+  "scenarios": {
+    "base": {
+      "paths": {
+        "active": {
+          "signals": 6,
+          "filled": 6,
+          "fill_rate_by_signal": 1.0,
+          "filled_qty": 0.018,
+          "desired_qty": 0.018,
+          "gross_pnl": 0.142353,
+          "total_fee": 1.604636,
+          "net_pnl_by_fills": -1.462283,
+          "net_pnl_by_signal": -1.462283,
+          "waiting_ms_avg": 0.0
+        },
+        "passive": {
+          "signals": 6,
+          "filled": 2,
+          "fill_rate_by_signal": 0.333333,
+          "filled_qty": 0.0045,
+          "desired_qty": 0.018,
+          "gross_pnl": -1.167116,
+          "total_fee": 0.324549,
+          "net_pnl_by_fills": -1.491665,
+          "net_pnl_by_signal": -1.491665,
+          "waiting_ms_avg": 250.0
+        }
+      },
+      "cost_saved_fee_usdt": 1.280087,
+      "missed_fills_count": 4,
+      "net_improvement_by_fills": -0.029382,
+      "net_improvement_by_signal": -0.029382,
+      "four_way": {
+        "both": {
+          "count": 2,
+          "active_net": -2.066234,
+          "passive_net": -1.491665
+        },
+        "active_only": {
+          "count": 4,
+          "active_net": 0.603951,
+          "passive_net": 0.0
+        },
+        "passive_only": {
+          "count": 0,
+          "active_net": 0.0,
+          "passive_net": 0.0
+        },
+        "neither": {
+          "count": 0,
+          "active_net": 0.0,
+          "passive_net": 0.0
+        }
+      }
+    },
+    "stress": {
+      "paths": {
+        "active": {
+          "signals": 6,
+          "filled": 6,
+          "fill_rate_by_signal": 1.0,
+          "filled_qty": 0.018,
+          "desired_qty": 0.018,
+          "gross_pnl": 0.142953,
+          "total_fee": 2.406935,
+          "net_pnl_by_fills": -2.263982,
+          "net_pnl_by_signal": -2.263982,
+          "waiting_ms_avg": 0.0
+        },
+        "passive": {
+          "signals": 6,
+          "filled": 2,
+          "fill_rate_by_signal": 0.333333,
+          "filled_qty": 0.0045,
+          "desired_qty": 0.018,
+          "gross_pnl": -1.150316,
+          "total_fee": 0.513899,
+          "net_pnl_by_fills": -1.664215,
+          "net_pnl_by_signal": -1.664215,
+          "waiting_ms_avg": 250.0
+        }
+      },
+      "cost_saved_fee_usdt": 1.893036,
+      "missed_fills_count": 4,
+      "net_improvement_by_fills": 0.599767,
+      "net_improvement_by_signal": 0.599767,
+      "four_way": {
+        "both": {
+          "count": 2,
+          "active_net": -2.32008,
+          "passive_net": -1.664215
+        },
+        "active_only": {
+          "count": 4,
+          "active_net": 0.056098,
+          "passive_net": 0.0
+        },
+        "passive_only": {
+          "count": 0,
+          "active_net": 0.0,
+          "passive_net": 0.0
+        },
+        "neither": {
+          "count": 0,
+          "active_net": 0.0,
+          "passive_net": 0.0
+        }
+      }
+    }
+  },
+  "note": "Cost saved is fee difference on actually filled orders; missed fills are the active-minus-passive filled-signal count; by-signal net counts unfilled as zero. Stage 1 uses synthetic orderbook; not a strategy admission result.",
+  "r08": "NOT_RUN"
+}

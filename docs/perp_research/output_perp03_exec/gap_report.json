@@ -1,0 +1,20 @@
+{
+  "count": 2207220,
+  "first_transact_ms": 1795996800164,
+  "last_transact_ms": 1796083199802,
+  "first_agg_id": 3557517667,
+  "last_agg_id": 3559724886,
+  "id_span": 2207220,
+  "id_reversals": 0,
+  "time_reversals": 0,
+  "duplicate_ids": 0,
+  "contiguous_id_gaps": 0,
+  "id_gap_samples": [],
+  "missing_ids_in_span": 0,
+  "direction_counts": {
+    "MAKER_SELL": 1103783,
+    "TAKER_BUY": 1103437
+  },
+  "same_millisecond_pairs": 1439617,
+  "note": "is_buyer_maker=true means the buyer was the maker, i.e. the aggressive side was a SELL; false means aggressive BUY. Same-millisecond events keep their file (receipt) order."
+}

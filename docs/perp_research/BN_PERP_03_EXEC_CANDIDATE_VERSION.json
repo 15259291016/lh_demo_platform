@@ -1,0 +1,31 @@
+{
+  "task": "BN-PERP-03-EXEC",
+  "stage": "stage1_engineering",
+  "baseline_archive": "8263c4f6b640882cf6b404a277648442e7c3e799",
+  "candidate_state": "local uncommitted; not submitted or pushed",
+  "file_sha256": {
+    "backend/perp03_exec_data.py": "7b178e51719cc1d07a30ed51480e6ffa029e15823953b4790b706d578d88cbe6",
+    "backend/perp03_exec_engine.py": "802247f29214c334fda5da0f50fba583b9e598f0e6bb551f60572808479ad86d",
+    "backend/perp03_exec_cli.py": "82f9490aaa8744b5913b4c95129a0e8067d0998e0439354fc56833d6dc137b2e",
+    "backend/tests/test_perp03_exec.py": "27d40986f92715f632bf2e2c353eaa23f37ed1ec69470cee12ce96cf8159382e",
+    "docs/perp_research/exec_config.json": "cc55acc100a362b2c7f55062916a3339b71f4ae9b9ccadfdbf1db7805d0a9141",
+    "docs/perp_research/BN_PERP_03_EXECUTION_HANDOFF.md": "79f35490ac6530287f03785060e09ed4109028282867195b85f8c419c2400461",
+    "docs/perp_research/BN_PERP_03_EXEC_CONCLUSION.md": "401fe752740f167e0ef45f5079e17866e97c848dc664dc4657efc100fa2228b5",
+    "docs/perp_research/output_perp03_exec/BLOCKED_live_perpetual.json": "2fb2aa15c9e67800357a626acbb516b60cc53c6a8cbd1605bd012a81793d3f3d",
+    "docs/perp_research/output_perp03_exec/SELF_TEST_RESULTS.json": "570d981f27f8a21753a2053b74676aa0653336eb6f33a378e9a4598795cc446e",
+    "docs/perp_research/output_perp03_exec/gap_report.json": "b03e66eb8dbc6d32174be465cbfddd70cdc4981621bfe392a010c3f7e6c09eb0",
+    "docs/perp_research/output_perp03_exec/input_manifest.json": "84c10e56a55751281a08040372f2ca9f596133f53e0dced919d506134d5f48a0",
+    "docs/perp_research/output_perp03_exec/reconciliation.json": "ad4772d39dad42304883ce6681f9ec7937840d7ce22d82bbba1548d8ad936350",
+    "docs/perp_research/output_perp03_exec/report.md": "ae219f6acd06aec60aed4f3352fc4cac10eee26c40cf6288af0de0f8388f49b9",
+    "docs/perp_research/output_perp03_exec/signal_fills.csv": "2e370d01db22b74e7147817961b6650f34e26606c7224db7a91397f6f727f538",
+    "docs/perp_research/output_perp03_exec/summary.json": "0758bcc150da34136298ddf9deadb95a946cda129c676284839445568eb8da92"
+  },
+  "raw_data": {
+    "path": "docs/perp_research/raw_perp03/BTCUSDT-aggTrades-2026-11-30.zip",
+    "sha256": "a73e9ce3202125d982c2285b6b4d08706e7a6abc718262dc8a62498900a89bfa",
+    "size_bytes": 26574722
+  },
+  "frozen_kline_ref": "docs/perp_research/data (BN-PERP-02 archive, unchanged)",
+  "r08": "NOT_RUN",
+  "note": "Stage-1 engineering only. Real perpetual REST 502 / WS timeout BLOCKED; synthetic orderbook and signals explicitly labelled. Not strategy admission."
+}
