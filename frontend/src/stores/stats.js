@@ -21,6 +21,7 @@ export const useStatsStore = defineStore('stats', () => {
   const filterSide = ref('')
 
   async function loadSummary() {
+    if (summaryLoading.value) return
     summaryError.value = ''
     summaryLoading.value = true
     try {
@@ -35,6 +36,7 @@ export const useStatsStore = defineStore('stats', () => {
   }
 
   async function loadTrades() {
+    if (tradesLoading.value) return
     tradesError.value = ''
     tradesLoading.value = true
     try {
@@ -52,7 +54,9 @@ export const useStatsStore = defineStore('stats', () => {
   }
 
   async function refresh() {
-    await Promise.all([loadSummary(), loadTrades()])
+    // 两个请求共用服务端统计缓存；先让汇总触发构建，再并行的成交表读取缓存。
+    await loadSummary()
+    await loadTrades()
   }
 
   function setDays(d) {

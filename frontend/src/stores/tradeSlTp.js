@@ -31,6 +31,7 @@ export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
   }
 
   async function load(silent = false) {
+    if (loading.value || saving.value) return
     if (!silent) loading.value = true
     error.value = ''
     // 同 dailyRisk：有未保存改动时不要用刷新结果重建草稿，

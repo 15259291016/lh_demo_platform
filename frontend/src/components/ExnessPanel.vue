@@ -1807,7 +1807,19 @@ function handleScrollForFloatingPositions() {
 }
 
 onMounted(async () => {
-  await exness.refreshAll()
+  // 总览只启动概览和网格数据；行情页再拉 K 线/信号，成交图标由行情页按需读取。
+  const overviewOnly = props.section === 'overview'
+  if (overviewOnly) {
+    await Promise.all([
+      exness.loadAccount(),
+      exness.loadPositions(),
+      exness.loadGridStatus(),
+      exness.loadStrategies(),
+      exness.loadHealth(),
+    ])
+  } else {
+    await exness.refreshAll()
+  }
   // 图表只在「行情」页初始化：其他页面 K 线容器是隐藏的，宽度为 0，
   // 直接建图会得到 0 宽的画布
   if (props.section === 'market') {
@@ -1815,10 +1827,14 @@ onMounted(async () => {
     applyIndicatorVisibility()
   }
   if (props.section === 'trade') exness.loadTradeRows(tradeDays.value, tradeStrategy.value)
-  await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
-  applyTradeMarkers()
-  startTradeMarkPoll(20000)
-  startTradeRowsPoll(20000)
+  if (props.section === 'market') {
+    await exness.loadTradeMarks()   // 成交记录 → K 线 B/S 标记
+    applyTradeMarkers()
+    startTradeMarkPoll(20000)
+  }
+  if (props.section === 'trade') {
+    startTradeRowsPoll(20000)
+  }
   exness.startGridWs() // 实时推送
   exness.startHealthPoll(12000) // E3：健康状态 12s 轮询（refreshAll 已先拉一次）
   startTickWs() // 官方MT5 SDK tick驱动

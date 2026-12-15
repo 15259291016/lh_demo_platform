@@ -31,6 +31,7 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
   }
 
   async function load(silent = false) {
+    if (loading.value || saving.value) return
     if (!silent) loading.value = true
     error.value = ''
     // 请求前先记下当前是否「有未保存改动」。

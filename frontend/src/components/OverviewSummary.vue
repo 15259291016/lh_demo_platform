@@ -99,6 +99,7 @@ const risk = ref(null)
 const loading = ref(false)
 const error = ref('')
 let timer = null
+let requestPending = false
 
 const pnlSummary = ref(null)
 const pnlRows = computed(() => {
@@ -185,6 +186,8 @@ function sign(v) {
 }
 
 async function load() {
+  if (requestPending) return
+  requestPending = true
   loading.value = true
   error.value = ''
   try {
@@ -197,6 +200,7 @@ async function load() {
   } catch (e) {
     error.value = e?.response?.data?.detail ?? e.message
   } finally {
+    requestPending = false
     loading.value = false
   }
 }

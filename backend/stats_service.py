@@ -27,8 +27,6 @@ from typing import Any
 # magic -> 策略名映射与持仓标识共用同一份口径（strategy_identity 从 setting.json 读）
 from strategy_identity import MANUAL_LABEL, UNKNOWN_LABEL, magic_map as _magic_map
 
-# 补齐开仓腿时向前回溯的天数：足够覆盖跨日/跨周长持仓的入场
-ENTRY_LOOKBACK_DAYS = 365
 # 手数比较容差（MT5 手数多为 0.01 步长），避免浮点尾差把剩余量算成非零
 VOL_EPS = 1e-6
 
@@ -79,7 +77,7 @@ class StrategyStatsService:
             return {"trades": [], "daily_legs": [], "from": date_from, "to": date_to}
 
         # 2) 按活跃持仓补齐历史腿（含区间外）。区间外只用于还原开仓/期初剩余量。
-        lookback_from = date_from - timedelta(days=ENTRY_LOOKBACK_DAYS)
+        lookback_from = date_from - timedelta(days=30)
         try:
             history = self.exn.get_deal_history(lookback_from, date_to)
         except Exception:
@@ -90,6 +88,20 @@ class StrategyStatsService:
             pid = int(d["position_id"])
             if pid in active_pids:
                 history_by_pid.setdefault(pid, []).append(d)
+
+        # 近 30 天批量查询即可覆盖常见持仓。更早的持仓仅按 position_id 补查，
+        # 避免每次刷新都扫描整年全账户成交，同时保留长期持仓的完整入场腿。
+        missing_entries = {
+            pid for pid in active_pids
+            if not any(row["entry"] in (0, 2) for row in history_by_pid.get(pid, []))
+        }
+        for pid in missing_entries:
+            try:
+                position_deals = self.exn.get_position_deal_history(pid)
+            except Exception:
+                continue
+            if position_deals:
+                history_by_pid[pid] = position_deals
 
         trades: list[dict] = []
         # 逐笔分腿（仅区间内），供日净盈亏按"实际成交发生日"归集

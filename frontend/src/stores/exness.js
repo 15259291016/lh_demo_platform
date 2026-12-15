@@ -39,6 +39,7 @@ export const useExnessStore = defineStore('exness', () => {
   const gridLoading = ref(false)
   let gridPollTimer = null
   let gridWs = null
+  let gridRequestPending = false
 
   // 黄金策略进程管理
   const strategies = ref({})
@@ -189,6 +190,8 @@ export const useExnessStore = defineStore('exness', () => {
   }
 
   async function loadGridStatus() {
+    if (gridRequestPending) return
+    gridRequestPending = true
     gridError.value = ''
     gridLoading.value = true
     try {
@@ -197,6 +200,7 @@ export const useExnessStore = defineStore('exness', () => {
     } catch (e) {
       gridError.value = e?.response?.data?.detail ?? e.message
     } finally {
+      gridRequestPending = false
       gridLoading.value = false
     }
   }

@@ -1086,10 +1086,20 @@ class ExnessService:
         deals = mt5.history_deals_get(date_from, date_to)
         if deals is None:
             raise RuntimeError(f"读取历史成交失败: {mt5.last_error()}")
+        return self._serialize_deals(deals)
 
+    def get_position_deal_history(self, position_id: int) -> list[dict]:
+        """只读取一个持仓编号的全部成交，避免为旧持仓扫描整年账户历史。"""
+        self._ensure_connected()
+        deals = mt5.history_deals_get(position=int(position_id))
+        if deals is None:
+            raise RuntimeError(f"读取持仓成交失败 position={position_id}: {mt5.last_error()}")
+        return self._serialize_deals(deals)
+
+    @staticmethod
+    def _serialize_deals(deals) -> list[dict]:
         rows: list[dict] = []
         for d in deals:
-            # 只保留真实买卖成交，过滤入金/出金/信用等余额类记录
             if d.type not in (mt5.DEAL_TYPE_BUY, mt5.DEAL_TYPE_SELL):
                 continue
             rows.append(
@@ -1099,7 +1109,7 @@ class ExnessService:
                     "position_id": int(d.position_id),
                     "time": int(d.time),
                     "type": "BUY" if d.type == mt5.DEAL_TYPE_BUY else "SELL",
-                    "entry": int(d.entry),  # 0=入场 1=出场 2=出入场 3=反向平仓
+                    "entry": int(d.entry),
                     "volume": float(d.volume),
                     "price": float(d.price),
                     "profit": float(d.profit),

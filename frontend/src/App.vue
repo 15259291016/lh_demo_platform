@@ -332,7 +332,6 @@ async function enterExness() {
   platform.value = 'exness'
   page.value = localStorage.getItem('dash_page') || 'overview'
   if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'
-  await exness.refreshAll()
   await pollStatus()
   if (!statusTimer) statusTimer = setInterval(pollStatus, 15000)
 }
@@ -373,8 +372,6 @@ watch(
       await refreshBinance()
       account.connect()
       market.startPricePoll()
-    } else {
-      await exness.refreshAll()
     }
   },
 )
@@ -442,7 +439,6 @@ onMounted(async () => {
   if (!auth.loggedIn) return
   if (platform.value === 'exness') {
     if (!exnessMenus.some((m) => m.key === page.value)) page.value = 'overview'
-    await exness.refreshAll()
     await pollStatus()
     statusTimer = setInterval(pollStatus, 15000)
   } else {
