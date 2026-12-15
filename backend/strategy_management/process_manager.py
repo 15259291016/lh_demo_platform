@@ -222,7 +222,7 @@ class StrategyProcessManager:
         """带 TTL 的进程扫描，避免每次状态轮询都拉起一次 PowerShell。"""
         now = time.time()
         cache = self._discover_cache
-        if cache["data"] and now - cache["ts"] < ttl:
+        if now - cache["ts"] < ttl:
             return cache["data"]
         data = self._discover_pids()
         self._discover_cache = {"ts": now, "data": data}
@@ -358,7 +358,7 @@ class StrategyProcessManager:
                 break
         return last_log, last_signal
 
-    def list_status(self, persist: bool = True) -> dict:
+    def list_status(self, persist: bool = True, *, cache_discovery: bool = False) -> dict:
         """查询策略状态。
 
         persist=False 供只读调用方（如 AI 研判）使用：跳过 PID 文件回写，
@@ -375,7 +375,8 @@ class StrategyProcessManager:
                     saved = self._pids.get(name)
                     identity, _ = self._strategy_process(name, saved)
                     if identity is False:
-                        found = self._discover_pids().get(name)
+                        discovered = self._discover_cached() if cache_discovery else self._discover_pids()
+                        found = discovered.get(name)
                         identity, _ = self._strategy_process(name, found)
                         saved = found
                         if identity is True:

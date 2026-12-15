@@ -192,7 +192,7 @@ async function load() {
   error.value = ''
   try {
     const [daily] = await Promise.all([
-      api.get('/risk/daily'),
+      api.get('/risk/daily', { params: { include_summary: true } }),
       exness.loadStrategies(),
     ])
     risk.value = daily.data

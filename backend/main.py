@@ -1239,15 +1239,15 @@ def _principal_cached(force: bool = False) -> float:
     return value
 
 
-def _build_daily_risk_view() -> dict:
+def _build_daily_risk_view(include_summary: bool = False) -> dict:
     cfg = daily_risk.load_config(force=True)
-    stats = stats_svc.summary(days=1)
     today = daily_risk.today_str()
-    today_summary = next((day for day in stats.get("daily", []) if day.get("date") == today), {})
-    realized_map = {
-        int(magic): float(net)
-        for magic, net in today_summary.get("magic_net", {}).items()
-    }
+    stats = stats_svc.summary(days=1) if include_summary else None
+    if stats is None:
+        realized_map = exn.get_today_realized_by_magic()
+    else:
+        day = next((row for row in stats["daily"] if row["date"] == today), {})
+        realized_map = {int(magic): net for magic, net in day.get("magic_net", {}).items()}
     floating_map = exn.get_floating_by_magic()
     magic_by_name = {name: magic for magic, name in stats_svc.magic_map().items()}
 
@@ -1265,33 +1265,35 @@ def _build_daily_risk_view() -> dict:
         rows.append(view)
 
     # 运行状态一并返回，前端可直接显示
-    status = exness_strategy_mgr.list_status()
+    status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
     running = {k: bool(v.get("running")) for k, v in status.items()}
     for row in rows:
         row["running"] = running.get(row["name"], False)
 
-    return {
+    result = {
         "ok": True,
         "today": today,
         "principal": round(principal, 2),
         "updated_at": cfg.get("updated_at", ""),
         "strategies": rows,
-        "closed_trades": int(today_summary.get("closed", 0)),
-        "pnl_summary": stats,
     }
+    if stats is not None:
+        result["closed_trades"] = stats["totals"]["closed"]
+        result["pnl_summary"] = stats
+    return result
 
 
 @app.get("/api/exness/risk/daily")
-def risk_daily_get() -> dict:
+def risk_daily_get(include_summary: bool = False) -> dict:
     """读取各策略的单日止盈止损配置与今日盈亏状态。"""
     try:
-        return _build_daily_risk_view()
+        return _build_daily_risk_view(include_summary)
     except Exception as e:
         _raise(e, 502, "读取单日止盈止损状态失败")
 
 
 @app.post("/api/exness/risk/daily")
-def risk_daily_save(payload: dict = Body(...)) -> dict:
+def risk_daily_save(payload: dict = Body(...), config_only: bool = False) -> dict:
     """保存各策略单日止盈止损配置。策略进程下一轮自动读取，无需重启。"""
     strategies = payload.get("strategies")
     if not isinstance(strategies, dict) or not strategies:
@@ -1318,7 +1320,9 @@ def risk_daily_save(payload: dict = Body(...)) -> dict:
         cleaned[str(name)] = item
 
     try:
-        daily_risk.save_config(cleaned)
+        saved = daily_risk.save_config(cleaned)
+        if config_only:
+            return {"ok": True, **saved}
         return _build_daily_risk_view()
     except HTTPException:
         raise

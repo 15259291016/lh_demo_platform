@@ -9,6 +9,7 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
   const error = ref('')
   const loading = ref(false)
   const saving = ref(false)
+  let readRequest = null
 
   // 本地编辑态：{ name: { enabled, mode, target, stop } }
   const draft = ref({})
@@ -31,7 +32,9 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
   }
 
   async function load(silent = false) {
-    if (loading.value || saving.value) return
+    if (readRequest || saving.value) return
+    const request = new AbortController()
+    readRequest = request
     if (!silent) loading.value = true
     error.value = ''
     // 请求前先记下当前是否「有未保存改动」。
@@ -40,29 +43,51 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
     // 保存按钮回退成「已保存」并置灰点不动 —— 表现就是「改了但保存不了」。
     const editing = dirty.value
     try {
-      const { data } = await api.get('/risk/daily')
+      const { data } = await api.get('/risk/daily', { signal: request.signal })
+      if (readRequest !== request) return
       view.value = data
       if (!saving.value && !editing && !dirty.value) syncDraft()
     } catch (e) {
-      error.value = e?.response?.data?.detail ?? e.message
+      if (readRequest === request) error.value = e?.response?.data?.detail ?? e.message
     } finally {
-      loading.value = false
+      if (readRequest === request) {
+        readRequest = null
+        loading.value = false
+      }
     }
   }
 
+  function cancelRead() {
+    readRequest?.abort()
+    readRequest = null
+    loading.value = false
+  }
+
   async function save() {
+    cancelRead()
     saving.value = true
     error.value = ''
+    let saved = false
     try {
-      const { data } = await api.post('/risk/daily', { strategies: draft.value })
-      view.value = data
+      const { data } = await api.post('/risk/daily', { strategies: draft.value }, {
+        params: { config_only: true },
+      })
+      view.value = {
+        ...view.value,
+        updated_at: data.updated_at,
+        strategies: Object.entries(data.strategies).map(([name, config]) => ({
+          ...row(name), ...config, name,
+        })),
+      }
       syncDraft()
+      saved = true
       return true
     } catch (e) {
       error.value = e?.response?.data?.detail ?? e.message
       return false
     } finally {
       saving.value = false
+      if (saved) void load(true)
     }
   }
 
@@ -70,6 +95,7 @@ export const useDailyRiskStore = defineStore('dailyRisk', () => {
     error.value = ''
     try {
       await api.post('/risk/daily/resume', null, { params: { name } })
+      cancelRead()
       await load()
       // 解除后立即复核：若当日盈亏仍超过阈值，策略会在下一轮扫描再次锁定
       return !row(name)?.locked
