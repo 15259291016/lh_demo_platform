@@ -1,0 +1,1409 @@
+diff --git a/backend/event_contracts.py b/backend/event_contracts.py
+index f292d2f..61edbc2 100644
+--- a/backend/event_contracts.py
++++ b/backend/event_contracts.py
+@@ -1,4 +1,13 @@
+-"""Local paper event contracts, independent of Binance trading accounts."""
++"""Local paper event contracts, independent of Binance trading accounts.
++
++一期 P0 口径：
++  * 新模拟单、K 线、开仓报价和结算都使用 Binance U 本位永续主网公开行情，
++    旧现货模拟单继续按订单记录的 spot 来源结算，不做跨市场自动兜底。
++  * 行情健康由后台采样和订单执行路径写入 event_market_quotes；查询只读。
++  * 结算失败留在 open、占用本金，按 15/30/60s 退避重试；领取租约和条件更新
++    保证同一订单只入账一次，进程重启后可继续。
++"""
++import os
+ import sqlite3
+ import logging
+ import threading
+@@ -12,12 +21,39 @@ from binance.client import Client
+ logger = logging.getLogger(__name__)
+ INITIAL_BALANCE = Decimal('500.00')
+ 
++SPOT_API_URL = 'https://data-api.binance.vision/api'
++FUTURES_API_URL = 'https://fapi.binance.com/fapi'
++FUTURES_SOURCE = 'usdm_futures'
++QUOTE_DISPLAY_FRESH_MS = 30_000
++SETTLE_BASE_MS = 15_000
++SETTLE_MAX_MS = 60_000
++SETTLE_LEASE_MS = 45_000
++
++
++class MarketUnavailable(ValueError):
++    """行情读取失败或报价超过入口时效；调用方不得用缓存价开仓。"""
++
++    def __init__(self, message, failure_code=None):
++        super().__init__(message)
++        self.failure_code = failure_code or type(self).__name__
++
++
++class SettlementTradeUnavailable(Exception):
++    """到期后还没有合格成交；按失败类别记录并退避重试。"""
++
++    def __init__(self, failure_code):
++        super().__init__(failure_code)
++        self.failure_code = failure_code
++
+ 
+ class EventContracts:
+     def __init__(self, root):
+         self._stop = threading.Event()
+         self._worker = None
+-        self.path = Path(root) / 'runtime' / 'binance_event_paper.sqlite3'
++        self._sampler = None
++        # 验收/回退可用 BINANCE_EVENT_DB 指向隔离账本；默认仍是项目运行账本。
++        override = os.getenv('BINANCE_EVENT_DB', '').strip()
++        self.path = Path(override) if override else Path(root) / 'runtime' / 'binance_event_paper.sqlite3'
+         self.path.parent.mkdir(parents=True, exist_ok=True)
+         with self._db() as db:
+             db.execute('BEGIN IMMEDIATE')
+@@ -69,6 +105,18 @@ class EventContracts:
+                 id INTEGER PRIMARY KEY CHECK(id=1), initial_balance TEXT NOT NULL)''')
+             db.execute('INSERT OR IGNORE INTO paper_account (id, initial_balance) VALUES (1, ?)',
+                        (str(INITIAL_BALANCE),))
++            # 一期新增：行情健康（后台采样/开仓路径写，查询只读）。
++            db.execute('''CREATE TABLE IF NOT EXISTS event_market_quotes (
++                symbol TEXT PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL,
++                last_price TEXT, last_trade_at_ms INTEGER, last_success_at_ms INTEGER,
++                last_attempt_at_ms INTEGER NOT NULL, failure_code TEXT,
++                failure_count INTEGER NOT NULL DEFAULT 0)''')
++            # 一期新增：结算重试状态。失败时订单仍 open、本金仍占用。
++            db.execute('''CREATE TABLE IF NOT EXISTS event_settlement_attempts (
++                contract_id INTEGER PRIMARY KEY, failure_code TEXT,
++                last_attempt_at_ms INTEGER NOT NULL, next_attempt_at_ms INTEGER NOT NULL,
++                failure_count INTEGER NOT NULL, lease_until_ms INTEGER,
++                updated_at_ms INTEGER NOT NULL)''')
+ 
+     @contextmanager
+     def _db(self):
+@@ -82,17 +130,100 @@ class EventContracts:
+ 
+     @staticmethod
+     def _client():
++        """现货公开行情 + U 本位永续主网公开行情，两条路径各自显式指定。"""
+         client = Client(api_key=None, api_secret=None, requests_params={'timeout': 8}, ping=False)
+-        client.API_URL = 'https://data-api.binance.vision/api'
++        client.API_URL = SPOT_API_URL
++        client.FUTURES_URL = FUTURES_API_URL
+         return client
+ 
+-    def quote(self, symbol):
++    # ── 行情健康 ────────────────────────────────────────────
++    def _record_quote_success(self, symbol, source, price, trade_at, attempt_at):
++        with self._db() as db:
++            db.execute('''INSERT INTO event_market_quotes
++                (symbol,source,status,last_price,last_trade_at_ms,last_success_at_ms,
++                 last_attempt_at_ms,failure_code,failure_count)
++                VALUES (?,?,'fresh',?,?,?,?,NULL,0)
++                ON CONFLICT(symbol) DO UPDATE SET
++                 source=excluded.source, status='fresh', last_price=excluded.last_price,
++                 last_trade_at_ms=excluded.last_trade_at_ms,
++                 last_success_at_ms=excluded.last_success_at_ms,
++                 last_attempt_at_ms=excluded.last_attempt_at_ms,
++                 failure_code=NULL, failure_count=0''',
++                       (symbol, source, str(price), int(trade_at), int(attempt_at), int(attempt_at)))
++
++    def _record_quote_failure(self, symbol, source, attempt_at, failure_code):
++        with self._db() as db:
++            db.execute('''INSERT INTO event_market_quotes
++                (symbol,source,status,last_attempt_at_ms,failure_code,failure_count)
++                VALUES (?,?,'unavailable',?,?,1)
++                ON CONFLICT(symbol) DO UPDATE SET
++                 source=excluded.source, status='unavailable',
++                 last_attempt_at_ms=excluded.last_attempt_at_ms,
++                 failure_code=excluded.failure_code,
++                 failure_count=event_market_quotes.failure_count+1''',
++                       (symbol, source, int(attempt_at), str(failure_code)))
++
++    def quote(self, symbol, *, max_age_ms=None):
++        """实时取 U 本位永续主网成交价；失败或超时不返回缓存价。
++
++        max_age_ms 是下单入口的报价时效：手动 30000ms、自动 2000ms。
++        不传时只做健康采样，不因展示新鲜度拒绝。
++        """
++        if symbol not in ('BTCUSDT', 'ETHUSDT'):
++            raise ValueError('仅支持 BTCUSDT 和 ETHUSDT')
++        source = 'Binance U本位永续合约主网公开成交价'
++        attempt_at = int(time.time() * 1000)
++        try:
++            trades = self._client().futures_recent_trades(symbol=symbol, limit=1)
++            if not trades:
++                raise MarketUnavailable('行情无成交记录', 'no_trade')
++            row = trades[-1]
++            price, trade_at = str(row['price']), int(row['time'])
++            if max_age_ms is not None and abs(attempt_at - trade_at) > max_age_ms:
++                raise MarketUnavailable('行情已过期，请稍后重试', 'stale_quote')
++        except Exception as exc:
++            code = exc.failure_code if isinstance(exc, MarketUnavailable) else type(exc).__name__
++            self._record_quote_failure(symbol, source, attempt_at, code)
++            if isinstance(exc, MarketUnavailable):
++                raise
++            raise MarketUnavailable('模拟行情获取失败，请稍后重试', code) from exc
++        self._record_quote_success(symbol, source, price, trade_at, attempt_at)
++        return {'symbol': symbol, 'price': price, 'time': trade_at,
++                'fetched_at_ms': attempt_at, 'source': source}
++
++    def quote_status(self, symbol, as_of=None):
++        """只读健康视图。fresh 用 30 秒展示阈值，自动开仓另有 2 秒校验。"""
+         if symbol not in ('BTCUSDT', 'ETHUSDT'):
+             raise ValueError('仅支持 BTCUSDT 和 ETHUSDT')
+-        row = self._client().futures_recent_trades(symbol=symbol, limit=1)[-1]
+-        return {'symbol': symbol, 'price': str(row['price']), 'time': int(row['time']),
+-                'source': 'Binance U本位永续合约主网公开成交价'}
++        as_of = int(time.time() * 1000) if as_of is None else int(as_of)
++        with self._db() as db:
++            db.execute('BEGIN')
++            row = db.execute('SELECT * FROM event_market_quotes WHERE symbol=?', (symbol,)).fetchone()
++        if row is None:
++            return {'symbol': symbol, 'status': 'unknown', 'source': FUTURES_SOURCE,
++                    'last_price': None, 'last_trade_at_ms': None, 'last_success_at_ms': None,
++                    'last_attempt_at_ms': None, 'failure_code': None, 'as_of_ms': as_of}
++        if row['status'] == 'unavailable':
++            status = 'unavailable'
++        elif row['last_success_at_ms'] is None or as_of - row['last_success_at_ms'] > QUOTE_DISPLAY_FRESH_MS:
++            status = 'stale'
++        else:
++            status = 'fresh'
++        return {'symbol': symbol, 'status': status, 'source': FUTURES_SOURCE,
++                'last_price': row['last_price'], 'last_trade_at_ms': row['last_trade_at_ms'],
++                'last_success_at_ms': row['last_success_at_ms'],
++                'last_attempt_at_ms': row['last_attempt_at_ms'],
++                'failure_code': row['failure_code'], 'as_of_ms': as_of}
++
++    def sample_quotes(self):
++        """后台采样：逐标的独立更新，单标的失败不影响另一标的。"""
++        for symbol in ('BTCUSDT', 'ETHUSDT'):
++            try:
++                self.quote(symbol)
++            except Exception:
++                logger.warning('事件合约行情采样失败 symbol=%s', symbol, exc_info=True)
+ 
++    # ── 账户与开仓 ──────────────────────────────────────────
+     @staticmethod
+     def _account(db):
+         initial = Decimal(db.execute('SELECT initial_balance FROM paper_account WHERE id=1').fetchone()[0])
+@@ -119,7 +250,8 @@ class EventContracts:
+         value = Decimal(str(amount))
+         if not value.is_finite() or value <= 0 or value > 100000 or value.as_tuple().exponent < -2:
+             raise ValueError('模拟金额须大于 0、最多两位小数且不超过 100000 USDT')
+-        q = self.quote(symbol)
++        # 手动入口提交时重新取价，30 秒时效；不得使用健康表里的最后成功价。
++        q = self.quote(symbol, max_age_ms=30000)
+         with self._db() as db:
+             db.execute('BEGIN IMMEDIATE')
+             now = int(time.time() * 1000)
+@@ -128,13 +260,15 @@ class EventContracts:
+             if value > self._account(db)['available_balance']:
+                 raise ValueError('事件合约模拟账户可用余额不足')
+             cur = db.execute('INSERT INTO contracts (symbol,direction,amount,payout_rate,entry_price,opened_at,expires_at,price_source) VALUES (?,?,?,?,?,?,?,?)',
+-                             (symbol, direction, str(value), '0.8', q['price'], now, now + 600000, 'usdm_futures'))
++                             (symbol, direction, str(value), '0.8', q['price'], now, now + 600000, FUTURES_SOURCE))
+             return dict(db.execute('SELECT * FROM contracts WHERE id=?', (cur.lastrowid,)).fetchone())
+ 
++    # ── 后台结算 ────────────────────────────────────────────
+     def start_settlement_worker(self, interval=15):
+         if self._worker and self._worker.is_alive():
+             return
+         self._stop.clear()
++
+         def run():
+             while not self._stop.is_set():
+                 try:
+@@ -142,50 +276,130 @@ class EventContracts:
+                 except Exception:
+                     logger.exception('模拟事件合约结算任务异常')
+                 self._stop.wait(interval)
++
+         self._worker = threading.Thread(target=run, name='paper-event-settlement', daemon=True)
+         self._worker.start()
+ 
++    def start_market_sampler(self, interval=30):
++        """独立后台采样；页面刷新和运营查询都不触发外部行情。"""
++        if self._sampler and self._sampler.is_alive():
++            return
++        self._stop.clear()
++
++        def run():
++            self.sample_quotes()
++            while not self._stop.is_set():
++                self._stop.wait(interval)
++                if not self._stop.is_set():
++                    self.sample_quotes()
++
++        self._sampler = threading.Thread(target=run, name='paper-event-quote-sampler', daemon=True)
++        self._sampler.start()
++
+     def stop_settlement_worker(self):
+         self._stop.set()
+-        if self._worker:
+-            self._worker.join(timeout=10)
++        for worker in (self._worker, self._sampler):
++            if worker:
++                worker.join(timeout=10)
+ 
+-    def settle_due(self):
+-        now = int(time.time() * 1000)
++    def _claim_settlement(self, contract_id, now):
++        """可过期租约；只有拿到租约的调用方可以请求行情。"""
++        with self._db() as db:
++            db.execute('BEGIN IMMEDIATE')
++            db.execute('''INSERT INTO event_settlement_attempts
++                (contract_id,last_attempt_at_ms,next_attempt_at_ms,failure_count,updated_at_ms,lease_until_ms)
++                SELECT ?,?,?,0,?,?
++                WHERE EXISTS (SELECT 1 FROM contracts WHERE id=? AND status='open')
++                ON CONFLICT(contract_id) DO UPDATE SET
++                 updated_at_ms=excluded.updated_at_ms, lease_until_ms=excluded.lease_until_ms
++                 WHERE (event_settlement_attempts.lease_until_ms IS NULL
++                        OR event_settlement_attempts.lease_until_ms<=?)
++                   AND EXISTS (SELECT 1 FROM contracts WHERE id=? AND status='open')''',
++                       (contract_id, now, now, now, now + SETTLE_LEASE_MS, contract_id, now, contract_id))
++            return db.total_changes > 0
++
++    def _record_settlement_failure(self, contract_id, exc, now):
++        code = exc.failure_code if isinstance(exc, SettlementTradeUnavailable) else type(exc).__name__
++        with self._db() as db:
++            db.execute('BEGIN IMMEDIATE')
++            row = db.execute('SELECT failure_count FROM event_settlement_attempts WHERE contract_id=?',
++                             (contract_id,)).fetchone()
++            count = (row['failure_count'] if row else 0) + 1
++            delay = min(SETTLE_BASE_MS * (2 ** min(count - 1, 3)), SETTLE_MAX_MS)
++            db.execute('''INSERT INTO event_settlement_attempts
++                (contract_id,failure_code,last_attempt_at_ms,next_attempt_at_ms,
++                 failure_count,lease_until_ms,updated_at_ms)
++                VALUES (?,?,?,?,?,NULL,?)
++                ON CONFLICT(contract_id) DO UPDATE SET
++                 failure_code=excluded.failure_code, last_attempt_at_ms=excluded.last_attempt_at_ms,
++                 next_attempt_at_ms=excluded.next_attempt_at_ms,
++                 failure_count=excluded.failure_count, lease_until_ms=NULL,
++                 updated_at_ms=excluded.updated_at_ms''',
++                       (contract_id, code, now, now + delay, count, now))
++
++    def settle_due(self, as_of=None):
++        """按订单逐笔推进结算；网络请求期间不持有 SQLite 写锁。"""
++        now = int(time.time() * 1000) if as_of is None else int(as_of)
+         with self._db() as db:
+-            due = db.execute("SELECT * FROM contracts WHERE status='open' AND expires_at<=?", (now,)).fetchall()
++            db.execute('BEGIN')
++            due = db.execute('''SELECT c.* FROM contracts c
++                LEFT JOIN event_settlement_attempts a ON a.contract_id=c.id
++                WHERE c.status='open' AND c.expires_at<=?
++                  AND (a.next_attempt_at_ms IS NULL OR a.next_attempt_at_ms<=?)''',
++                             (now, now)).fetchall()
+         errors = []
+         for row in due:
++            contract_id = row['id']
++            if not self._claim_settlement(contract_id, now):
++                continue
+             try:
+                 client = self._client()
+-                if row['price_source'] == 'spot':
++                source = row['price_source'] or 'spot'
++                if source == 'spot':
+                     trades = client.get_aggregate_trades(symbol=row['symbol'], startTime=row['expires_at'], limit=1)
+-                elif row['price_source'] == 'usdm_futures':
++                elif source == FUTURES_SOURCE:
+                     trades = client.futures_aggregate_trades(symbol=row['symbol'], startTime=row['expires_at'], limit=1)
+                 else:
+-                    raise ValueError('unknown price source')
+-                if not trades or int(trades[0]['T']) < row['expires_at']:
+-                    errors.append(row['id'])
+-                    continue
+-                price, stamp = Decimal(trades[0]['p']), int(trades[0]['T'])
++                    raise SettlementTradeUnavailable('unknown_price_source')
++                eligible = [t for t in trades if int(t['T']) >= row['expires_at']]
++                if not eligible:
++                    raise SettlementTradeUnavailable('no_trade')
++                first = eligible[0]
++                price, trade_at = Decimal(first['p']), int(first['T'])
+                 entry, amount = Decimal(row['entry_price']), Decimal(row['amount'])
+                 result = 'tie' if price == entry else ('win' if (price > entry) == (row['direction'] == 'UP') else 'loss')
+-                profit = amount * Decimal(row['payout_rate']) if result == 'win' else (-amount if result == 'loss' else Decimal('0'))
++                profit = (amount * Decimal(row['payout_rate']) if result == 'win'
++                          else (-amount if result == 'loss' else Decimal('0')))
++                recorded_at = int(time.time() * 1000)
+                 with self._db() as db:
+-                    db.execute("UPDATE contracts SET status=?, settlement_price=?, settlement_at=?, settled_recorded_at=?, profit=? WHERE id=? AND status='open'", (result, str(price), stamp, int(time.time() * 1000), str(profit.quantize(Decimal('0.01'))), row['id']))
+-            except Exception:
+-                errors.append(row['id'])
+-                logger.warning('模拟事件合约 %s 结算行情不可用，将重试', row['id'], exc_info=True)
++                    db.execute('BEGIN IMMEDIATE')
++                    cur = db.execute("""UPDATE contracts SET status=?, settlement_price=?, settlement_at=?,
++                        settled_recorded_at=?, profit=? WHERE id=? AND status='open'""",
++                                     (result, str(price), trade_at, recorded_at,
++                                      str(profit.quantize(Decimal('0.01'))), contract_id))
++                    if cur.rowcount:
++                        db.execute('DELETE FROM event_settlement_attempts WHERE contract_id=?', (contract_id,))
++                    # rowcount=0 表示另一调用方已入账，本调用方只放弃，不再改动账本。
++            except Exception as exc:
++                errors.append(contract_id)
++                self._record_settlement_failure(contract_id, exc, now)
++                logger.warning('模拟事件合约 %s 结算行情不可用，将重试', contract_id, exc_info=True)
+         return errors
+ 
++    # ── 只读查询 ────────────────────────────────────────────
+     def by_id(self, contract_id):
+         """按订单 ID 直接定位，不受分页/筛选影响（诊断跳转用）。"""
+         with self._db() as db:
+-            row = db.execute('SELECT * FROM contracts WHERE id=?', (contract_id,)).fetchone()
++            db.execute('BEGIN')
++            row = db.execute('''SELECT c.*, a.failure_code, a.last_attempt_at_ms,
++                a.next_attempt_at_ms, a.failure_count
++                FROM contracts c LEFT JOIN event_settlement_attempts a ON a.contract_id=c.id
++                WHERE c.id=?''', (contract_id,)).fetchone()
+             return dict(row) if row else None
+ 
+-    def list(self, *, page=1, page_size=200, source='all', symbol=None, status=None):
+-        errors = self.settle_due()
++    def list(self, *, page=1, page_size=200, source='all', symbol=None, status=None,
++             time_field=None, from_ms=None, to_ms=None, overdue_only=False):
++        """只读列表：不请求行情、不触发结算；失败状态从重试表读取。"""
+         now = int(time.time() * 1000)
+         with self._db() as db:
+             db.execute('BEGIN')
+@@ -203,23 +417,40 @@ class EventContracts:
+             conditions = []
+             params = []
+             if source == 'strategy':
+-                conditions.append('strategy_id IS NOT NULL')
++                conditions.append('c.strategy_id IS NOT NULL')
+             elif source == 'manual':
+-                conditions.append('strategy_id IS NULL')
+-            for column, value in (('symbol', symbol), ('status', status)):
++                conditions.append('c.strategy_id IS NULL')
++            for column, value in (('c.symbol', symbol), ('c.status', status)):
+                 if value is not None:
+                     conditions.append(f'{column}=?')
+                     params.append(value)
++            column = 'c.opened_at' if time_field != 'settled' else 'c.settlement_at'
++            if from_ms is not None:
++                conditions.append(f'{column}>=?')
++                params.append(int(from_ms))
++            if to_ms is not None:
++                conditions.append(f'{column}<?')
++                params.append(int(to_ms))
++            if overdue_only:
++                conditions.append("c.status='open' AND c.expires_at<=?")
++                params.append(now)
+             where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+-            matches = db.execute(f'SELECT COUNT(*) FROM contracts{where}', params).fetchone()[0]
++            matches = db.execute(f'SELECT COUNT(*) FROM contracts c{where}', params).fetchone()[0]
+             pages = max(1, (matches + page_size - 1) // page_size)
+             page = min(page, pages)
+             rows = [dict(row) for row in db.execute(
+-                f'SELECT * FROM contracts{where} ORDER BY id DESC LIMIT ? OFFSET ?',
++                f'''SELECT c.*, a.failure_code, a.last_attempt_at_ms,
++                    a.next_attempt_at_ms, a.failure_count
++                    FROM contracts c LEFT JOIN event_settlement_attempts a ON a.contract_id=c.id
++                    {where} ORDER BY c.id DESC LIMIT ? OFFSET ?''',
+                 (*params, page_size, (page - 1) * page_size),
+             )]
++            settlement_errors = [row['id'] for row in db.execute('''SELECT c.id FROM contracts c
++                JOIN event_settlement_attempts a ON a.contract_id=c.id
++                WHERE c.status='open' AND c.expires_at<=? AND a.failure_count>0 ORDER BY c.id''', (now,))]
+             account = self._account(db)
+         return {
+-            'contracts': rows, 'settlement_errors': errors, 'server_time': now, 'account': account,
+-            'summary': summary, 'pagination': {'page': page, 'pages': pages, 'matches': matches},
++            'contracts': rows, 'settlement_errors': settlement_errors, 'server_time': now,
++            'account': account, 'summary': summary,
++            'pagination': {'page': page, 'pages': pages, 'matches': matches},
+         }
+diff --git a/backend/event_risk.py b/backend/event_risk.py
+index b2ed2b3..43a2e8a 100644
+--- a/backend/event_risk.py
++++ b/backend/event_risk.py
+@@ -7,6 +7,11 @@ from decimal import Decimal
+ from pydantic import BaseModel, ConfigDict, Field
+ 
+ STRATEGY_ID = 'event_direction'
++_PAUSE_LABELS = {
++    'daily_loss_limit': '已达每日止损',
++    'daily_profit_limit': '已达每日止盈',
++    'consecutive_losses': '连续亏损暂停',
++}
+ 
+ 
+ def _day_start(now):
+@@ -110,10 +115,49 @@ class EventRisk:
+             if 'streak_reset_at' not in state_cols:
+                 db.execute('ALTER TABLE event_strategy_state ADD COLUMN streak_reset_at INTEGER NOT NULL DEFAULT 0')
+             db.execute('INSERT OR IGNORE INTO event_strategy_state(id,config) VALUES (1,?)', (EventRiskConfig().model_dump_json(),))
++            # 运营一期：配置保存与恢复分开审计。actor 只有项目提供可信身份时才写；当前恒为 NULL。
++            db.execute('''CREATE TABLE IF NOT EXISTS event_strategy_audit (
++                id INTEGER PRIMARY KEY AUTOINCREMENT, at_ms INTEGER NOT NULL,
++                action TEXT NOT NULL, channel TEXT NOT NULL, actor TEXT,
++                before_json TEXT, after_json TEXT, result TEXT NOT NULL, reason TEXT)''')
++
++    @staticmethod
++    def _record_audit(db, at_ms, action, channel, actor, before, after, result, reason=None):
++        db.execute('''INSERT INTO event_strategy_audit
++            (at_ms,action,channel,actor,before_json,after_json,result,reason)
++            VALUES (?,?,?,?,?,?,?,?)''',
++                   (at_ms, action, channel, actor,
++                    json.dumps(before, ensure_ascii=False) if before is not None else None,
++                    json.dumps(after, ensure_ascii=False) if after is not None else None,
++                    result, reason))
+ 
+     def status(self):
++        now = int(time.time() * 1000)
+         with self.contracts._db() as db:
+-            return self._status(db)
++            db.execute('BEGIN')
++            status = self._status(db)
++            return {**status, 'resume_preview': self._resume_preview(db, status, now)}
++
++    def _resume_preview(self, db, status, now):
++        """恢复确认页展示的当前事实；最终仍由 POST 在事务内重新校验。"""
++        cfg = EventRiskConfig.model_validate(status['config'])
++        daily = _daily_pnl(db, now)
++        overdue_count = db.execute(
++            "SELECT COUNT(*) FROM contracts WHERE status='open' AND expires_at<=?", (now,)).fetchone()[0]
++        blockers = []
++        if overdue_count:
++            blockers.append({'code': 'settlement_pending', 'label': '存在到期待结算订单',
++                             'count': overdue_count})
++        reason = _daily_pause(cfg, daily)
++        if reason:
++            field = 'daily_profit_limit' if reason == 'daily_profit_limit' else 'daily_loss_limit'
++            blockers.append({'code': reason, 'label': _PAUSE_LABELS.get(reason, reason),
++                             'limit': status['config'][field], 'daily_pnl': str(daily)})
++        return {'pause_reason': status['paused'], 'daily_pnl': str(daily),
++                'daily_loss_limit': status['config']['daily_loss_limit'],
++                'daily_profit_limit': status['config']['daily_profit_limit'],
++                'overdue_count': overdue_count, 'blockers': blockers,
++                'can_resume': not blockers}
+ 
+     @staticmethod
+     def _status(db):
+@@ -121,18 +165,30 @@ class EventRisk:
+         row['config'] = EventRiskConfig.model_validate_json(row['config']).model_dump(mode='json')
+         return row
+ 
+-    def configure(self, data, *, resume=False):
++    def configure(self, data, *, resume=False, channel='web', actor=None):
++        """保存配置本身不改变暂停状态；resume=True 仅为兼容旧页面调用。"""
+         cfg = EventRiskConfig.model_validate(data)
+         with self.contracts._db() as db:
+             db.execute('BEGIN IMMEDIATE')
++            before = self._status(db)
+             db.execute('UPDATE event_strategy_state SET config=? WHERE id=1', (cfg.model_dump_json(),))
+-            if not resume:
+-                return self._status(db)
+             now = int(time.time() * 1000)
++            self._record_audit(db, now, 'configure', channel, actor,
++                               before['config'], cfg.model_dump(mode='json'),
++                               'saved', None)
++            if not resume:
++                status = self._status(db)
++                return {**status, 'resume_preview': self._resume_preview(db, status, now),
++                        'resume_blocked': None}
+             blocked = self._resume(db, cfg, now, source='confirm_save')
+-            return {**self._status(db), 'resume_blocked': blocked}
++            status = self._status(db)
++            self._record_audit(db, now, 'resume', 'confirm_save', actor,
++                               before['paused'], status['paused'],
++                               'blocked' if blocked else 'resumed', blocked)
++            return {**status, 'resume_preview': self._resume_preview(db, status, now),
++                    'resume_blocked': blocked}
+ 
+-    def resume(self):
++    def resume(self, *, channel='web', actor=None):
+         # resume_blocked 审计事件必须随事务提交：先让 with 正常结束，
+         # 再在事务外抛出 409，否则 ValueError 会把事件一起回滚掉。
+         marker = None
+@@ -142,15 +198,35 @@ class EventRisk:
+             status = self._status(db)
+             blocked = self._resume(db, EventRiskConfig.model_validate(status['config']), now)
+             marker = blocked
+-            result = {**self._status(db), 'resume_blocked': blocked}
++            after = self._status(db)
++            self._record_audit(db, now, 'resume', channel, actor,
++                               status['paused'], after['paused'],
++                               'blocked' if blocked else 'resumed', blocked)
++            result = {**after, 'resume_preview': self._resume_preview(db, after, now),
++                      'resume_blocked': blocked}
+         if marker == 'settlement_pending':
+             raise ValueError('存在到期未结算订单，请等待结算后恢复')
+         return result
+ 
++    def audit(self, page=1, page_size=20, action=None):
++        offsets = (page - 1) * page_size
++        with self.contracts._db() as db:
++            db.execute('BEGIN')
++            where = ' WHERE action=?' if action else ''
++            params = (action,) if action else ()
++            total = db.execute(f'SELECT COUNT(*) FROM event_strategy_audit{where}', params).fetchone()[0]
++            rows = [dict(r) for r in db.execute(
++                f'''SELECT * FROM event_strategy_audit{where}
++                    ORDER BY at_ms DESC,id DESC LIMIT ? OFFSET ?''',
++                (*params, page_size, offsets))]
++        pages = max(1, (total + page_size - 1) // page_size)
++        return {'events': rows, 'pagination': {'page': min(page, pages), 'pages': pages, 'matches': total}}
++
+     @staticmethod
+     def _has_overdue(db, now):
+-        return db.execute("""SELECT 1 FROM contracts WHERE strategy_id='event_direction'
+-                             AND status='open' AND expires_at<=? LIMIT 1""", (now,)).fetchone() is not None
++        # 共用账本：手动单和自动单到期未结算都阻止新开仓/恢复。
++        return db.execute("""SELECT 1 FROM contracts
++                             WHERE status='open' AND expires_at<=? LIMIT 1""", (now,)).fetchone() is not None
+ 
+     def _resume(self, db, cfg, now, source='manual'):
+         if self._has_overdue(db, now):
+diff --git a/backend/main.py b/backend/main.py
+index 5553620..4de16f2 100644
+--- a/backend/main.py
++++ b/backend/main.py
+@@ -17,6 +17,7 @@ from binance_demo_performance import demo_performance
+ from binance.exceptions import BinanceAPIException
+ from requests.exceptions import RequestException
+ from event_contracts import EventContracts
++from event_operations import EventOperations
+ from event_risk import EventRisk, EventRiskConfig
+ from exness_service import ExnessService
+ from schemas import TradeRequest, TradeResponse
+@@ -54,6 +55,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
+ bnb = BinanceService()
+ event_contracts = EventContracts(ROOT_DIR)
+ event_risk = EventRisk(event_contracts)
++event_operations = EventOperations(event_contracts)
+ # 诊断器的进程管理器从初始化起就禁用 PID 回写；路由内懒加载 event_diagnosis，
+ # 避免无该模块时整个后端起不来。
+ event_diagnosis = None
+@@ -137,12 +139,14 @@ def _raise(e: Exception, status: int = 502, prefix: str = "请求失败") -> Non
+ 
+ @app.get('/api/binance/event-contracts/quote')
+ def event_contract_quote(symbol: str = 'BTCUSDT'):
++    """只读行情健康：页面刷新不发起外部行情调用。下单入口另行实时取价。"""
+     try:
+-        return event_contracts.quote(symbol)
++        return event_contracts.quote_status(symbol)
+     except ValueError as e:
+         raise HTTPException(status_code=422, detail=str(e))
+-    except Exception as e:
+-        _raise(e, 502, '模拟行情获取失败')
++    except Exception:
++        logger.exception('模拟行情状态读取失败')
++        raise HTTPException(status_code=502, detail='模拟行情状态读取失败，请稍后重试') from None
+ 
+ 
+ @app.get('/api/binance/event-contracts/strategy-risk')
+@@ -152,17 +156,28 @@ def event_risk_status():
+ 
+ @app.put('/api/binance/event-contracts/strategy-risk')
+ def event_risk_config(config: EventRiskConfig, resume: bool = False):
+-    return event_risk.configure(config.model_dump(), resume=resume)
++    # 新页面不传 resume：只保存配置，暂停状态保持原值；旧页面 resume=true 仍兼容。
++    return event_risk.configure(config.model_dump(), resume=resume,
++                                channel='confirm_save' if resume else 'web')
+ 
+ 
+ @app.post('/api/binance/event-contracts/strategy-risk/resume')
+ def event_risk_resume():
+     try:
+-        return event_risk.resume()
++        return event_risk.resume(channel='web')
+     except ValueError as e:
+         raise HTTPException(status_code=409, detail=str(e))
+ 
+ 
++@app.get('/api/binance/event-contracts/risk-audit')
++def event_risk_audit(
++    page: int = Query(default=1, ge=1),
++    page_size: int = Query(default=20, ge=1, le=200),
++    action: Literal['configure', 'resume'] | None = None,
++):
++    return event_risk.audit(page=page, page_size=page_size, action=action)
++
++
+ class DiagnosisExplainRequest(BaseModel):
+     # Spec §3.3：只接收 snapshot_id，额外字段按 422 明细返回，不静默忽略。
+     model_config = ConfigDict(extra='forbid')
+@@ -211,6 +226,40 @@ async def event_contracts_explain(payload: DiagnosisExplainRequest = Body(...))
+         raise HTTPException(status_code=502, detail='模型暂不可用') from None
+ 
+ 
++@app.get('/api/binance/event-contracts/operations')
++def event_contracts_operations() -> dict:
++    """运营卡：一次读取同一账本，进程/覆盖复用诊断口径但不依赖解读缓存。"""
++    diagnosis = None
++    try:
++        diagnosis = _get_event_diagnosis().snapshot()
++    except Exception:
++        logger.warning('运营卡进程状态读取失败，按未知处理', exc_info=True)
++    try:
++        return event_operations.snapshot(diagnosis=diagnosis)
++    except Exception:
++        logger.exception('事件合约运营数据读取失败')
++        raise HTTPException(status_code=502, detail='事件合约运营数据读取失败，请稍后重试') from None
++
++
++@app.get('/api/binance/event-contracts/decisions')
++def event_contracts_decisions(
++    symbol: Literal['BTCUSDT', 'ETHUSDT'] | None = None,
++    result: Literal['hold', 'opened', 'blocked', 'directional'] | None = None,
++    from_ms: int | None = Query(default=None, ge=0),
++    to_ms: int | None = Query(default=None, ge=0),
++    page: int = Query(default=1, ge=1),
++    page_size: int = Query(default=50, ge=1, le=200),
++):
++    try:
++        return event_operations.decisions(symbol=symbol, result=result, from_ms=from_ms,
++                                          to_ms=to_ms, page=page, page_size=page_size)
++    except ValueError as e:
++        raise HTTPException(status_code=422, detail=str(e)) from None
++    except Exception:
++        logger.exception('事件合约决策明细读取失败')
++        raise HTTPException(status_code=502, detail='事件合约决策明细读取失败，请稍后重试') from None
++
++
+ @app.get('/api/binance/event-contracts/contract/{contract_id}')
+ def event_contract_detail(contract_id: int = PathParam(ge=1)) -> dict:
+     """按订单 ID 定位完整明细，不受分页/筛选影响（诊断跳转用）。未找到返回 404。"""
+@@ -227,8 +276,20 @@ def list_event_contracts(
+     source: Literal['all', 'strategy', 'manual'] = 'all',
+     symbol: Literal['BTCUSDT', 'ETHUSDT'] | None = None,
+     status: Literal['open', 'win', 'loss', 'tie'] | None = None,
++    time_field: Literal['opened', 'settled'] | None = None,
++    from_ms: int | None = Query(default=None, ge=0),
++    to_ms: int | None = Query(default=None, ge=0),
++    overdue_only: bool = False,
+ ):
+-    return event_contracts.list(page=page, page_size=page_size, source=source, symbol=symbol, status=status)
++    if from_ms is not None and to_ms is not None and from_ms >= to_ms:
++        raise HTTPException(status_code=422, detail='时间范围无效，from_ms 必须小于 to_ms')
++    try:
++        return event_contracts.list(
++            page=page, page_size=page_size, source=source, symbol=symbol, status=status,
++            time_field=time_field, from_ms=from_ms, to_ms=to_ms, overdue_only=overdue_only)
++    except Exception:
++        logger.exception('事件合约订单读取失败')
++        raise HTTPException(status_code=502, detail='事件合约订单读取失败，请稍后重试') from None
+ 
+ 
+ @app.get('/api/binance/event-contracts/account')
+@@ -1472,6 +1533,9 @@ def on_startup() -> None:
+         logger.warning("同步平台注册策略失败: %s", e)
+ 
+     event_contracts.start_settlement_worker()
++    # 隔离验收可显式关闭外部行情采样；生产默认开启。
++    if os.getenv('BINANCE_EVENT_SAMPLER', '1') != '0':
++        event_contracts.start_market_sampler()
+     cfg = exn.cfg or {}
+     if not cfg.get("auto_login", False):
+         logger.info("EXNESS.auto_login 未开启，跳过启动自动登录（等待前端选择平台）")
+diff --git a/backend/tests/test_event_contracts.py b/backend/tests/test_event_contracts.py
+index 78a93b2..e25f748 100644
+--- a/backend/tests/test_event_contracts.py
++++ b/backend/tests/test_event_contracts.py
+@@ -22,8 +22,9 @@ class EventContractsTests(unittest.TestCase):
+                     [('BTCUSDT', 'win', '8.00', 'event_direction')] * 205
+                     + [('ETHUSDT', 'loss', '-10.00', None), ('ETHUSDT', 'tie', '0.00', None)],
+                 )
+-            with patch.object(service, 'settle_due', return_value=[]):
++            with patch.object(service, 'settle_due', return_value=[]) as settle:
+                 default = service.list()
++                settle.assert_not_called()  # 查询接口只读，不触发外部行情或结算
+                 self.assertEqual(len(default['contracts']), 200)
+                 stats = {'total': 207, 'strategy': 205, 'manual': 2, 'pending': 0,
+                          'wins': 205, 'losses': 1, 'ties': 1}
+@@ -50,6 +51,7 @@ class EventContractsTests(unittest.TestCase):
+                 def futures_aggregate_trades(self, **kwargs):
+                     return [{'p': '110', 'T': kwargs['startTime'] + 5}]
+             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
++                self.assertEqual(service.settle_due(), [])
+                 snapshot = service.list()
+                 result = {r['id']: r for r in snapshot['contracts']}
+                 self.assertEqual((result[up['id']]['status'], result[up['id']]['profit']), ('win', '8.00'))
+@@ -98,7 +100,25 @@ class EventContractsTests(unittest.TestCase):
+                     return []
+             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
+                 self.assertEqual(service.settle_due(), [contract['id']])
+-                self.assertEqual(service.list()['contracts'][0]['status'], 'open')
++                snapshot = service.list()
++                self.assertEqual(snapshot['contracts'][0]['status'], 'open')
++                self.assertEqual(snapshot['contracts'][0]['failure_count'], 1)
++                self.assertEqual(snapshot['settlement_errors'], [contract['id']])
++
++    def test_trade_before_expiry_is_not_used_for_settlement(self):
++        """结算只认成交时间 >= 到期点的首笔成交，不能用到期前候选价。"""
++        with tempfile.TemporaryDirectory() as tmp:
++            service = EventContracts(tmp)
++            with patch.object(service, 'quote', return_value={'price': '100', 'time': 1000000}), patch('event_contracts.time.time', return_value=1000):
++                contract = service.open('BTCUSDT', 'UP', 10)
++            class Client:
++                def futures_aggregate_trades(self, **kwargs):
++                    return [{'p': '99', 'T': kwargs['startTime'] - 1},
++                            {'p': '110', 'T': kwargs['startTime']}]
++            with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=1601):
++                self.assertEqual(service.settle_due(), [])
++                result = service.by_id(contract['id'])
++            self.assertEqual((result['status'], result['settlement_price']), ('win', '110'))
+ 
+     def test_legacy_spot_position_keeps_original_price_source(self):
+         with tempfile.TemporaryDirectory() as tmp:
+@@ -111,6 +131,7 @@ class EventContractsTests(unittest.TestCase):
+                 def futures_aggregate_trades(self, **kwargs):
+                     raise AssertionError('legacy spot contracts must not use futures')
+             with patch.object(service, '_client', return_value=Client()), patch('event_contracts.time.time', return_value=601):
++                service.settle_due()
+                 result = service.list()['contracts'][0]
+             self.assertEqual((result['price_source'], result['status']), ('spot', 'win'))
+ 
+diff --git a/frontend/src/App.vue b/frontend/src/App.vue
+index d7ccda6..1067aa0 100644
+--- a/frontend/src/App.vue
++++ b/frontend/src/App.vue
+@@ -128,10 +128,10 @@
+ 
+         <template v-else>
+           <BinanceStrategyPanel v-if="page === 'strategy'" @view-performance="go('demo-performance')" />
+-          <BinanceEventContracts v-else-if="page === 'event-contracts'" />
++          <BinanceEventContracts v-else-if="page === 'event-contracts'" :drilldown="eventDrilldown" />
+           <BinanceDemoPerformance v-else-if="page === 'demo-performance'" />
+           <BinanceAiAdvisor v-else-if="page === 'ai-advisor'" />
+-          <BinanceOverview v-else-if="page === 'binance-overview'" @navigate="go" />
++          <BinanceOverview v-else-if="page === 'binance-overview'" @navigate="goFromOverview" />
+           <template v-else>
+             <section class="card binance-dashboard-intro">
+               <div>
+@@ -189,6 +189,7 @@ const account = useAccountStore()
+ const trade = useTradeStore()
+ const exness = useExnessStore()
+ const loginError = ref('')
++const eventDrilldown = ref(null)
+ 
+ const exnessMenus = [
+   { key: 'overview', label: '总览', icon: '◎', desc: '账户余额、净值与仓位概况' },
+@@ -260,9 +261,15 @@ async function pollStatus() {
+ 
+ function go(key) {
+   page.value = key
++  if (key !== 'event-contracts') eventDrilldown.value = null
+   localStorage.setItem('dash_page', key)
+ }
+ 
++function goFromOverview(target, payload = null) {
++  go(target)
++  if (target === 'event-contracts') eventDrilldown.value = payload
++}
++
+ function selectSystem(system) {
+   auth.selectedSystem = system
+   auth.persist()
+diff --git a/frontend/src/components/BinanceEventContracts.vue b/frontend/src/components/BinanceEventContracts.vue
+index 911b899..80a7250 100644
+--- a/frontend/src/components/BinanceEventContracts.vue
++++ b/frontend/src/components/BinanceEventContracts.vue
+@@ -15,11 +15,25 @@
+       <label>每日止盈（USDT） <input v-model="riskDraft.daily_profit_limit" type="number" min="0.01" max="100000" step="0.01" placeholder="未启用"></label>
+       <label>每日止损（USDT） <input v-model="riskDraft.daily_loss_limit" type="number" min="0.01" max="100000" step="0.01"></label>
+       <label>连续亏损暂停 <input v-model.number="riskDraft.consecutive_losses" type="number" min="1" step="1"></label>
+-      <button type="submit" class="refresh-btn" :disabled="riskBusy">确认保存并恢复</button>
++      <button type="submit" class="refresh-btn" :disabled="saveBusy || resumeBusy">{{ saveBusy ? '保存中…' : '仅保存配置' }}</button>
+       <span>风控状态：{{ pauseLabels[risk.paused] ?? risk.paused ?? '未暂停' }}</span>
+-      <button v-if="risk.paused" type="button" class="refresh-btn" :disabled="riskBusy" @click="resumeRisk">手动恢复</button>
+     </form>
+     <p v-if="risk?.config" class="notice">当前生效配置：BTC 每笔 {{ risk.config.btc_amount }} U · ETH 每笔 {{ risk.config.eth_amount }} U · 每日止损 {{ risk.config.daily_loss_limit }} U · 每日止盈 {{ risk.config.daily_profit_limit ?? '未启用' }} U · 连亏暂停 {{ risk.config.consecutive_losses }} 笔</p>
++    <div v-if="risk?.paused" class="resume-box">
++      <b>恢复前确认：{{ pauseLabels[risk.paused] ?? risk.paused }}</b>
++      <span>UTC 日盈亏 {{ risk.resume_preview?.daily_pnl ?? '—' }} U · 日止损 {{ risk.resume_preview?.daily_loss_limit ?? '—' }} U · 日止盈 {{ risk.resume_preview?.daily_profit_limit ?? '未启用' }} U · 到期待结算 {{ risk.resume_preview?.overdue_count ?? 0 }} 笔</span>
++      <span v-if="risk.resume_preview?.blockers?.length" class="error-tip">当前阻塞：{{ risk.resume_preview.blockers.map(b => b.label).join('、') }}</span>
++      <button type="button" class="refresh-btn" :disabled="saveBusy || resumeBusy" @click="resumeRisk">{{ resumeBusy ? '恢复中…' : '恢复策略' }}</button>
++    </div>
++    <p v-else-if="risk" class="notice">当前未暂停，无需恢复；保存配置不会触发恢复。</p>
++    <div v-if="auditEvents.length" class="audit-box">
++      <b>操作审计（最近 {{ auditEvents.length }} 条，UTC 时间按北京时间展示）</b>
++      <ul>
++        <li v-for="event in auditEvents" :key="event.id">
++          {{ date(event.at_ms) }} · {{ event.action === 'configure' ? '保存配置' : '恢复策略' }} · {{ event.channel }} · {{ event.result }}{{ event.reason ? ' · ' + (pauseLabels[event.reason] ?? event.reason) : '' }}
++        </li>
++      </ul>
++    </div>
+     <p v-if="riskMessage" class="notice" role="status">{{ riskMessage }}</p>
+     <div class="diagnosis-entry">
+       <button type="button" class="refresh-btn" :disabled="diagLoading" @click="toggleDiagnosis">
+@@ -73,9 +87,13 @@
+           <p class="notice">数据覆盖 {{ coverageLabel(diag.window.coverage) }} · 未归属失败 {{ diag.window.unattributed_failed_attempts }} · 日盈亏限额按 UTC 自然日统计</p>
+         </div>
+         <div class="diag-block">
+-          <h4>依据 <small>点证据可跳到相关记录</small></h4>
++          <h4>依据 <small>点证据可跳到相关记录</small>
++            <button type="button" class="link-btn" @click="evidenceFilter = evidenceFilter === 'error' ? 'all' : 'error'">
++              {{ evidenceFilter === 'error' ? '显示全部' : '只看失败' }}
++            </button>
++          </h4>
+           <ul class="evidence-list">
+-            <li v-for="e in diag.evidence.slice(0, 20)" :key="e.evidence_id">
++            <li v-for="e in visibleEvidence" :key="e.evidence_id">
+               <span class="diag-chip">{{ e.kind }}</span> {{ e.at_beijing }} · {{ evidenceText(e, diag) }}
+               <button v-if="e.target && e.target.type === 'order'" type="button" class="link-btn" @click="showOrder(e.target.contract_id)">查看订单</button>
+               <button v-else-if="e.target && e.target.type === 'risk_section'" type="button" class="link-btn" @click="scrollRisk">查看风控</button>
+@@ -100,7 +118,7 @@
+     <div class="form">
+       <label>标的 <select v-model="symbol" @change="refreshQuote"><option>BTCUSDT</option><option>ETHUSDT</option></select></label>
+       <label>模拟金额（USDT）<input v-model.number="amount" type="number" min="0.01" max="100000" step="0.01"></label>
+-      <span>最新成交价：<b>{{ quote?.price || '获取中' }}</b></span>
++      <span>行情：{{ quoteLabel }}<b v-if="quote?.last_price"> {{ quote.last_price }}</b><small v-if="quote?.last_trade_at_ms">（成交 {{ date(quote.last_trade_at_ms) }}）</small><small v-if="quote?.failure_code"> · {{ quote.failure_code }}</small></span>
+       <button class="refresh-btn" :disabled="busy" @click="open('UP')">模拟上涨</button>
+       <button class="refresh-btn" :disabled="busy" @click="open('DOWN')">模拟下跌</button>
+     </div>
+@@ -132,8 +150,15 @@
+           <option v-for="(label, value) in statuses" :key="value" :value="value">{{ label }}</option>
+         </select>
+       </label>
+-      <span class="empty-tip">时间均为北京时间</span>
++      <label>时间维度
++        <select v-model="timeField" @change="refresh(1, true)">
++          <option value="">不按时间</option><option value="opened">开仓时间</option><option value="settled">结算行情时间</option>
++        </select>
++      </label>
++      <label><input type="checkbox" v-model="overdueOnly" @change="refresh(1, true)"> 仅到期待结算</label>
++      <span class="empty-tip">筛选时间为 UTC 毫秒，展示为北京时间{{ drilldownWindowText ? ' · ' + drilldownWindowText : '' }}</span>
+     </div>
++    <p v-if="overdueOnly" class="notice">待结算列表刷新时刻 {{ overdueRefreshedAt ? date(overdueRefreshedAt) : '读取中' }}（北京时间）；本金仍占用，后端按订单退避重试。</p>
+     <p v-if="settlementErrors.length" class="error-tip">{{ settlementErrors.length }} 笔到期记录暂未获取结算行情，系统将重试。</p>
+     <div v-if="orderFocus" class="order-locate">
+       <b>已定位订单 #{{ orderFocus.id }} <small>{{ orderFocus.strategy_id ? '策略自动' : '手动' }}</small></b>
+@@ -141,6 +166,7 @@
+       <span>{{ orderFocus.symbol }} · {{ orderFocus.direction === 'UP' ? '看涨' : '看跌' }} · 本金 {{ money(orderFocus.amount) }} U · 状态 {{ statuses[orderFocus.status] ?? orderFocus.status }}</span>
+       <span>开仓 {{ date(orderFocus.opened_at) }} · 到期 {{ date(orderFocus.expires_at) }} · 结算 {{ date(orderFocus.settlement_at) }} · 净盈亏 <b :class="tone(orderFocus.profit)">{{ money(orderFocus.profit, true) }} U</b></span>
+       <span>开仓价 {{ orderFocus.entry_price }} · 结算价 {{ orderFocus.settlement_price ?? '—' }}</span>
++      <span v-if="orderFocus.failure_count">结算失败：{{ orderFocus.failure_code }} · 连续 {{ orderFocus.failure_count }} 次 · 最近尝试 {{ date(orderFocus.last_attempt_at_ms) }} · 下次计划 {{ date(orderFocus.next_attempt_at_ms) }}</span>
+     </div>
+     <div v-if="contracts.length" class="table-wrap">
+       <table class="ui-table">
+@@ -161,7 +187,9 @@
+             <td>{{ date(item.settlement_at) }}<small v-if="item.settled_recorded_at">入账 {{ date(item.settled_recorded_at) }}</small></td>
+             <td>{{ item.entry_price }}<small>{{ priceSources[item.price_source] ?? '—' }}</small></td>
+             <td>{{ item.settlement_price ?? '—' }}</td>
+-            <td>{{ item.status === 'open' && item.expires_at <= serverTime ? '到期待结算' : statuses[item.status] ?? item.status }}</td>
++            <td>{{ item.status === 'open' && item.expires_at <= serverTime ? '到期待结算' : statuses[item.status] ?? item.status }}
++              <small v-if="item.failure_count">重试 {{ item.failure_count }} · 下次 {{ date(item.next_attempt_at_ms) }}</small>
++            </td>
+             <td :class="tone(item.profit)">{{ money(item.profit, true) }}</td>
+           </tr>
+         </tbody>
+@@ -175,24 +203,94 @@
+       <button class="refresh-btn" :disabled="loadingOrders || pagination.page === pagination.pages" @click="refresh(pagination.page + 1)">下一页</button>
+     </div>
+   </section>
++
++  <section v-if="decisionPanelOpen" class="card decision-panel">
++    <div class="header">
++      <h2>决策明细 <small>与运营卡同口径（UTC 日起点至采样时刻）</small></h2>
++      <button type="button" class="refresh-btn" @click="decisionPanelOpen = false">关闭</button>
++    </div>
++    <p class="notice">{{ decisionWindowText }}</p>
++    <div class="form order-filters">
++      <label>标的
++        <select v-model="decisionFilters.symbol" @change="loadDecisions(1, true)">
++          <option value="">全部</option><option>BTCUSDT</option><option>ETHUSDT</option>
++        </select>
++      </label>
++      <label>结果
++        <select v-model="decisionFilters.result" @change="loadDecisions(1, true)">
++          <option value="">全部</option><option value="hold">观望</option><option value="opened">已开仓</option>
++          <option value="blocked">拦截</option><option value="directional">方向信号</option>
++        </select>
++      </label>
++      <button type="button" class="refresh-btn" :disabled="decisionLoading" @click="loadDecisions(1, true)">查询</button>
++    </div>
++    <p v-if="decisionError" class="error-tip">{{ decisionError }}</p>
++    <div v-if="decisions.length" class="table-wrap">
++      <table class="ui-table">
++        <thead><tr><th scope="col">决策时间</th><th scope="col">标的</th><th scope="col">方向</th><th scope="col">结果</th><th scope="col">原因</th><th scope="col">关联订单</th></tr></thead>
++        <tbody>
++          <tr v-for="row in decisions" :key="row.id">
++            <td>{{ date(row.decided_at_ms) }}</td><td>{{ row.symbol }}</td>
++            <td>{{ row.direction === 'HOLD' ? '观望' : row.direction === 'UP' ? '看涨' : '看跌' }}</td>
++            <td>{{ resultLabels[row.result] ?? row.result }}</td><td>{{ row.reason || '—' }}</td>
++            <td><button v-if="row.contract_id" type="button" class="link-btn" @click="showOrder(row.contract_id)">#{{ row.contract_id }}</button><span v-else>—</span></td>
++          </tr>
++        </tbody>
++      </table>
++    </div>
++    <p v-else-if="decisionLoading" class="empty-tip" role="status">正在读取决策…</p>
++    <p v-else class="empty-tip">没有符合条件的决策记录。</p>
++    <div v-if="decisionPagination?.matches" class="pagination">
++      <span>筛选结果 {{ decisionPagination.matches }} 笔 · 第 {{ decisionPagination.page }} / {{ decisionPagination.pages }} 页</span>
++      <button class="refresh-btn" :disabled="decisionLoading || decisionPagination.page === 1" @click="loadDecisions(decisionPagination.page - 1)">上一页</button>
++      <button class="refresh-btn" :disabled="decisionLoading || decisionPagination.page === decisionPagination.pages" @click="loadDecisions(decisionPagination.page + 1)">下一页</button>
++    </div>
++  </section>
+ </template>
+ <script setup>
+ import axios from 'axios'
+-import { onMounted, onBeforeUnmount, reactive, ref } from 'vue'
++import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+ import EventContractAccount from './EventContractAccount.vue'
+ import { date, money, tone } from '../composables/useBinanceDemoPerformance'
++const props = defineProps({
++  drilldown: { type: Object, default: null },
++})
+ const api = axios.create({ baseURL: '/api/binance/event-contracts', timeout: 20000 })
+ const symbol = ref('BTCUSDT'), amount = ref(10), quote = ref(null), contracts = ref([]), settlementErrors = ref([]), error = ref(''), busy = ref(false)
++const quoteLabel = computed(() => ({
++  fresh: '行情新鲜', stale: '报价待更新', unavailable: '行情不可用', unknown: '尚未采集',
++}[quote.value?.status] ?? '读取中'))
+ const account = ref(null), accountError = ref('')
+ const summary = ref(null), pagination = ref(null), serverTime = ref(0), loadingOrders = ref(false)
+ const filters = reactive({ source: 'all', symbol: '', status: '' })
++const timeField = ref('')
++const fromMs = ref(null)
++const toMs = ref(null)
++const overdueOnly = ref(false)
++const overdueRefreshedAt = ref(0)
+ const statuses = { open: '待结算', win: '盈利', loss: '亏损', tie: '平价' }
+ const priceSources = { spot: '现货行情', usdm_futures: 'U 本位永续行情' }
+ const percent = new Intl.NumberFormat('zh-CN', { style: 'percent' })
+ const risk = ref(null)
+ const riskDraft = ref(null)
+ const riskBusy = ref(false)
++const saveBusy = ref(false)
++const resumeBusy = ref(false)
+ const riskMessage = ref('')
++const auditEvents = ref([])
++const decisions = ref([])
++const decisionPagination = ref(null)
++const decisionLoading = ref(false)
++const decisionError = ref('')
++const decisionPanelOpen = ref(false)
++const decisionFilters = reactive({ symbol: '', result: '' })
++const decisionWindow = reactive({ from_ms: null, to_ms: null })
++const decisionWindowText = computed(() => decisionWindow.from_ms == null
++  ? '未指定窗口'
++  : `${date(decisionWindow.from_ms)} 至 ${date(decisionWindow.to_ms)}（北京时间）`)
++const drilldownWindowText = computed(() => fromMs.value == null
++  ? ''
++  : `${date(fromMs.value)} 至 ${date(toMs.value)}`)
+ const pauseLabels = {
+   daily_profit_limit: '已达每日止盈',
+   daily_loss_limit: '已达每日止损',
+@@ -212,6 +310,11 @@ const explainBusy = ref(false)
+ const explainError = ref('')
+ const explanation = ref(null)
+ const orderFocus = ref(null)
++const evidenceFilter = ref('all')
++const visibleEvidence = computed(() => {
++  const list = (diag.value?.evidence || []).filter((e) => evidenceFilter.value !== 'error' || e.kind === 'error')
++  return list.slice(0, 20)
++})
+ function resultLabel(v) { return resultLabels[v] ?? v }
+ function statusTone(code) { return ['ready', 'no_decisions'].includes(code) ? 'gain' : 'loss' }
+ function freshnessLabel(v) { return { fresh: '新鲜', stale: '待更新', missing: '无记录' }[v] ?? v ?? '未知' }
+@@ -351,15 +454,27 @@ async function loadRisk() {
+ async function saveRisk() {
+   const limit = riskDraft.value.daily_profit_limit
+   const config = { ...riskDraft.value, daily_profit_limit: limit === '' ? null : limit }
+-  await updateRisk(() => api.put('/strategy-risk', config, { params: { resume: true } }), true)
++  // 新流程：只保存配置，不传 resume，也不改变暂停状态。
++  await updateRisk(() => api.put('/strategy-risk', config), 'save')
+ }
+ 
+ async function resumeRisk() {
+-  await updateRisk(() => api.post('/strategy-risk/resume'), false)
++  const preview = risk.value?.resume_preview || {}
++  const lines = [
++    `当前暂停：${pauseLabels[risk.value?.paused] ?? risk.value?.paused ?? '未知'}`,
++    `UTC 日盈亏：${preview.daily_pnl ?? '—'} U，日止损 ${preview.daily_loss_limit ?? '—'} U，日止盈 ${preview.daily_profit_limit ?? '未启用'} U`,
++    `到期待结算：${preview.overdue_count ?? 0} 笔`,
++  ]
++  if (preview.blockers?.length) lines.push(`当前阻塞：${preview.blockers.map((b) => b.label).join('、')}`)
++  lines.push('确认恢复？后端会重新复核，仍有阻塞时保持暂停。')
++  if (!window.confirm(lines.join('\n'))) return
++  await updateRisk(() => api.post('/strategy-risk/resume'), 'resume')
+ }
+ 
+-async function updateRisk(send, saving) {
+-  if (riskBusy.value) return
++async function updateRisk(send, kind) {
++  const busy = kind === 'save' ? saveBusy : resumeBusy
++  if (riskBusy.value || busy.value) return
++  busy.value = true
+   riskBusy.value = true
+   riskRevision += 1
+   riskMessage.value = ''
+@@ -367,17 +482,97 @@ async function updateRisk(send, saving) {
+   try {
+     const { data } = await send()
+     risk.value = data
+-    if (saving) riskDraft.value = { ...data.config }
+-    const blocked = data.resume_blocked && pauseLabels[data.resume_blocked]
+-    const prefix = saving ? '风控设置已保存。' : ''
+-    riskMessage.value = prefix + (blocked ? `暂未恢复开仓。${blocked}。` : '策略可在下一次符合条件的信号开仓。')
++    if (kind === 'save') {
++      riskDraft.value = { ...data.config }
++      riskMessage.value = '配置已保存，原暂停状态保持不变；需要恢复请点“恢复策略”。'
++    } else {
++      const blocked = data.resume_blocked && (pauseLabels[data.resume_blocked] ?? data.resume_blocked)
++      riskMessage.value = blocked ? `未恢复：${blocked}。请处理阻塞后重试。`
++        : (data.paused ? `仍在暂停：${pauseLabels[data.paused] ?? data.paused}。`
++          : '策略已恢复，下一次符合条件的信号可开仓。')
++    }
++    if (!data.resume_blocked) {
++      if (diagOpen.value) loadDiagnosis()
++      window.dispatchEvent(new Event('event-operations-refreshed'))
++    }
+   } catch (e) {
+     const detail = e.response?.data?.detail
+     error.value = Array.isArray(detail) ? '请检查风控金额，限额须大于 0 且最多两位小数。' : detail || e.message
++    if (kind === 'resume' && e.response?.status === 409) {
++      riskMessage.value = `恢复被拒绝：${detail || '存在阻塞'}`
++    }
+   } finally {
++    busy.value = false
+     riskBusy.value = false
++    loadAudit()
++  }
++}
++
++async function loadAudit() {
++  try {
++    const { data } = await api.get('/risk-audit', { params: { page_size: 5 } })
++    auditEvents.value = data.events || []
++  } catch {
++    // 审计是辅助信息，主流程不受影响。
++  }
++}
++
++async function loadDecisions(page = 1, clear = false) {
++  if (decisionWindow.from_ms == null) return
++  if (clear) {
++    decisions.value = []
++    decisionPagination.value = null
+   }
++  decisionLoading.value = true
++  decisionError.value = ''
++  try {
++    const { data } = await api.get('/decisions', {
++      params: {
++        symbol: decisionFilters.symbol || undefined, result: decisionFilters.result || undefined,
++        from_ms: decisionWindow.from_ms, to_ms: decisionWindow.to_ms, page, page_size: 10,
++      },
++    })
++    decisions.value = data.decisions
++    decisionPagination.value = data.pagination
++  } catch (e) {
++    decisionError.value = e.response?.data?.detail || e.message
++  } finally {
++    decisionLoading.value = false
++  }
++}
++
++function scrollToEvidence() {
++  if (!diagOpen.value) return
++  document.querySelector('.diagnosis .evidence-list')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+ }
++
++watch(() => props.drilldown, (payload) => {
++  if (!payload) return
++  if (payload.kind === 'decisions') {
++    decisionWindow.from_ms = payload.from_ms ?? null
++    decisionWindow.to_ms = payload.to_ms ?? null
++    decisionFilters.symbol = payload.symbol || ''
++    decisionFilters.result = payload.result || ''
++    decisionPanelOpen.value = true
++    loadDecisions(1, true)
++  } else if (payload.kind === 'orders') {
++    // 总览策略结算卡带 source=strategy；订单页自己的来源筛选仍可手动改回全部/手动。
++    filters.source = payload.source || 'all'
++    filters.symbol = payload.symbol || ''
++    filters.status = ''
++    timeField.value = payload.overdue_only ? '' : (payload.time_field || '')
++    fromMs.value = payload.from_ms ?? null
++    toMs.value = payload.to_ms ?? null
++    overdueOnly.value = !!payload.overdue_only
++    refresh(1, true)
++  } else if (payload.kind === 'diagnosis') {
++    diagOpen.value = true
++    evidenceFilter.value = payload.evidence === 'error' ? 'error' : 'all'
++    loadDiagnosis().then(scrollToEvidence)
++  } else if (payload.kind === 'account') {
++    document.querySelector('.events')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
++  }
++}, { immediate: true })
+ async function refreshQuote() { quote.value = null; try { const { data } = await api.get('/quote', { params: { symbol: symbol.value } }); quote.value = data } catch (e) { error.value = e.response?.data?.detail || e.message } }
+ let orderRequest
+ async function refresh(page = pagination.value?.page ?? 1, clearPage = false) {
+@@ -392,9 +587,15 @@ async function refresh(page = pagination.value?.page ?? 1, clearPage = false) {
+   try {
+     const { data } = await api.get('', {
+       signal: request.signal,
+-      params: { page, page_size: 15, source: filters.source, symbol: filters.symbol || undefined, status: filters.status || undefined },
++      params: {
++        page, page_size: 15, source: filters.source, symbol: filters.symbol || undefined,
++        status: filters.status || undefined, time_field: timeField.value || undefined,
++        from_ms: fromMs.value ?? undefined, to_ms: toMs.value ?? undefined,
++        overdue_only: overdueOnly.value,
++      },
+     })
+     if (orderRequest !== request) return
++    if (overdueOnly.value) overdueRefreshedAt.value = data.server_time
+     contracts.value = data.contracts
+     settlementErrors.value = data.settlement_errors
+     account.value = data.account
+@@ -414,6 +615,7 @@ onMounted(() => {
+   refresh()
+   refreshQuote()
+   loadRisk()
++  loadAudit()
+   timer = setInterval(() => {
+     if (!loadingOrders.value) refresh()
+     refreshQuote()
+@@ -462,6 +664,10 @@ input, select { padding: 8px; border-radius: 5px; }
+ .order-focus { outline: 2px solid #7cb7ff; outline-offset: -2px; }
+ .order-locate { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; padding: 10px 14px; border: 1px solid #38506e; border-radius: 8px; background: #111d30; font-size: 13px; }
+ .order-locate small { color: #94a3b8; }
++.resume-box, .audit-box { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; padding: 12px 14px; border: 1px solid #38506e; border-radius: 8px; background: #111d30; font-size: 13px; }
++.audit-box ul { margin: 0; padding-left: 18px; color: #b5c5dc; line-height: 1.7; }
++.decision-panel { margin-top: 18px; }
++.decision-panel h4 small, .decision-panel h2 small { color: #94a3b8; font-weight: 400; }
+ @media (max-width: 640px) {
+   .diagnosis-entry, .diag-grid { flex-direction: column; align-items: flex-start; }
+   .diag-grid { grid-template-columns: 1fr; }
+diff --git a/frontend/src/components/BinanceOverview.vue b/frontend/src/components/BinanceOverview.vue
+index 09ba0c8..f58b97a 100644
+--- a/frontend/src/components/BinanceOverview.vue
++++ b/frontend/src/components/BinanceOverview.vue
+@@ -57,10 +57,80 @@
+ 
+     <section class="card">
+       <EventContractAccount :account="eventAccount" :error="eventError">
+-        <button class="refresh-btn" @click="$emit('navigate', 'event-contracts')">查看事件合约</button>
++        <button class="refresh-btn" @click="$emit('navigate', 'event-contracts', { kind: 'account' })">查看事件合约</button>
+       </EventContractAccount>
+     </section>
+ 
++    <section class="card event-ops">
++      <div class="overview-header">
++        <div>
++          <h2>事件合约运营（10 分钟模拟）</h2>
++          <p class="overview-note">今日按 UTC 自然日统计，时间按北京时间展示；刷新只读本地账本。</p>
++        </div>
++        <button class="refresh-btn" :disabled="opsLoading" @click="loadOperations">
++          {{ opsLoading ? '读取中…' : '刷新运营数据' }}
++        </button>
++      </div>
++      <p v-if="opsError" class="error-tip" role="alert">{{ opsError }}<template v-if="ops">。以下为 {{ date(opsSuccessAt) }} 的上次成功快照。</template></p>
++      <template v-if="ops">
++        <p class="data-time">统计日 {{ ops.utc_day }}（UTC） · 采样 {{ date(ops.as_of_ms) }}（北京时间）</p>
++        <div v-if="opAlerts.length" class="op-alerts">
++          <span v-for="(alert, index) in opAlerts" :key="index" :class="alert.tone">{{ alert.text }}</span>
++        </div>
++        <dl class="op-metrics">
++          <div>
++            <dt>进程状态</dt>
++            <dd :class="processTone(ops.process.code)">{{ ops.process.label }}</dd>
++            <small>采样 {{ date(ops.process.sampled_at_ms) }}</small>
++          </div>
++          <div><dt>近 60 分钟覆盖</dt><dd>{{ coverageLabel(ops.process.coverage_60m) }}</dd></div>
++          <div>
++            <dt>到期待结算</dt>
++            <dd :class="backlogTone(ops.settlement.oldest_delay_ms)">{{ ops.settlement.overdue_count }} 笔</dd>
++            <small>占用 {{ opsMoney(ops.settlement.overdue_principal) }} U · 最久 {{ delayText(ops.settlement.oldest_delay_ms) }}</small>
++          </div>
++          <div>
++            <dt>可用 / 账面余额</dt>
++            <dd>{{ opsMoney(ops.account.available_balance) }} / {{ opsMoney(ops.account.wallet_balance) }} U</dd>
++            <small>未结算占用 {{ opsMoney(ops.account.reserved) }} U</small>
++          </div>
++        </dl>
++        <div class="overview-table">
++          <table class="ui-table">
++            <thead>
++              <tr>
++                <th scope="col">标的</th><th scope="col">行情状态</th><th scope="col">最后成交</th><th scope="col">决策新鲜度</th>
++                <th scope="col">观望</th><th scope="col">方向信号</th><th scope="col">开仓</th><th scope="col">拦截</th>
++                <th scope="col">采集失败</th><th scope="col">今日结算 / 净盈亏</th>
++              </tr>
++            </thead>
++            <tbody>
++              <tr v-for="sym in ['BTCUSDT', 'ETHUSDT']" :key="sym">
++                <th scope="row">{{ sym }}</th>
++                <td :class="quoteTone(ops.quotes[sym].status)">{{ quoteLabel(ops.quotes[sym]) }}</td>
++                <td>{{ ops.quotes[sym].last_price ?? '—' }}<small v-if="ops.quotes[sym].last_trade_at_ms">{{ date(ops.quotes[sym].last_trade_at_ms) }}</small></td>
++                <td>{{ freshLabel(ops.symbols[sym].decision_freshness) }}</td>
++                <td><button class="link-btn" @click="drillDecision(sym, 'hold')">{{ ops.symbols[sym].hold }}</button></td>
++                <td><button class="link-btn" @click="drillDecision(sym, 'directional')">{{ ops.symbols[sym].directional }}</button></td>
++                <td><button class="link-btn" @click="drillDecision(sym, 'opened')">{{ ops.symbols[sym].opened }}</button></td>
++                <td><button class="link-btn" @click="drillDecision(sym, 'blocked')">{{ ops.symbols[sym].blocked }}</button></td>
++                <td><button class="link-btn" @click="drillDiagnosis">失败 {{ ops.symbols[sym].failed_attempts + (sym === 'BTCUSDT' ? ops.unattributed_failed_attempts : 0) }}</button></td>
++                <td><button class="link-btn" @click="drillOrders({ time_field: 'settled', symbol: sym, source: 'strategy' })">{{ ops.symbols[sym].settled }} 笔 · {{ opsMoney(ops.symbols[sym].realized_pnl) }} U</button></td>
++              </tr>
++            </tbody>
++          </table>
++        </div>
++        <p class="overview-note">已结算 {{ btcEth('settled') }} 笔（赢 {{ btcEth('wins') }} / 亏 {{ btcEth('losses') }} / 平 {{ btcEth('ties') }}）。方向信号 = 拦截 + 开仓；自动策略与手动订单共用资金和积压，策略漏斗只统计自动策略。</p>
++        <div class="op-links">
++          <button class="refresh-btn" @click="drillOrders({ overdue_only: true })">待结算明细</button>
++          <button class="refresh-btn" @click="drillOrders({ time_field: 'settled', source: 'strategy' })">今日结算明细</button>
++          <button class="refresh-btn" @click="drillDiagnosis">查看诊断</button>
++          <button class="refresh-btn" @click="$emit('navigate', 'event-contracts', { kind: 'account' })">账户与订单</button>
++        </div>
++      </template>
++      <p v-else-if="opsLoading" class="empty-tip" role="status">正在读取事件合约运营数据…</p>
++    </section>
++
+     <section class="card">
+       <div class="overview-header">
+         <h2>BTC 永续策略</h2>
+@@ -106,7 +176,7 @@ import EventContractAccount from './EventContractAccount.vue'
+ import { date, demoStrategyNames, money, side, tone, useBinanceDemoPerformance } from '../composables/useBinanceDemoPerformance'
+ import { useBinanceStrategyStore } from '../stores/binanceStrategies'
+ 
+-defineEmits(['navigate'])
++const emit = defineEmits(['navigate'])
+ 
+ const store = useBinanceStrategyStore()
+ const { report, error, loading, load } = useBinanceDemoPerformance({ includeAccount: true })
+@@ -116,6 +186,11 @@ const eventLoading = ref(false)
+ const eventAccount = ref(null)
+ const eventError = ref('')
+ const eventRequest = new AbortController()
++const ops = ref(null)
++const opsError = ref('')
++const opsLoading = ref(false)
++const opsSuccessAt = ref(null)
++let opsRequest
+ const strategies = computed(() => Object.entries(demoStrategyNames).map(([id, name]) => ({
+   id, name, process: store.strategies[id], stats: report.value?.strategies[id],
+ })))
+@@ -137,6 +212,90 @@ function statusLabel(process) {
+   return process.running ? '运行中' : '已停止'
+ }
+ 
++// ── 事件合约运营卡 ────────────────────────────────────────
++const SYMS = ['BTCUSDT', 'ETHUSDT']
++const opsMoney = (value) => value == null ? '—' : Number(value).toFixed(2)
++const opAlerts = computed(() => {
++  if (!ops.value) return []
++  const list = []
++  for (const sym of SYMS) {
++    const q = ops.value.quotes[sym]
++    if (q.status === 'unavailable') list.push({ text: `${sym} 行情不可用${q.failure_code ? '（' + q.failure_code + '）' : ''}`, tone: 'loss' })
++    else if (q.status === 'stale') list.push({ text: `${sym} 报价已超过 30 秒`, tone: 'warn' })
++  }
++  const code = ops.value.process.code
++  if (['risk_paused', 'settlement_pending'].includes(code)) list.push({ text: ops.value.process.label, tone: 'loss' })
++  if (['stopped', 'unknown'].includes(code)) list.push({ text: ops.value.process.label, tone: 'warn' })
++  const delay = ops.value.settlement.oldest_delay_ms
++  if (delay != null && delay >= 300000) list.push({ text: `结算积压超过 5 分钟（${delayText(delay)}）`, tone: 'loss' })
++  else if (delay != null && delay >= 60000) list.push({ text: `结算积压待处理（${delayText(delay)}）`, tone: 'warn' })
++  return list
++})
++function quoteLabel(q) {
++  return { fresh: '新鲜', stale: '待更新', unavailable: '不可用', unknown: '未采集' }[q.status] || q.status
++}
++function quoteTone(status) { return status === 'fresh' ? 'gain' : status === 'unavailable' ? 'loss' : 'warn' }
++function freshLabel(status) { return { fresh: '新鲜', stale: '待更新', missing: '无记录' }[status] ?? status ?? '未知' }
++function processTone(code) { return ['ready', 'no_decisions'].includes(code) ? 'gain' : ['risk_paused', 'settlement_pending'].includes(code) ? 'loss' : 'warn' }
++function backlogTone(delay) { return delay != null && delay >= 300000 ? 'loss' : delay != null && delay >= 60000 ? 'warn' : '' }
++function delayText(ms) {
++  if (ms == null) return '无积压'
++  if (ms < 60000) return `${Math.round(ms / 1000)} 秒`
++  return `${Math.floor(ms / 60000)} 分 ${Math.round((ms % 60000) / 1000)} 秒`
++}
++function coverageLabel(c) {
++  if (!c) return '未知'
++  return { complete: '完整', partial: `部分（${(c.gaps || []).length} 段缺口）`, none: '无记录' }[c.status] || c.status
++}
++function btcEth(field) { return SYMS.reduce((sum, sym) => sum + (ops.value?.symbols[sym][field] || 0), 0) }
++function drillDecision(symbol, result) {
++  if (!ops.value) return
++  emit('navigate', 'event-contracts', {
++    kind: 'decisions', symbol, result,
++    from_ms: ops.value.utc_day_start_ms, to_ms: ops.value.as_of_ms,
++  })
++}
++function drillOrders(extra) {
++  if (!ops.value) return
++  const overdue = !!extra.overdue_only
++  emit('navigate', 'event-contracts', {
++    kind: 'orders',
++    // 积压是「当前状态」，包含此前自然日到期的 open 单，不能继承今日开仓时间窗。
++    ...(overdue ? {} : { from_ms: ops.value.utc_day_start_ms, to_ms: ops.value.as_of_ms }),
++    ...extra,
++  })
++}
++function drillDiagnosis() { emit('navigate', 'event-contracts', { kind: 'diagnosis', evidence: 'error' }) }
++
++async function loadOperations() {
++  if (opsLoading.value) return
++  opsRequest?.abort()
++  const request = new AbortController()
++  opsRequest = request
++  opsLoading.value = true
++  try {
++    const { data } = await axios.get('/api/binance/event-contracts/operations', {
++      signal: request.signal, timeout: 20000,
++    })
++    if (opsRequest !== request) return
++    if (data?.as_of_ms !== ops.value?.as_of_ms) opsSuccessAt.value = data.as_of_ms
++    ops.value = data
++    opsError.value = ''
++  } catch (exception) {
++    if (opsRequest === request && !axios.isCancel(exception)) {
++      opsError.value = exception.response?.status === 401
++        ? '登录状态已失效，请重新登录；运营数据已清空。'
++        : (exception.response?.data?.detail || '运营数据读取失败，请刷新重试')
++      if (exception.response?.status === 401) {
++        ops.value = null
++        opsSuccessAt.value = null
++      }
++    }
++  } finally {
++    if (opsRequest === request) opsLoading.value = false
++  }
++}
++
+ async function loadStatus() {
+   if (statusLoading.value) return
+   statusLoading.value = true
+@@ -151,6 +310,7 @@ function refresh() {
+   loadStatus()
+   load()
+   loadEventAccount()
++  loadOperations()
+ }
+ 
+ async function loadEventAccount() {
+@@ -173,15 +333,19 @@ let statusTimer
+ function loadOverviewStatus() {
+   loadStatus()
+   loadEventAccount()
++  loadOperations()
+ }
+ 
+ onMounted(() => {
+   loadOverviewStatus()
+   statusTimer = setInterval(loadOverviewStatus, 30_000)
++  window.addEventListener('event-operations-refreshed', loadOperations)
+ })
+ onUnmounted(() => {
+   clearInterval(statusTimer)
++  window.removeEventListener('event-operations-refreshed', loadOperations)
+   eventRequest.abort()
++  opsRequest?.abort()
+ })
+ </script>
+ 
+@@ -203,4 +367,17 @@ onUnmounted(() => {
+ .loss { color: #fda4af; }
+ .position-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin: 0; }
+ .position-values dd { margin: 4px 0 0; }
++.event-ops { margin-top: 18px; }
++.op-alerts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
++.op-alerts span { padding: 5px 10px; border: 1px solid #38506e; border-radius: 14px; font-size: 12px; color: #b5c5dc; }
++.op-alerts .loss { border-color: #7f3346; background: #2b1420; }
++.op-alerts .warn { border-color: #7a5b1f; background: #241d0d; }
++.op-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0 0; }
++.op-metrics > div { padding: 12px 14px; background: #0b1424; border: 1px solid #25354b; border-radius: 8px; }
++.op-metrics dd { margin: 5px 0 2px; font-size: 18px; font-variant-numeric: tabular-nums; }
++.op-metrics small { color: #94a3b8; font-size: 12px; }
++.op-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
++.link-btn { background: none; border: 0; color: #7cb7ff; cursor: pointer; padding: 0; font-size: 13px; }
++.link-btn:hover { text-decoration: underline; }
++.warn { color: #fbbf24; }
+ </style>

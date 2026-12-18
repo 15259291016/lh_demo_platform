@@ -1,0 +1,155 @@
+{
+  "task": "BN-PERP-03",
+  "selected_variant": {
+    "name": "rr12_hold12",
+    "minimum_reward_risk": 1.2,
+    "max_hold_bars": 12
+  },
+  "selection": "exploration_expectancy_then_net_pnl_then_fewer_trades",
+  "exploration": [
+    {
+      "variant": {
+        "name": "rr12_hold12",
+        "minimum_reward_risk": 1.2,
+        "max_hold_bars": 12
+      },
+      "base": {
+        "trades": 39,
+        "net_pnl": -13.373766804978901,
+        "expectancy": -0.3429170975635616,
+        "evidence": "sufficient"
+      },
+      "stress": {
+        "trades": 12,
+        "net_pnl": -0.15042839342838288,
+        "expectancy": -0.01253569945236524,
+        "evidence": "insufficient"
+      }
+    },
+    {
+      "variant": {
+        "name": "rr15_hold12",
+        "minimum_reward_risk": 1.5,
+        "max_hold_bars": 12
+      },
+      "base": {
+        "trades": 12,
+        "net_pnl": 0.6348838172705433,
+        "expectancy": 0.052906984772545275,
+        "evidence": "insufficient"
+      },
+      "stress": {
+        "trades": 5,
+        "net_pnl": 3.8929695952331356,
+        "expectancy": 0.7785939190466271,
+        "evidence": "insufficient"
+      }
+    },
+    {
+      "variant": {
+        "name": "rr18_hold12",
+        "minimum_reward_risk": 1.8,
+        "max_hold_bars": 12
+      },
+      "base": {
+        "trades": 5,
+        "net_pnl": -0.8436655161332898,
+        "expectancy": -0.16873310322665797,
+        "evidence": "insufficient"
+      },
+      "stress": {
+        "trades": 4,
+        "net_pnl": 2.1422172666618575,
+        "expectancy": 0.5355543166654644,
+        "evidence": "insufficient"
+      }
+    },
+    {
+      "variant": {
+        "name": "rr15_hold6",
+        "minimum_reward_risk": 1.5,
+        "max_hold_bars": 6
+      },
+      "base": {
+        "trades": 12,
+        "net_pnl": -0.3652120914490744,
+        "expectancy": -0.030434340954089534,
+        "evidence": "insufficient"
+      },
+      "stress": {
+        "trades": 5,
+        "net_pnl": 0.6675106118296776,
+        "expectancy": 0.13350212236593553,
+        "evidence": "insufficient"
+      }
+    },
+    {
+      "variant": {
+        "name": "rr15_hold18",
+        "minimum_reward_risk": 1.5,
+        "max_hold_bars": 18
+      },
+      "base": {
+        "trades": 11,
+        "net_pnl": -1.4022953383111827,
+        "expectancy": -0.1274813943919257,
+        "evidence": "insufficient"
+      },
+      "stress": {
+        "trades": 5,
+        "net_pnl": 2.0704755891131272,
+        "expectancy": 0.4140951178226254,
+        "evidence": "insufficient"
+      }
+    }
+  ],
+  "holdout": {
+    "base": {
+      "trades": 34,
+      "wins": 15,
+      "losses": 19,
+      "win_rate": 44.11764705882353,
+      "net_pnl": -3.8894006140856487,
+      "net_pnl_drop_best": -3.8894006140856487,
+      "average_win": 2.0489527685361693,
+      "average_loss": -1.8222995864277995,
+      "expectancy": -0.1143941357084015,
+      "profit_factor": 0.8876664973186597,
+      "best_trade": 3.590741509129974,
+      "gross_pnl": 13.079029638570063,
+      "fees": 12.127201967192871,
+      "execution_cost": 4.850881310038333,
+      "funding": 0.009653024575498253,
+      "max_drawdown_usdt": 14.510456729999987,
+      "max_drawdown_pct": 2.8417270608186427,
+      "evidence": "sufficient"
+    },
+    "stress": {
+      "trades": 9,
+      "wins": 2,
+      "losses": 7,
+      "win_rate": 22.22222222222222,
+      "net_pnl": -11.84136996257429,
+      "net_pnl_drop_best": -11.84136996257429,
+      "average_win": 0.8865522905902185,
+      "average_loss": -1.944924934822104,
+      "expectancy": -1.3157077736193656,
+      "profit_factor": 0.13023672529424213,
+      "best_trade": 1.2733100282000145,
+      "gross_pnl": -5.257553420889977,
+      "fees": 4.29500163604779,
+      "execution_cost": 2.2906666980169397,
+      "funding": 0.001851792380415213,
+      "max_drawdown_usdt": 14.832192660000032,
+      "max_drawdown_pct": 2.948799856900457,
+      "evidence": "insufficient"
+    }
+  },
+  "demo_gate": {
+    "min_trades": 30,
+    "min_positive_windows": 2,
+    "max_drawdown_pct": 10,
+    "drop_best": 2
+  },
+  "passed": false
+}
