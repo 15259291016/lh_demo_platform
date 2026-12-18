@@ -1,0 +1,47 @@
+{
+  "task": "BN-PERP-04 快攻空头止损过滤研究",
+  "stage": "engineering + already-seen history diagnostic (NOT strategy validation)",
+  "generated_at_utc": "2026-12-17T02:20:00+00:00",
+  "baseline_research_commit": "8263c4f",
+  "execution_reference_commit": "e8f6d1c",
+  "excluded_from_baseline": [
+    "0b666c9 running-state fixes",
+    "uncommitted Exness runtime files"
+  ],
+  "candidate_state": "LOCAL_UNCOMMITTED",
+  "git_head_at_build": "0b666c9",
+  "r08": "NOT_RUN",
+  "strategy_files_modified": false,
+  "threshold_lock": {
+    "status": "PENDING",
+    "required_before": "2027-01-01T00:00:00Z",
+    "thresholds": {
+      "bear_spread_atr": 0.25,
+      "adx14": 25.0
+    }
+  },
+  "file_sha256": {
+    "backend/perp04_short_filter.py": "eff54c7464697d2e87ccca7fd6ef3a4fedcd5fa5537d0eefed59326482a0efb5",
+    "backend/perp04_short_filter_research.py": "e030754961bcf957e6967a0b759342f675522400b4e2725ee0ae5aaa71f5c1d6",
+    "backend/tests/test_perp04_short_filter.py": "5ba346522b2d30c40df69f72ae7c8b4f10c5420804dd84fb29ba8802237c74d7",
+    "docs/perp_research/perp04_short_filter_config.json": "7709b6e001fbf2baac9788b607e61fb6be71dd8290a798060dfd9fe43c14291a",
+    "docs/perp_research/output_perp04/RECONCILIATION.json": "58654e751bc73f71cd5a71acd1a1fcfb28ab84446a5122313f09db9466566ab6",
+    "docs/perp_research/output_perp04/counterfactual.json": "4ba0c615a33228e749128efc069a1574deaa8066ddb3d381153ebd56b7319acc",
+    "docs/perp_research/output_perp04/equity_drawdown.png": "2da0e36884da1c4bb179600c9c66e843863b49d51abb63950da685595b297ced",
+    "docs/perp_research/output_perp04/filter_funnel.json": "c0529474197cfba19ae4bf9cf6b1e6a2b3463ceb97d41ac385c43451704be756",
+    "docs/perp_research/output_perp04/filter_log.csv": "8dba518ba13e69ce991a2c3ce4f0f19fedd9ab4ebd6dceb54d2235dc35699d69",
+    "docs/perp_research/output_perp04/report.md": "d29530f4f7c468de5291577599196f4d55669d869114bdd46f95a0d94cccb33e",
+    "docs/perp_research/output_perp04/summary.json": "3e9f28e8e0e27bed4b01ec6bdb6eadb986dca9fbfc68dc50f655fb13e705c597",
+    "docs/perp_research/output_perp04/trades_g0_g1.csv": "0c93d6a0ccd47ead90fddca22b445ced81390cabb025ed1187f899b5e9471c24"
+  },
+  "frozen_data_sha256_ref": "BN_PERP_02_CANDIDATE_VERSION.json:frozen_data_sha256",
+  "frozen_data_sha256": {
+    "candles_5m.csv": "3cd7dcbf9ca0184ef8bde2b736560beea68fe023d300eff93a8b307fdc4107f3",
+    "candles_15m.csv": "f9cff0da6bad8d0bac3aeb4a9542a7681f9b32662e2bc585ba0650c3dc5adc74",
+    "candles_1h.csv": "c9b7475bf87ca9feee7970df5c7bba21684cec7310d61b198c565d4ab4d66327",
+    "mark_5m.csv": "5e44cc13bd6545db830a52ed75d2b9d6ead08f6ceca7c963b35f4fd11bbdc30b",
+    "funding.csv": "e8865f0fea51b46439df91517f783e9807091ac28357cba1a4f245d1bf095703"
+  },
+  "reproduce": "python backend/perp04_short_filter_research.py run --out-dir docs/perp_research/output_perp04",
+  "clean_rerun": "verified byte-identical on all 8 output files against an empty directory"
+}

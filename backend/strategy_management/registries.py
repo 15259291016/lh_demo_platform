@@ -30,14 +30,14 @@ def build_binance_registry(project_root: str | Path) -> StrategyRegistry:
         StrategySpec("event_direction", "binance", "事件合约十分钟模拟策略", "BTC/ETH U本位行情滚动预测，模型未经校准，仅创建本地模拟订单，不连接实盘。", "python-binance-usdm-paper", root / "strategies/binance/event_direction/main.py", root / "strategies/binance/event_direction"),
         StrategySpec(
             "btc_fast_attack", "binance", "BTC 快攻策略",
-            "黄金快攻信号逻辑的 Binance BTCUSDT 移植版：M5 RSI/EMA/突破 + M15/H1 趋势参考 + ATR 风控价位；只记录模拟信号，不下单。",
-            "python-binance-public-market-data", fast_attack_dir / "main.py", fast_attack_dir,
+            "BTCUSDT U 本位 M5 RSI/EMA/突破策略；可显式启用测试网市价单，按 ATR 止损/止盈和持仓时限管理。",
+            "python-binance-usdm-testnet", fast_attack_dir / "main.py", fast_attack_dir,
             "BINANCE_BTC_FAST_ATTACK", BinanceBtcFastAttackConfig,
         ),
         StrategySpec(
             "demo_sma_crossover", "binance", "SMA 均线交叉 Demo",
-            "读取 Binance 公开 K 线并记录模拟信号；只读行情，不提交订单。",
-            "python-binance-public-market-data", demo_dir / "main.py", demo_dir,
+            "BTCUSDT U 本位 SMA 交叉；可显式启用测试网市价单，止盈止损和超时退出均可配置。",
+            "python-binance-usdm-testnet", demo_dir / "main.py", demo_dir,
             "BINANCE_DEMO", BinanceDemoConfig,
         ),
     ]

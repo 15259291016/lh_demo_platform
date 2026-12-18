@@ -1,8 +1,10 @@
-"""Strict schema for the Binance BTC fast-attack paper strategy."""
+"""Strict schema for the Binance BTC fast-attack strategy."""
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .binance_usdm_execution_config import BinanceUsdMExecutionConfig
 
-class BinanceBtcFastAttackConfig(BaseModel):
+
+class BinanceBtcFastAttackConfig(BinanceUsdMExecutionConfig):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(default="BTCUSDT", min_length=3, max_length=20, pattern=r"^[A-Z0-9]+$")
     mode: Literal["testnet", "mainnet"] = "testnet"
@@ -23,6 +25,8 @@ class BinanceBtcFastAttackConfig(BaseModel):
     enable_range_filter: bool = True
     range_trend_threshold: float = Field(default=0.7, gt=0, le=5)
     range_width_atr_mult: float = Field(default=2.2, gt=0, le=10)
+    minimum_reward_risk: float = Field(default=1.2, gt=0, le=5)
+    max_hold_bars: int = Field(default=12, ge=1, le=48)
 
     @model_validator(mode="after")
     def validate_periods(self):

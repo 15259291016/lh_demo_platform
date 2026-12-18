@@ -1,0 +1,1415 @@
+{
+  "generated_at_utc": "2026-12-17T02:20:00+00:00",
+  "task": "BN-PERP-04 快攻空头止损过滤研究",
+  "stage": "engineering + already-seen history diagnostic (NOT strategy validation)",
+  "r08": "NOT_RUN",
+  "config": {
+    "schema_version": "bn-perp-04-short-filter-v1",
+    "task": "BN-PERP-04 快攻空头止损过滤研究",
+    "spec": "BN_PERP_04_SHORT_FILTER_SPEC.md v1.0 2026-12-17",
+    "created_at_utc": "2026-12-17T02:20:00+00:00",
+    "deterministic_generated_at_utc": "2026-12-17T02:20:00+00:00",
+    "baseline": {
+      "research_archive_commit": "8263c4f",
+      "execution_reference_commit": "e8f6d1c",
+      "excluded_from_baseline": [
+        "0b666c9 running-state fixes",
+        "uncommitted Exness runtime files"
+      ],
+      "note": "G0 signals/sizing/exit anchored to 8263c4f fast_attack; cost conventions reference e8f6d1c."
+    },
+    "instrument": "BTCUSDT USD-M perpetual",
+    "initial_balance": 500.0,
+    "max_leverage": 1.0,
+    "diagnostic_window": [
+      "2026-06-01",
+      "2026-12-01"
+    ],
+    "diagnostic_windows": [
+      [
+        "2026-06-01",
+        "2026-08-01"
+      ],
+      [
+        "2026-08-01",
+        "2026-10-01"
+      ],
+      [
+        "2026-10-01",
+        "2026-12-01"
+      ]
+    ],
+    "diagnostic_label": "已见历史，仅用于实现核验与逐笔反事实诊断，不构成效果证明，不计入新验证样本",
+    "validation_windows": [
+      [
+        "2027-01-01",
+        "2027-03-01"
+      ],
+      [
+        "2027-03-01",
+        "2027-05-01"
+      ],
+      [
+        "2027-05-01",
+        "2027-07-01"
+      ]
+    ],
+    "g1_rule": {
+      "thresholds": {
+        "bear_spread_atr": 0.25,
+        "adx14": 25.0
+      },
+      "periods": {
+        "ema_fast": 20,
+        "ema_slow": 50,
+        "atr": 14,
+        "adx": 14,
+        "h1_lookback": 80
+      },
+      "formula": "bear_spread_atr = (EMA50_H1 - EMA20_H1) / ATR14_M15; pass iff bear_spread_atr >= 0.25 and ADX14_M15 >= 25",
+      "applies_to": "SHORT candidates only; LONG unchanged",
+      "bar_closure": "only fully closed H1/M15 bars at decision time (signal M5 bar close); forming bars never used",
+      "unknown_policy": "insufficient history, ATR<=0/non-finite, ADX non-finite, or bar time gap => UNKNOWN and NOT passed, counted by reason",
+      "lock": {
+        "status": "PENDING",
+        "required_before": "first validation window start (2027-01-01T00:00:00Z)",
+        "fields_to_lock": [
+          "thresholds",
+          "periods",
+          "bar_closure",
+          "unknown_policy",
+          "code",
+          "costs",
+          "candidate_hash",
+          "git_commit"
+        ],
+        "note": "先验研究假设；锁定后至三个验证窗结束前，禁止依据新数据调参。"
+      },
+      "cost_note": "成本与交易规则为显式研究假设，非实时账户费率或在线交易所规则（组长批复 Q8）。"
+    },
+    "rules": {
+      "quantity_step": 0.001,
+      "min_quantity": 0.001,
+      "min_notional": 5.0,
+      "risk_fraction": 0.005,
+      "source": "explicit research configuration",
+      "collected_date": "2026-12-10",
+      "note": "exchangeInfo unreachable; explicit assumptions. Not live exchange rules."
+    },
+    "costs": {
+      "base": {
+        "fee_rate": 0.0005,
+        "execution_rate": 0.0002
+      },
+      "stress": {
+        "fee_rate": 0.00075,
+        "execution_rate": 0.0004
+      }
+    },
+    "strategies": {
+      "fast_attack": {
+        "mode": "mainnet",
+        "entry_confirmation": "kdj",
+        "max_hold_bars": 12,
+        "minimum_reward_risk": 1.2
+      }
+    },
+    "demo_gate": {
+      "min_trades": 30,
+      "min_positive_windows": 2,
+      "max_drawdown_pct": 10,
+      "drop_best": 2
+    },
+    "data": {
+      "source": "Binance official historical packages at data.binance.vision",
+      "frozen_sha256_ref": "BN_PERP_02_CANDIDATE_VERSION.json:frozen_data_sha256",
+      "coverage": "2025-06-01 -> 2026-11-30",
+      "new_validation_policy": "仅锁定后新发布的 U 本位永续历史包；记录实际发布时间、覆盖与约两天滞后；关键缺口则该窗标不完整，不用现货补齐"
+    },
+    "r08": "NOT_RUN"
+  },
+  "diagnostic_window": [
+    "2026-06-01",
+    "2026-12-01"
+  ],
+  "diagnostic_windows": [
+    [
+      "2026-06-01",
+      "2026-08-01"
+    ],
+    [
+      "2026-08-01",
+      "2026-10-01"
+    ],
+    [
+      "2026-10-01",
+      "2026-12-01"
+    ]
+  ],
+  "g1_rule": {
+    "thresholds": {
+      "bear_spread_atr": 0.25,
+      "adx14": 25.0
+    },
+    "periods": {
+      "ema_fast": 20,
+      "ema_slow": 50,
+      "atr": 14,
+      "adx": 14,
+      "h1_lookback": 80
+    },
+    "formula": "bear_spread_atr = (EMA50_H1 - EMA20_H1) / ATR14_M15; pass iff bear_spread_atr >= 0.25 and ADX14_M15 >= 25",
+    "applies_to": "SHORT candidates only; LONG unchanged",
+    "bar_closure": "only fully closed H1/M15 bars at decision time (signal M5 bar close); forming bars never used",
+    "unknown_policy": "insufficient history, ATR<=0/non-finite, ADX non-finite, or bar time gap => UNKNOWN and NOT passed, counted by reason",
+    "lock": {
+      "status": "PENDING",
+      "required_before": "first validation window start (2027-01-01T00:00:00Z)",
+      "fields_to_lock": [
+        "thresholds",
+        "periods",
+        "bar_closure",
+        "unknown_policy",
+        "code",
+        "costs",
+        "candidate_hash",
+        "git_commit"
+      ],
+      "note": "先验研究假设；锁定后至三个验证窗结束前，禁止依据新数据调参。"
+    },
+    "cost_note": "成本与交易规则为显式研究假设，非实时账户费率或在线交易所规则（组长批复 Q8）。"
+  },
+  "signal_counts": {
+    "regime_filter": 46419,
+    "no_kdj_confirmation": 2547,
+    "no_raw_signal": 2691,
+    "signal": 488,
+    "higher_timeframe_disagreement": 559
+  },
+  "filter_funnel": {
+    "signal_stage_counts": {
+      "regime_filter": 46419,
+      "no_kdj_confirmation": 2547,
+      "no_raw_signal": 2691,
+      "signal": 488,
+      "higher_timeframe_disagreement": 559
+    },
+    "raw_short_candidates": 244,
+    "raw_long_candidates": 244,
+    "g1_short_pass": 173,
+    "g1_short_reject": 71,
+    "g1_short_unknown": 0,
+    "g1_reject_reasons": {
+      "weak_or_no_bear_trend": 71
+    },
+    "g0_filled": 34,
+    "g1_filled": 30,
+    "long_invariance": {
+      "g0_long_signals": 244,
+      "g1_long_signals": 244,
+      "note": "G1 never modifies LONG signals"
+    },
+    "note": "Ordered first-blocking counts from signals_fast; G1 counts are per SHORT candidate.",
+    "by_reason": {
+      "short_pass": 173,
+      "weak_or_no_bear_trend": 71,
+      "long_unchanged": 244
+    }
+  },
+  "counterfactual": {
+    "rule": "按 signal_id 回连 G0 已实现成交；只作已见历史诊断，不构成效果证明",
+    "filtered_short_signals": 71,
+    "g0_filled_matches": 4,
+    "no_g0_fill": 67,
+    "originally_profitable_count": 2,
+    "originally_profitable_net": 1.4326972066624966,
+    "originally_losing_count": 2,
+    "originally_losing_net": -1.116167084480054,
+    "stop_loss_count": 0,
+    "stop_loss_net": 0,
+    "rows": [
+      {
+        "signal_id": 1780351200000,
+        "signal_utc": "2026-06-01T22:00:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1781019000000,
+        "signal_utc": "2026-06-09T15:30:00Z",
+        "would_fill_in_g0": true,
+        "reason_in_g0": "timeout",
+        "net_pnl": 0.9303541350965069,
+        "gross_pnl": 1.4424000000000088,
+        "classification": "missed_win"
+      },
+      {
+        "signal_id": 1781460900000,
+        "signal_utc": "2026-06-14T18:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1783342800000,
+        "signal_utc": "2026-07-06T13:00:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1783343400000,
+        "signal_utc": "2026-07-06T13:10:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1783343700000,
+        "signal_utc": "2026-07-06T13:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1783518600000,
+        "signal_utc": "2026-07-08T13:50:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1784192100000,
+        "signal_utc": "2026-07-16T08:55:00Z",
+        "would_fill_in_g0": true,
+        "reason_in_g0": "timeout",
+        "net_pnl": -0.39838593704003056,
+        "gross_pnl": 0.22959999999996944,
+        "classification": "filtered_loss"
+      },
+      {
+        "signal_id": 1784192400000,
+        "signal_utc": "2026-07-16T09:00:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785195900000,
+        "signal_utc": "2026-07-27T23:45:00Z",
+        "would_fill_in_g0": true,
+        "reason_in_g0": "timeout",
+        "net_pnl": 0.5023430715659898,
+        "gross_pnl": 1.1066999999999898,
+        "classification": "missed_win"
+      },
+      {
+        "signal_id": 1785199200000,
+        "signal_utc": "2026-07-28T00:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785199500000,
+        "signal_utc": "2026-07-28T00:45:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785199800000,
+        "signal_utc": "2026-07-28T00:50:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785487200000,
+        "signal_utc": "2026-07-31T08:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785487800000,
+        "signal_utc": "2026-07-31T08:50:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1785488100000,
+        "signal_utc": "2026-07-31T08:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1786245000000,
+        "signal_utc": "2026-08-09T03:10:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1786380000000,
+        "signal_utc": "2026-08-10T16:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1786380300000,
+        "signal_utc": "2026-08-10T16:45:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1786380600000,
+        "signal_utc": "2026-08-10T16:50:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1786404900000,
+        "signal_utc": "2026-08-10T23:35:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1788531300000,
+        "signal_utc": "2026-09-04T14:15:00Z",
+        "would_fill_in_g0": true,
+        "reason_in_g0": "timeout",
+        "net_pnl": -0.7177811474400233,
+        "gross_pnl": -0.2744000000000233,
+        "classification": "filtered_loss"
+      },
+      {
+        "signal_id": 1788531600000,
+        "signal_utc": "2026-09-04T14:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789084500000,
+        "signal_utc": "2026-09-10T23:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789444500000,
+        "signal_utc": "2026-09-15T03:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789448100000,
+        "signal_utc": "2026-09-15T04:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789449300000,
+        "signal_utc": "2026-09-15T05:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789449600000,
+        "signal_utc": "2026-09-15T05:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789457400000,
+        "signal_utc": "2026-09-15T07:30:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1789458000000,
+        "signal_utc": "2026-09-15T07:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1790196900000,
+        "signal_utc": "2026-09-23T20:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1790965500000,
+        "signal_utc": "2026-10-02T18:25:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1790968500000,
+        "signal_utc": "2026-10-02T19:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1791369300000,
+        "signal_utc": "2026-10-07T10:35:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1791369600000,
+        "signal_utc": "2026-10-07T10:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1791809700000,
+        "signal_utc": "2026-10-12T12:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1791810300000,
+        "signal_utc": "2026-10-12T13:05:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792017600000,
+        "signal_utc": "2026-10-14T22:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792337700000,
+        "signal_utc": "2026-10-18T15:35:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792338000000,
+        "signal_utc": "2026-10-18T15:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792638600000,
+        "signal_utc": "2026-10-22T03:10:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792650000000,
+        "signal_utc": "2026-10-22T06:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792650300000,
+        "signal_utc": "2026-10-22T06:25:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792650600000,
+        "signal_utc": "2026-10-22T06:30:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792654800000,
+        "signal_utc": "2026-10-22T07:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792656900000,
+        "signal_utc": "2026-10-22T08:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792657200000,
+        "signal_utc": "2026-10-22T08:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792657500000,
+        "signal_utc": "2026-10-22T08:25:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792659300000,
+        "signal_utc": "2026-10-22T08:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792659600000,
+        "signal_utc": "2026-10-22T09:00:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1792659900000,
+        "signal_utc": "2026-10-22T09:05:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793241300000,
+        "signal_utc": "2026-10-29T02:35:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793241600000,
+        "signal_utc": "2026-10-29T02:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793244300000,
+        "signal_utc": "2026-10-29T03:25:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793244600000,
+        "signal_utc": "2026-10-29T03:30:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793258400000,
+        "signal_utc": "2026-10-29T07:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793258700000,
+        "signal_utc": "2026-10-29T07:25:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793259600000,
+        "signal_utc": "2026-10-29T07:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793259900000,
+        "signal_utc": "2026-10-29T07:45:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793901600000,
+        "signal_utc": "2026-11-05T18:00:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793918700000,
+        "signal_utc": "2026-11-05T22:45:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793941500000,
+        "signal_utc": "2026-11-06T05:05:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793945100000,
+        "signal_utc": "2026-11-06T06:05:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1793945400000,
+        "signal_utc": "2026-11-06T06:10:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1794208200000,
+        "signal_utc": "2026-11-09T07:10:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1794208500000,
+        "signal_utc": "2026-11-09T07:15:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1794208800000,
+        "signal_utc": "2026-11-09T07:20:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1794523200000,
+        "signal_utc": "2026-11-12T22:40:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1794523500000,
+        "signal_utc": "2026-11-12T22:45:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1795042500000,
+        "signal_utc": "2026-11-18T22:55:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      },
+      {
+        "signal_id": 1795811700000,
+        "signal_utc": "2026-11-27T20:35:00Z",
+        "would_fill_in_g0": false,
+        "reason_in_g0": null,
+        "net_pnl": null,
+        "gross_pnl": null,
+        "classification": "no_g0_fill"
+      }
+    ],
+    "evidence": "证据不足"
+  },
+  "g2_attribution": {
+    "groups": [
+      {
+        "direction": "LONG",
+        "trades": 12,
+        "net_pnl": -0.8155200574205983,
+        "gross_pnl": 5.466489915119995,
+        "fee": 4.455854898308569,
+        "execution": 1.7823421779830244,
+        "funding": -0.043812896249000005,
+        "by_reason": {
+          "stop": {
+            "trades": 3,
+            "net_pnl": -6.498614186703591,
+            "evidence": "证据不足"
+          },
+          "target": {
+            "trades": 3,
+            "net_pnl": 9.363026327891955,
+            "evidence": "证据不足"
+          },
+          "timeout": {
+            "trades": 6,
+            "net_pnl": -3.679932198608962,
+            "evidence": "证据不足"
+          },
+          "end_of_window": {
+            "trades": 0,
+            "net_pnl": 0,
+            "evidence": "证据不足"
+          }
+        },
+        "evidence": "证据不足"
+      },
+      {
+        "direction": "SHORT",
+        "trades": 22,
+        "net_pnl": -3.0738805566650513,
+        "gross_pnl": 7.612539723450066,
+        "fee": 7.671347068884303,
+        "execution": 3.06853913205531,
+        "funding": 0.053465920824498255,
+        "by_reason": {
+          "stop": {
+            "trades": 10,
+            "net_pnl": -21.76771590085561,
+            "evidence": "证据不足"
+          },
+          "target": {
+            "trades": 3,
+            "net_pnl": 8.90958009418811,
+            "evidence": "证据不足"
+          },
+          "timeout": {
+            "trades": 9,
+            "net_pnl": 9.784255250002447,
+            "evidence": "证据不足"
+          },
+          "end_of_window": {
+            "trades": 0,
+            "net_pnl": 0,
+            "evidence": "证据不足"
+          }
+        },
+        "evidence": "证据不足"
+      }
+    ],
+    "note": "G2 only labels G0 trades by direction/exit-reason; it does not change any fill."
+  },
+  "summary": {
+    "G0": {
+      "base": {
+        "trades": 34,
+        "net_pnl": -3.8894006140856487,
+        "gross_pnl": 13.079029638570063,
+        "fee": 12.127201967192871,
+        "execution": 4.850881310038333,
+        "funding": 0.009653024575498253,
+        "win_rate": 44.11764705882353,
+        "expectancy": -0.1143941357084015,
+        "profit_factor": 0.8876664973186597,
+        "max_drawdown_usdt": 14.510456729999987,
+        "max_drawdown_pct": 2.8417270608186427,
+        "drop_best_net": -10.969716139375663,
+        "evidence": "sufficient",
+        "rejections": {
+          "cost_adjusted_risk_reward_gate": 419,
+          "quantity_step_floored": 34,
+          "position_occupied": 35
+        },
+        "windows": [
+          {
+            "window": [
+              "2026-06-01",
+              "2026-08-01"
+            ],
+            "trades": 13,
+            "wins": 8,
+            "losses": 5,
+            "win_rate": 61.53846153846154,
+            "net_pnl": 7.447903165002209,
+            "net_pnl_drop_best": 7.447903165002209,
+            "average_win": 1.9694750696583199,
+            "average_loss": -1.6615794784528704,
+            "expectancy": 0.5729156280770928,
+            "profit_factor": 1.8964847317369493,
+            "best_trade": 3.489574016160035,
+            "gross_pnl": 13.698623828480073,
+            "fees": 4.484750258289578,
+            "execution_cost": 1.793900651260784,
+            "funding": 0.027930246072498256,
+            "max_drawdown_usdt": 5.0304733799999894,
+            "max_drawdown_pct": 0.9851676345320527,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-08-01",
+              "2026-10-01"
+            ],
+            "trades": 11,
+            "wins": 4,
+            "losses": 7,
+            "win_rate": 36.36363636363637,
+            "net_pnl": -0.4441008823883026,
+            "net_pnl_drop_best": -0.4441008823883026,
+            "average_win": 2.46890169488298,
+            "average_loss": -1.474243951702889,
+            "expectancy": -0.04037280748984572,
+            "profit_factor": 0.9569657497152718,
+            "best_trade": 3.590741509129974,
+            "gross_pnl": 5.2983498489199565,
+            "fees": 4.0704554450894745,
+            "execution_cost": 1.628182389969784,
+            "funding": -0.043812896249000005,
+            "max_drawdown_usdt": 8.307810969999991,
+            "max_drawdown_pct": 1.6270012508155538,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-10-01",
+              "2026-12-01"
+            ],
+            "trades": 10,
+            "wins": 3,
+            "losses": 7,
+            "win_rate": 30.0,
+            "net_pnl": -10.893202896699556,
+            "net_pnl_drop_best": -10.893202896699556,
+            "average_win": 1.7009613970813533,
+            "average_loss": -2.2851552982776595,
+            "expectancy": -1.0893202896699556,
+            "profit_factor": 0.3190082776612379,
+            "best_trade": 2.7676029254040664,
+            "gross_pnl": -5.917944038829969,
+            "fees": 3.571996263813819,
+            "execution_cost": 1.4287982688077658,
+            "funding": 0.025535674751999998,
+            "max_drawdown_usdt": 14.510456729999987,
+            "max_drawdown_pct": 2.8417270608186427,
+            "evidence": "insufficient"
+          }
+        ],
+        "final_equity": 496.11059938591427
+      },
+      "stress": {
+        "trades": 9,
+        "net_pnl": -11.84136996257429,
+        "gross_pnl": -5.257553420889977,
+        "fee": 4.29500163604779,
+        "execution": 2.2906666980169397,
+        "funding": 0.001851792380415213,
+        "win_rate": 22.22222222222222,
+        "expectancy": -1.3157077736193656,
+        "profit_factor": 0.13023672529424213,
+        "max_drawdown_usdt": 14.832192660000032,
+        "max_drawdown_pct": 2.948799856900457,
+        "drop_best_net": -13.614474543754728,
+        "evidence": "insufficient",
+        "rejections": {
+          "cost_adjusted_risk_reward_gate": 477,
+          "quantity_step_floored": 9,
+          "position_occupied": 2
+        },
+        "windows": [
+          {
+            "window": [
+              "2026-06-01",
+              "2026-08-01"
+            ],
+            "trades": 2,
+            "wins": 2,
+            "losses": 0,
+            "win_rate": 100.0,
+            "net_pnl": 1.773104581180437,
+            "net_pnl_drop_best": 1.773104581180437,
+            "average_win": 0.8865522905902185,
+            "average_loss": null,
+            "expectancy": 0.8865522905902185,
+            "profit_factor": "no_losses",
+            "best_trade": 1.2733100282000145,
+            "gross_pnl": 3.2960000000000216,
+            "fees": 0.9944000112000001,
+            "execution_cost": 0.5303472,
+            "funding": 0.001851792380415213,
+            "max_drawdown_usdt": 1.217718120000029,
+            "max_drawdown_pct": 0.24209549459838067,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-08-01",
+              "2026-10-01"
+            ],
+            "trades": 3,
+            "wins": 0,
+            "losses": 3,
+            "win_rate": 0.0,
+            "net_pnl": -4.904413090873542,
+            "net_pnl_drop_best": -4.904413090873542,
+            "average_win": null,
+            "average_loss": -1.6348043636245142,
+            "expectancy": -1.6348043636245142,
+            "profit_factor": 0.0,
+            "best_trade": -0.7542458277500002,
+            "gross_pnl": -2.521404189269946,
+            "fees": 1.5541365032793044,
+            "execution_cost": 0.828872398324292,
+            "funding": 0.0,
+            "max_drawdown_usdt": 6.593172430000038,
+            "max_drawdown_pct": 1.310793782401159,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-10-01",
+              "2026-12-01"
+            ],
+            "trades": 4,
+            "wins": 0,
+            "losses": 4,
+            "win_rate": 0.0,
+            "net_pnl": -8.710061452881185,
+            "net_pnl_drop_best": -8.710061452881185,
+            "average_win": null,
+            "average_loss": -2.177515363220296,
+            "expectancy": -2.177515363220296,
+            "profit_factor": 0.0,
+            "best_trade": -2.0555094580634807,
+            "gross_pnl": -6.032149231620053,
+            "fees": 1.7464651215684845,
+            "execution_cost": 0.931447099692648,
+            "funding": 0.0,
+            "max_drawdown_usdt": 14.832192660000032,
+            "max_drawdown_pct": 2.948799856900457,
+            "evidence": "insufficient"
+          }
+        ],
+        "final_equity": 488.15863003742567
+      }
+    },
+    "G1": {
+      "base": {
+        "trades": 30,
+        "net_pnl": -4.205930736268094,
+        "gross_pnl": 10.574729638570115,
+        "fee": 10.54951446762287,
+        "execution": 4.2198062100383344,
+        "funding": -0.011339697177000008,
+        "win_rate": 43.333333333333336,
+        "expectancy": -0.14019769120893646,
+        "profit_factor": 0.8744780245920284,
+        "max_drawdown_usdt": 14.826986859999977,
+        "max_drawdown_pct": 2.9037163043498775,
+        "drop_best_net": -11.286246261558105,
+        "evidence": "sufficient",
+        "rejections": {
+          "cost_adjusted_risk_reward_gate": 355,
+          "quantity_step_floored": 30,
+          "position_occupied": 32
+        },
+        "windows": [
+          {
+            "window": [
+              "2026-06-01",
+              "2026-08-01"
+            ],
+            "trades": 10,
+            "wins": 6,
+            "losses": 4,
+            "win_rate": 60.0,
+            "net_pnl": 6.413591895379742,
+            "net_pnl_drop_best": 6.413591895379742,
+            "average_win": 2.3871838917673434,
+            "average_loss": -1.97737786380608,
+            "expectancy": 0.6413591895379742,
+            "profit_factor": 1.810870801779229,
+            "best_trade": 3.489574016160035,
+            "gross_pnl": 10.919923828480105,
+            "fees": 3.2237635861595777,
+            "execution_cost": 1.289505871260784,
+            "funding": 0.00693752432,
+            "max_drawdown_usdt": 5.726640099999997,
+            "max_drawdown_pct": 1.121504887306134,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-08-01",
+              "2026-10-01"
+            ],
+            "trades": 10,
+            "wins": 4,
+            "losses": 6,
+            "win_rate": 40.0,
+            "net_pnl": 0.2736802650517207,
+            "net_pnl_drop_best": 0.2736802650517207,
+            "average_win": 2.46890169488298,
+            "average_loss": -1.6003210857466998,
+            "expectancy": 0.02736802650517204,
+            "profit_factor": 1.0285026410730178,
+            "best_trade": 3.590741509129974,
+            "gross_pnl": 5.57274984891998,
+            "fees": 3.753754617649475,
+            "execution_cost": 1.5015020699697843,
+            "funding": -0.043812896249000005,
+            "max_drawdown_usdt": 9.34212223999998,
+            "max_drawdown_pct": 1.8295607139640766,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-10-01",
+              "2026-12-01"
+            ],
+            "trades": 10,
+            "wins": 3,
+            "losses": 7,
+            "win_rate": 30.0,
+            "net_pnl": -10.893202896699556,
+            "net_pnl_drop_best": -10.893202896699556,
+            "average_win": 1.7009613970813533,
+            "average_loss": -2.2851552982776595,
+            "expectancy": -1.0893202896699556,
+            "profit_factor": 0.3190082776612379,
+            "best_trade": 2.7676029254040664,
+            "gross_pnl": -5.917944038829969,
+            "fees": 3.571996263813819,
+            "execution_cost": 1.4287982688077658,
+            "funding": 0.025535674751999998,
+            "max_drawdown_usdt": 14.826986859999977,
+            "max_drawdown_pct": 2.9037163043498775,
+            "evidence": "insufficient"
+          }
+        ],
+        "final_equity": 495.79406926373184
+      },
+      "stress": {
+        "trades": 7,
+        "net_pnl": -11.586918687804713,
+        "gross_pnl": -6.6170534208899845,
+        "fee": 3.2412171688977884,
+        "execution": 1.7286480980169399,
+        "funding": 0.0,
+        "win_rate": 14.285714285714286,
+        "expectancy": -1.6552740982578162,
+        "profit_factor": 0.09901146055165902,
+        "max_drawdown_usdt": 12.86022872000001,
+        "max_drawdown_pct": 2.565512358762998,
+        "drop_best_net": -10.841301044811082,
+        "evidence": "insufficient",
+        "rejections": {
+          "cost_adjusted_risk_reward_gate": 408,
+          "quantity_step_floored": 7,
+          "position_occupied": 2
+        },
+        "windows": [
+          {
+            "window": [
+              "2026-06-01",
+              "2026-08-01"
+            ],
+            "trades": 1,
+            "wins": 1,
+            "losses": 0,
+            "win_rate": 100.0,
+            "net_pnl": 1.2733100282000145,
+            "net_pnl_drop_best": 1.2733100282000145,
+            "average_win": 1.2733100282000145,
+            "average_loss": null,
+            "expectancy": 1.2733100282000145,
+            "profit_factor": "no_losses",
+            "best_trade": 1.2733100282000145,
+            "gross_pnl": 2.0940000000000145,
+            "fees": 0.5352323718,
+            "execution_cost": 0.2854576,
+            "funding": 0.0,
+            "max_drawdown_usdt": 0.9022777900000278,
+            "max_drawdown_pct": 0.18045555800000557,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-08-01",
+              "2026-10-01"
+            ],
+            "trades": 2,
+            "wins": 0,
+            "losses": 2,
+            "win_rate": 0.0,
+            "net_pnl": -4.150167263123542,
+            "net_pnl_drop_best": -4.150167263123542,
+            "average_win": null,
+            "average_loss": -2.075083631561771,
+            "expectancy": -2.075083631561771,
+            "profit_factor": 0.0,
+            "best_trade": -2.018927671193645,
+            "gross_pnl": -2.678904189269946,
+            "fees": 0.9595196755293043,
+            "execution_cost": 0.511743398324292,
+            "funding": 0.0,
+            "max_drawdown_usdt": 4.150167259999989,
+            "max_drawdown_pct": 0.8279250414811855,
+            "evidence": "insufficient"
+          },
+          {
+            "window": [
+              "2026-10-01",
+              "2026-12-01"
+            ],
+            "trades": 4,
+            "wins": 0,
+            "losses": 4,
+            "win_rate": 0.0,
+            "net_pnl": -8.710061452881185,
+            "net_pnl_drop_best": -8.710061452881185,
+            "average_win": null,
+            "average_loss": -2.177515363220296,
+            "expectancy": -2.177515363220296,
+            "profit_factor": 0.0,
+            "best_trade": -2.0555094580634807,
+            "gross_pnl": -6.032149231620053,
+            "fees": 1.7464651215684845,
+            "execution_cost": 0.931447099692648,
+            "funding": 0.0,
+            "max_drawdown_usdt": 12.86022872000001,
+            "max_drawdown_pct": 2.565512358762998,
+            "evidence": "insufficient"
+          }
+        ],
+        "final_equity": 488.4130813121953
+      }
+    }
+  },
+  "cost_sensitivity": {
+    "G0/base": {
+      "current_multiplier": 1.0,
+      "breakeven_multiplier": 0.770916,
+      "current_net": -3.8894006140856487,
+      "variable_cost": 16.978083277231203,
+      "note": "scales fee+execution together; sensitivity only, not a realised cost reduction"
+    },
+    "G0/stress": {
+      "current_multiplier": 1.0,
+      "breakeven_multiplier": -0.798051,
+      "current_net": -11.84136996257429,
+      "variable_cost": 6.58566833406473,
+      "note": "scales fee+execution together; sensitivity only, not a realised cost reduction"
+    },
+    "G1/base": {
+      "current_multiplier": 1.0,
+      "breakeven_multiplier": 0.715225,
+      "current_net": -4.205930736268094,
+      "variable_cost": 14.769320677661206,
+      "note": "scales fee+execution together; sensitivity only, not a realised cost reduction"
+    },
+    "G1/stress": {
+      "current_multiplier": 1.0,
+      "breakeven_multiplier": -1.331435,
+      "current_net": -11.586918687804713,
+      "variable_cost": 4.969865266914728,
+      "note": "scales fee+execution together; sensitivity only, not a realised cost reduction"
+    }
+  },
+  "reconciliation": {
+    "generated_at_utc": "2026-12-17T02:20:00+00:00",
+    "trade_count": 80,
+    "max_cost_identity_error": 0.0,
+    "cost_identity_pass": true,
+    "long_invariance_pass": true,
+    "g0_g1_trades": {
+      "G0": 34,
+      "G1": 30
+    },
+    "path_reconciliation": {
+      "base": {
+        "g0_trades": 34,
+        "g1_trades": 30,
+        "removed_signal_ids": [
+          1781019000000,
+          1784192100000,
+          1785195900000,
+          1788531300000
+        ],
+        "removed_net": 0.3165301221824428,
+        "added_signal_ids": [],
+        "added_net": 0,
+        "path_delta": -0.31653012218244525,
+        "expected_delta": -0.3165301221824428,
+        "abs_error": 2.4424906541753444e-15,
+        "pass": true,
+        "note": "G1 path delta must equal (newly filled nets) - (G0 nets of filtered signals removed). A nonzero added set means removing a short freed a position slot for a later signal."
+      },
+      "stress": {
+        "g0_trades": 9,
+        "g1_trades": 7,
+        "removed_signal_ids": [
+          1781019000000,
+          1788531600000
+        ],
+        "removed_net": -0.2544512747695777,
+        "added_signal_ids": [],
+        "added_net": 0,
+        "path_delta": 0.2544512747695773,
+        "expected_delta": 0.2544512747695777,
+        "abs_error": 3.885780586188048e-16,
+        "pass": true,
+        "note": "G1 path delta must equal (newly filled nets) - (G0 nets of filtered signals removed). A nonzero added set means removing a short freed a position slot for a later signal."
+      }
+    },
+    "all_pass": true,
+    "note": "net = gross - fee - execution + funding, per trade, recomputed from ledger."
+  },
+  "equity_curve": "equity_drawdown.png",
+  "decision": {
+    "strategy_benefit_claimed": false,
+    "demo_gate": "NOT_EVALUATED",
+    "reason": "工程验收+已见历史阶段；阈值锁定后需三个全新双月窗口，窗口未开始前不评价收益"
+  },
+  "engine_reuse": "perp_research_engine.signals_fast/replay/metrics unchanged; only perp04_short_filter is new",
+  "fixed_cost_note": "成本与交易规则为显式研究假设，非实时账户费率或在线交易所规则（组长批复 Q8）。"
+}

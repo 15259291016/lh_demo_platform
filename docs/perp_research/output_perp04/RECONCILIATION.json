@@ -1,0 +1,49 @@
+{
+  "generated_at_utc": "2026-12-17T02:20:00+00:00",
+  "trade_count": 80,
+  "max_cost_identity_error": 0.0,
+  "cost_identity_pass": true,
+  "long_invariance_pass": true,
+  "g0_g1_trades": {
+    "G0": 34,
+    "G1": 30
+  },
+  "path_reconciliation": {
+    "base": {
+      "g0_trades": 34,
+      "g1_trades": 30,
+      "removed_signal_ids": [
+        1781019000000,
+        1784192100000,
+        1785195900000,
+        1788531300000
+      ],
+      "removed_net": 0.3165301221824428,
+      "added_signal_ids": [],
+      "added_net": 0,
+      "path_delta": -0.31653012218244525,
+      "expected_delta": -0.3165301221824428,
+      "abs_error": 2.4424906541753444e-15,
+      "pass": true,
+      "note": "G1 path delta must equal (newly filled nets) - (G0 nets of filtered signals removed). A nonzero added set means removing a short freed a position slot for a later signal."
+    },
+    "stress": {
+      "g0_trades": 9,
+      "g1_trades": 7,
+      "removed_signal_ids": [
+        1781019000000,
+        1788531600000
+      ],
+      "removed_net": -0.2544512747695777,
+      "added_signal_ids": [],
+      "added_net": 0,
+      "path_delta": 0.2544512747695773,
+      "expected_delta": 0.2544512747695777,
+      "abs_error": 3.885780586188048e-16,
+      "pass": true,
+      "note": "G1 path delta must equal (newly filled nets) - (G0 nets of filtered signals removed). A nonzero added set means removing a short freed a position slot for a later signal."
+    }
+  },
+  "all_pass": true,
+  "note": "net = gross - fee - execution + funding, per trade, recomputed from ledger."
+}

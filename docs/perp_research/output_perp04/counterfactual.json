@@ -1,0 +1,654 @@
+{
+  "rule": "按 signal_id 回连 G0 已实现成交；只作已见历史诊断，不构成效果证明",
+  "filtered_short_signals": 71,
+  "g0_filled_matches": 4,
+  "no_g0_fill": 67,
+  "originally_profitable_count": 2,
+  "originally_profitable_net": 1.4326972066624966,
+  "originally_losing_count": 2,
+  "originally_losing_net": -1.116167084480054,
+  "stop_loss_count": 0,
+  "stop_loss_net": 0,
+  "rows": [
+    {
+      "signal_id": 1780351200000,
+      "signal_utc": "2026-06-01T22:00:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1781019000000,
+      "signal_utc": "2026-06-09T15:30:00Z",
+      "would_fill_in_g0": true,
+      "reason_in_g0": "timeout",
+      "net_pnl": 0.9303541350965069,
+      "gross_pnl": 1.4424000000000088,
+      "classification": "missed_win"
+    },
+    {
+      "signal_id": 1781460900000,
+      "signal_utc": "2026-06-14T18:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1783342800000,
+      "signal_utc": "2026-07-06T13:00:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1783343400000,
+      "signal_utc": "2026-07-06T13:10:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1783343700000,
+      "signal_utc": "2026-07-06T13:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1783518600000,
+      "signal_utc": "2026-07-08T13:50:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1784192100000,
+      "signal_utc": "2026-07-16T08:55:00Z",
+      "would_fill_in_g0": true,
+      "reason_in_g0": "timeout",
+      "net_pnl": -0.39838593704003056,
+      "gross_pnl": 0.22959999999996944,
+      "classification": "filtered_loss"
+    },
+    {
+      "signal_id": 1784192400000,
+      "signal_utc": "2026-07-16T09:00:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785195900000,
+      "signal_utc": "2026-07-27T23:45:00Z",
+      "would_fill_in_g0": true,
+      "reason_in_g0": "timeout",
+      "net_pnl": 0.5023430715659898,
+      "gross_pnl": 1.1066999999999898,
+      "classification": "missed_win"
+    },
+    {
+      "signal_id": 1785199200000,
+      "signal_utc": "2026-07-28T00:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785199500000,
+      "signal_utc": "2026-07-28T00:45:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785199800000,
+      "signal_utc": "2026-07-28T00:50:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785487200000,
+      "signal_utc": "2026-07-31T08:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785487800000,
+      "signal_utc": "2026-07-31T08:50:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1785488100000,
+      "signal_utc": "2026-07-31T08:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1786245000000,
+      "signal_utc": "2026-08-09T03:10:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1786380000000,
+      "signal_utc": "2026-08-10T16:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1786380300000,
+      "signal_utc": "2026-08-10T16:45:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1786380600000,
+      "signal_utc": "2026-08-10T16:50:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1786404900000,
+      "signal_utc": "2026-08-10T23:35:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1788531300000,
+      "signal_utc": "2026-09-04T14:15:00Z",
+      "would_fill_in_g0": true,
+      "reason_in_g0": "timeout",
+      "net_pnl": -0.7177811474400233,
+      "gross_pnl": -0.2744000000000233,
+      "classification": "filtered_loss"
+    },
+    {
+      "signal_id": 1788531600000,
+      "signal_utc": "2026-09-04T14:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789084500000,
+      "signal_utc": "2026-09-10T23:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789444500000,
+      "signal_utc": "2026-09-15T03:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789448100000,
+      "signal_utc": "2026-09-15T04:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789449300000,
+      "signal_utc": "2026-09-15T05:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789449600000,
+      "signal_utc": "2026-09-15T05:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789457400000,
+      "signal_utc": "2026-09-15T07:30:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1789458000000,
+      "signal_utc": "2026-09-15T07:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1790196900000,
+      "signal_utc": "2026-09-23T20:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1790965500000,
+      "signal_utc": "2026-10-02T18:25:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1790968500000,
+      "signal_utc": "2026-10-02T19:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1791369300000,
+      "signal_utc": "2026-10-07T10:35:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1791369600000,
+      "signal_utc": "2026-10-07T10:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1791809700000,
+      "signal_utc": "2026-10-12T12:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1791810300000,
+      "signal_utc": "2026-10-12T13:05:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792017600000,
+      "signal_utc": "2026-10-14T22:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792337700000,
+      "signal_utc": "2026-10-18T15:35:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792338000000,
+      "signal_utc": "2026-10-18T15:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792638600000,
+      "signal_utc": "2026-10-22T03:10:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792650000000,
+      "signal_utc": "2026-10-22T06:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792650300000,
+      "signal_utc": "2026-10-22T06:25:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792650600000,
+      "signal_utc": "2026-10-22T06:30:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792654800000,
+      "signal_utc": "2026-10-22T07:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792656900000,
+      "signal_utc": "2026-10-22T08:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792657200000,
+      "signal_utc": "2026-10-22T08:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792657500000,
+      "signal_utc": "2026-10-22T08:25:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792659300000,
+      "signal_utc": "2026-10-22T08:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792659600000,
+      "signal_utc": "2026-10-22T09:00:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1792659900000,
+      "signal_utc": "2026-10-22T09:05:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793241300000,
+      "signal_utc": "2026-10-29T02:35:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793241600000,
+      "signal_utc": "2026-10-29T02:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793244300000,
+      "signal_utc": "2026-10-29T03:25:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793244600000,
+      "signal_utc": "2026-10-29T03:30:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793258400000,
+      "signal_utc": "2026-10-29T07:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793258700000,
+      "signal_utc": "2026-10-29T07:25:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793259600000,
+      "signal_utc": "2026-10-29T07:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793259900000,
+      "signal_utc": "2026-10-29T07:45:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793901600000,
+      "signal_utc": "2026-11-05T18:00:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793918700000,
+      "signal_utc": "2026-11-05T22:45:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793941500000,
+      "signal_utc": "2026-11-06T05:05:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793945100000,
+      "signal_utc": "2026-11-06T06:05:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1793945400000,
+      "signal_utc": "2026-11-06T06:10:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1794208200000,
+      "signal_utc": "2026-11-09T07:10:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1794208500000,
+      "signal_utc": "2026-11-09T07:15:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1794208800000,
+      "signal_utc": "2026-11-09T07:20:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1794523200000,
+      "signal_utc": "2026-11-12T22:40:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1794523500000,
+      "signal_utc": "2026-11-12T22:45:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1795042500000,
+      "signal_utc": "2026-11-18T22:55:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    },
+    {
+      "signal_id": 1795811700000,
+      "signal_utc": "2026-11-27T20:35:00Z",
+      "would_fill_in_g0": false,
+      "reason_in_g0": null,
+      "net_pnl": null,
+      "gross_pnl": null,
+      "classification": "no_g0_fill"
+    }
+  ],
+  "evidence": "证据不足"
+}

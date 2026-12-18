@@ -13,6 +13,7 @@ docs/EXNESS_RESTART_PROCEDURE.md
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -23,7 +24,7 @@ from pathlib import Path
 # ── 路径全部基于脚本位置动态计算，不写死盘符 ────────────────────
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable  # 用当前解释器（bat 里用 conda python 调起本脚本）
-NODE = os.environ.get("RESTART_NODE_BIN") or r"C:\Users\niu\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
+NODE = os.environ.get("RESTART_NODE_BIN") or shutil.which("node") or r"C:\Users\Administrator\.workbuddy\binaries\node\versions\22.23.4-6\node.exe"
 VITE = ROOT / "frontend" / "node_modules" / "vite" / "bin" / "vite.js"
 SETTING = ROOT / "setting.json"
 
@@ -158,14 +159,14 @@ def main():
 
     print("=== 5. verify ===", flush=True)
     try:
-        h = json.loads(get("http://127.0.0.1:8000/api/exness/health", timeout=6))
+        h = json.loads(get("http://127.0.0.1:8000/api/exness/health", timeout=6)[1])
         m = h["detail"]["market"]
         print(f"health: mt5={h['mt5']} account={h['account']} "
               f"symbol={m['symbol']} readable={m['readable']}", flush=True)
     except Exception as e:
         print(f"health check FAILED {e}", flush=True)
     try:
-        d = json.loads(get("http://127.0.0.1:8000/api/exness/strategies/status", timeout=6))["strategies"]
+        d = json.loads(get("http://127.0.0.1:8000/api/exness/strategies/status", timeout=6)[1])["strategies"]
         print(f"strategies: {sum(1 for v in d.values() if v['running'])}/{len(d)} running", flush=True)
     except Exception as e:
         print(f"status check FAILED {e}", flush=True)

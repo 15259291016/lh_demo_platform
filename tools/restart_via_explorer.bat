@@ -9,6 +9,7 @@ rem  详见 docs/EXNESS_RESTART_PROCEDURE.md
 rem ─────────────────────────────────────────────────────────────
 set "ROOT=%~dp0.."
 set "PY=D:\Miniconda3\envs\lh-demo-0.1\python.exe"
+if not exist "%PY%" set "PY=C:\Users\Administrator\.conda\envs\lh-demo-0.1\python.exe"
 if not exist "%PY%" set "PY=python"
 cd /d "%ROOT%"
 "%PY%" "%ROOT%\tools\restart_all.py" > "%ROOT%\logs\restart_all.log" 2>&1

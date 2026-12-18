@@ -14,11 +14,12 @@ from btc_perpetual_backtest import BAR_MS, cost_adjusted_entry
 from btc_perpetual_regime import range_entry
 
 SYMBOL = 'BTCUSDT'
-DEMO_FUTURES_URL = 'https://demo-fapi.binance.com/fapi'
+DEMO_FUTURES_URL = 'https://testnet.binancefuture.com/fapi'
 LOG = logging.getLogger(__name__)
 ENTRY_WINDOW_MS = 60_000
 RECV_WINDOW_MS = 5_000
-STRATEGY_PREFIX = {'btc_perpetual': 'fast', 'btc_range': 'range'}
+STRATEGY_PREFIX = {'btc_perpetual': 'fast', 'btc_range': 'range',
+                   'btc_fast_attack': 'attack', 'demo_sma_crossover': 'sma'}
 
 
 class TestnetExecution:
@@ -142,7 +143,7 @@ class TestnetExecution:
                 active['exit_reason'] = 'stop'
             elif (mark - Decimal(active['target'])) * direction >= 0:
                 active['exit_reason'] = 'target'
-            elif now_ms >= active['opened_at'] + active['max_bars'] * BAR_MS:
+            elif now_ms >= active['opened_at'] + active['max_bars'] * active.get('bar_ms', BAR_MS):
                 active['exit_reason'] = 'timeout'
             else:
                 return
@@ -156,8 +157,8 @@ class TestnetExecution:
                                          recvWindow=RECV_WINDOW_MS)
         LOG.info('testnet exit owner=%s id=%s reason=%s', active['owner'], active['id'], active['exit_reason'])
 
-    def _entry(self, state, strategy, cfg, bar, signal, now_ms):
-        closed_at = bar + BAR_MS
+    def _entry(self, state, strategy, cfg, bar, signal, now_ms, bar_ms):
+        closed_at = bar + bar_ms
         if not closed_at <= now_ms < closed_at + ENTRY_WINDOW_MS:
             return
         order_signal = signal['signal']
@@ -177,7 +178,7 @@ class TestnetExecution:
             'id': f'lh-{STRATEGY_PREFIX[strategy]}-{bar}',
             'owner': strategy, 'side': side, 'submitted_at': now_ms,
             'stop': str(signal['stop_reference']), 'target': str(signal['target_reference']),
-            'max_bars': signal['max_bars'],
+            'max_bars': signal['max_bars'], 'bar_ms': bar_ms,
         }
         state['active'] = active
         state['bars'][strategy] = bar
@@ -188,7 +189,7 @@ class TestnetExecution:
         if order['status'] == 'FILLED':
             self._record_entry_result(state, active, order)
 
-    def tick(self, strategy, cfg, now_ms, *, bar=None, signal=None):
+    def tick(self, strategy, cfg, now_ms, *, bar=None, signal=None, bar_ms=BAR_MS):
         # SQLite supplies a process-wide lock. The separate intent file survives
         # a crash or ambiguous exchange response before the lock is released.
         lock_path = self.state_path.with_suffix('.lock.sqlite3')
@@ -212,4 +213,4 @@ class TestnetExecution:
                 else:
                     self._reconcile_entry(state, active, now_ms)
             elif signal is not None:
-                self._entry(state, strategy, cfg, bar, signal, now_ms)
+                self._entry(state, strategy, cfg, bar, signal, now_ms, bar_ms)

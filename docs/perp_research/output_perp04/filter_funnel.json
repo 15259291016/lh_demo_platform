@@ -1,0 +1,30 @@
+{
+  "signal_stage_counts": {
+    "regime_filter": 46419,
+    "no_kdj_confirmation": 2547,
+    "no_raw_signal": 2691,
+    "signal": 488,
+    "higher_timeframe_disagreement": 559
+  },
+  "raw_short_candidates": 244,
+  "raw_long_candidates": 244,
+  "g1_short_pass": 173,
+  "g1_short_reject": 71,
+  "g1_short_unknown": 0,
+  "g1_reject_reasons": {
+    "weak_or_no_bear_trend": 71
+  },
+  "g0_filled": 34,
+  "g1_filled": 30,
+  "long_invariance": {
+    "g0_long_signals": 244,
+    "g1_long_signals": 244,
+    "note": "G1 never modifies LONG signals"
+  },
+  "note": "Ordered first-blocking counts from signals_fast; G1 counts are per SHORT candidate.",
+  "by_reason": {
+    "short_pass": 173,
+    "weak_or_no_bear_trend": 71,
+    "long_unchanged": 244
+  }
+}

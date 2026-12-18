@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Binance SMA crossover demo: reads public candles and logs paper signals only."""
+"""Binance SMA crossover strategy with optional USD-M testnet execution."""
 from __future__ import annotations
 import argparse
 import json
@@ -12,6 +12,7 @@ from typing import Sequence
 from binance.client import Client
 
 LOG = logging.getLogger("binance.demo_sma_crossover")
+INTERVAL_MS = {"1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000}
 
 def crossover_signal(closes: Sequence[float], fast_period: int, slow_period: int) -> tuple[str, float, float]:
     """Return a fresh SMA crossover signal using the latest two closed-candle windows."""
@@ -49,28 +50,51 @@ def run(setting_path: Path) -> None:
         sys.path.insert(0, str(backend_path))
     from strategy_management.binance_demo_config import BinanceDemoConfig
     cfg = BinanceDemoConfig.model_validate(raw_cfg)
-    mode = str(settings.get("DEFAULT_MODE", "testnet")).lower()
-    testnet = mode != "mainnet"
-    # Public market-data calls only: API keys are not loaded and no create_order method is used.
-    client = Client(api_key=None, api_secret=None, testnet=testnet, requests_params={"timeout": 10})
-    LOG.info("started platform=binance strategy=demo_sma_crossover mode=%s symbol=%s interval=%s order_mode=PAPER_ONLY", "testnet" if testnet else "mainnet", cfg.symbol, cfg.interval)
+    testnet = cfg.mode == "testnet"
+    from binance_usdm_testnet import TestnetExecution
+    executor = TestnetExecution.connect(setting_path.resolve().parent, settings) if cfg.execute_testnet else None
+    if executor and cfg.interval not in INTERVAL_MS:
+        raise ValueError("unsupported SMA interval for testnet execution")
+    client = executor.client if executor else Client(api_key=None, api_secret=None, testnet=testnet, requests_params={"timeout": 10}, ping=False)
+    if testnet:
+        client.FUTURES_TESTNET_URL = "https://testnet.binancefuture.com/fapi"
+    LOG.info("started platform=binance strategy=demo_sma_crossover mode=%s symbol=%s interval=%s order_mode=%s", cfg.mode, cfg.symbol, cfg.interval, "TESTNET" if executor else "SIGNAL_ONLY")
     last_candle_open = None
-    while True:
-        try:
-            rows = client.get_klines(symbol=cfg.symbol, interval=cfg.interval, limit=cfg.slow_period + 2)
-            closed = rows[:-1]  # discard the last, still-forming candle
-            if len(closed) >= cfg.slow_period + 1:
-                candle_open = int(closed[-1][0])
-                closes = [float(row[4]) for row in closed]
-                signal, fast_sma, slow_sma = crossover_signal(closes, cfg.fast_period, cfg.slow_period)
-                if candle_open != last_candle_open:
-                    LOG.info("candle=%s symbol=%s close=%.8f fast_sma=%.8f slow_sma=%.8f signal=%s action=NO_ORDER", datetime.fromtimestamp(candle_open / 1000, tz=timezone.utc).isoformat(), cfg.symbol, closes[-1], fast_sma, slow_sma, signal)
-                    last_candle_open = candle_open
-            else:
-                LOG.info("waiting_for_history symbol=%s got=%s required=%s", cfg.symbol, len(closed), cfg.slow_period + 1)
-        except Exception as exc:
-            LOG.warning("market_data_error type=%s message=%s", type(exc).__name__, exc)
-        time.sleep(cfg.poll_seconds)
+    try:
+        while True:
+            try:
+                now_ms = int(client.futures_time()["serverTime"]) if executor else int(time.time() * 1000)
+                if executor:
+                    executor.tick("demo_sma_crossover", cfg, now_ms)
+                get_klines = client.futures_klines
+                rows = get_klines(symbol=cfg.symbol, interval=cfg.interval, limit=cfg.slow_period + 2)
+                closed = rows[:-1]  # discard the last, still-forming candle
+                if len(closed) >= cfg.slow_period + 1:
+                    candle_open = int(closed[-1][0])
+                    closes = [float(row[4]) for row in closed]
+                    signal_name, fast_sma, slow_sma = crossover_signal(closes, cfg.fast_period, cfg.slow_period)
+                    if candle_open != last_candle_open:
+                        signal = {"signal": signal_name}
+                        if signal_name in ("BUY_SIGNAL", "SELL_SIGNAL"):
+                            side = 1 if signal_name == "BUY_SIGNAL" else -1
+                            price = closes[-1]
+                            signal.update({
+                                "stop_reference": price * (1 - side * cfg.stop_loss_pct),
+                                "target_reference": price * (1 + side * cfg.take_profit_pct),
+                                "min_reward_risk": cfg.minimum_reward_risk,
+                                "max_bars": cfg.max_hold_bars,
+                            })
+                        LOG.info("candle=%s symbol=%s close=%.8f fast_sma=%.8f slow_sma=%.8f signal=%s action=%s", datetime.fromtimestamp(candle_open / 1000, tz=timezone.utc).isoformat(), cfg.symbol, closes[-1], fast_sma, slow_sma, signal_name, "TESTNET_CANDIDATE" if executor and signal_name != "HOLD" else "NO_ORDER")
+                        last_candle_open = candle_open
+                    if executor and signal["signal"] in ("BUY_SIGNAL", "SELL_SIGNAL"):
+                        executor.tick("demo_sma_crossover", cfg, int(client.futures_time()["serverTime"]), bar=candle_open, signal=signal, bar_ms=INTERVAL_MS[cfg.interval])
+                else:
+                    LOG.info("waiting_for_history symbol=%s got=%s required=%s", cfg.symbol, len(closed), cfg.slow_period + 1)
+            except Exception as exc:
+                LOG.warning("market_data_or_execution_error type=%s message=%s", type(exc).__name__, exc)
+            time.sleep(min(5, cfg.poll_seconds) if executor else cfg.poll_seconds)
+    finally:
+        client.close_connection()
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
