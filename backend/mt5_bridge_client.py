@@ -92,8 +92,5 @@ class Mt5BridgeClient:
         return self.send_command("CLOSE_POSITION", {"ticket": int(ticket)})
 
     def close_all_by_symbol(self, symbol: str) -> dict:
-        return self.send_command("CLOSE_ALL_BY_SYMBOL", {"symbol": str(symbol)})
-
-    def close_all_by_symbol(self, symbol: str) -> dict:
         payload = {"symbol": symbol}
         return self.send_command("CLOSE_ALL_BY_SYMBOL", payload)
