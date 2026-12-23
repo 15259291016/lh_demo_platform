@@ -1,0 +1,93 @@
+{
+  "version": "v001",
+  "strategy": "usoil_volrisk",
+  "label": "USOIL 阶段记忆+振幅法",
+  "created_at": "2026-12-21 11:45:56",
+  "note": "Python 移植版首版：阶段记忆投票+振幅法SLTP+入场极值过滤+连胜翻倍；日志编码兜底与非新K线不重复写盘",
+  "git_head": "0b666c9",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/exness/usoil_volrisk/usoil_volrisk.py",
+      "path": "",
+      "snap": "00_usoil_volrisk.py",
+      "sha256": "68bc3c8080426ad4"
+    },
+    {
+      "kind": "code",
+      "file": "strategies/exness/usoil_volrisk/features.py",
+      "path": "",
+      "snap": "01_features.py",
+      "sha256": "2d2c1f42dee499b1"
+    },
+    {
+      "kind": "code",
+      "file": "strategies/exness/usoil_volrisk/vol_model.py",
+      "path": "",
+      "snap": "02_vol_model.py",
+      "sha256": "15ff418d61ebaa3e"
+    },
+    {
+      "kind": "code",
+      "file": "strategies/exness/usoil_volrisk/phase_memory.py",
+      "path": "",
+      "snap": "03_phase_memory.py",
+      "sha256": "c9f4d576aa7c6d84"
+    },
+    {
+      "kind": "code",
+      "file": "strategies/exness/usoil_volrisk/sizing.py",
+      "path": "",
+      "snap": "04_sizing.py",
+      "sha256": "92434e58f2002ccb"
+    },
+    {
+      "kind": "code",
+      "file": "strategies/common/usoil_volrisk_config.py",
+      "path": "",
+      "snap": "05_usoil_volrisk_config.py",
+      "sha256": "a01fa0a9c6789167"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/usoil_volrisk",
+      "snap": "06_daily_risk.section.json",
+      "sha256": "3bca6718e4d64c78"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/usoil_volrisk",
+      "snap": "07_lot_size.section.json",
+      "sha256": "7714cde19de633a4"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/usoil_volrisk",
+      "snap": "08_trade_sl_tp.section.json",
+      "sha256": "1ee5fdaa1648d703"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/usoil_volrisk.json",
+      "path": "",
+      "snap": "09_usoil_volrisk.json",
+      "sha256": "7fc2dd6960a1e15d"
+    },
+    {
+      "kind": "whole",
+      "file": "strategies/exness/usoil_volrisk/model_params.json",
+      "path": "",
+      "snap": "10_model_params.json",
+      "sha256": "86e4d22dfe0c2539"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "fcae10a4dc8317e6",
+    "strategies/common/lot_size.py": "7d4535463fcf22f3",
+    "strategies/common/trade_sl_tp.py": "e6ae9305af3f094e",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

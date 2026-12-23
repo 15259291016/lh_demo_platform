@@ -1,0 +1,11 @@
+{
+  "path": "strategies/usoil_volrisk",
+  "value": {
+    "enabled": false,
+    "label": "USOIL 阶段记忆+振幅法",
+    "mode": "usd",
+    "section": "",
+    "stop": 0.0,
+    "target": 0.0
+  }
+}
