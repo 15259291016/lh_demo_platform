@@ -1,0 +1,67 @@
+{
+  "schema_version": "bn-perp-04-short-filter-v1",
+  "task": "BN-PERP-04 快攻空头止损过滤研究",
+  "spec": "BN_PERP_04_SHORT_FILTER_SPEC.md v1.0 2026-12-17",
+  "created_at_utc": "2026-12-17T02:20:00+00:00",
+  "deterministic_generated_at_utc": "2026-12-17T02:20:00+00:00",
+  "baseline": {
+    "research_archive_commit": "8263c4f",
+    "execution_reference_commit": "e8f6d1c",
+    "excluded_from_baseline": ["0b666c9 running-state fixes", "uncommitted Exness runtime files"],
+    "note": "G0 signals/sizing/exit anchored to 8263c4f fast_attack; cost conventions reference e8f6d1c."
+  },
+  "instrument": "BTCUSDT USD-M perpetual",
+  "initial_balance": 500.0,
+  "max_leverage": 1.0,
+  "diagnostic_window": ["2026-06-01", "2026-12-01"],
+  "diagnostic_windows": [
+    ["2026-06-01", "2026-08-01"],
+    ["2026-08-01", "2026-10-01"],
+    ["2026-10-01", "2026-12-01"]
+  ],
+  "diagnostic_label": "已见历史，仅用于实现核验与逐笔反事实诊断，不构成效果证明，不计入新验证样本",
+  "validation_windows": [
+    ["2027-01-01", "2027-03-01"],
+    ["2027-03-01", "2027-05-01"],
+    ["2027-05-01", "2027-07-01"]
+  ],
+  "g1_rule": {
+    "thresholds": {"bear_spread_atr": 0.25, "adx14": 25.0},
+    "periods": {"ema_fast": 20, "ema_slow": 50, "atr": 14, "adx": 14, "h1_lookback": 80},
+    "formula": "bear_spread_atr = (EMA50_H1 - EMA20_H1) / ATR14_M15; pass iff bear_spread_atr >= 0.25 and ADX14_M15 >= 25",
+    "applies_to": "SHORT candidates only; LONG unchanged",
+    "bar_closure": "only fully closed H1/M15 bars at decision time (signal M5 bar close); forming bars never used",
+    "unknown_policy": "insufficient history, ATR<=0/non-finite, ADX non-finite, or bar time gap => UNKNOWN and NOT passed, counted by reason",
+    "lock": {
+      "status": "PENDING",
+      "required_before": "first validation window start (2027-01-01T00:00:00Z)",
+      "fields_to_lock": ["thresholds", "periods", "bar_closure", "unknown_policy", "code", "costs", "candidate_hash", "git_commit"],
+      "note": "先验研究假设；锁定后至三个验证窗结束前，禁止依据新数据调参。"
+    },
+    "cost_note": "成本与交易规则为显式研究假设，非实时账户费率或在线交易所规则（组长批复 Q8）。"
+  },
+  "rules": {
+    "quantity_step": 0.001,
+    "min_quantity": 0.001,
+    "min_notional": 5.0,
+    "risk_fraction": 0.005,
+    "source": "explicit research configuration",
+    "collected_date": "2026-12-10",
+    "note": "exchangeInfo unreachable; explicit assumptions. Not live exchange rules."
+  },
+  "costs": {
+    "base": {"fee_rate": 0.0005, "execution_rate": 0.0002},
+    "stress": {"fee_rate": 0.00075, "execution_rate": 0.0004}
+  },
+  "strategies": {
+    "fast_attack": {"mode": "mainnet", "entry_confirmation": "kdj", "max_hold_bars": 12, "minimum_reward_risk": 1.2}
+  },
+  "demo_gate": {"min_trades": 30, "min_positive_windows": 2, "max_drawdown_pct": 10, "drop_best": 2},
+  "data": {
+    "source": "Binance official historical packages at data.binance.vision",
+    "frozen_sha256_ref": "BN_PERP_02_CANDIDATE_VERSION.json:frozen_data_sha256",
+    "coverage": "2025-06-01 -> 2026-11-30",
+    "new_validation_policy": "仅锁定后新发布的 U 本位永续历史包；记录实际发布时间、覆盖与约两天滞后；关键缺口则该窗标不完整，不用现货补齐"
+  },
+  "r08": "NOT_RUN"
+}

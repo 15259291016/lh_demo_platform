@@ -162,26 +162,43 @@ def run(setting_path: Path) -> None:
     if str(backend) not in sys.path:
         sys.path.insert(0, str(backend))
     from strategy_management.binance_btc_fast_attack_config import BinanceBtcFastAttackConfig
+    from binance_usdm_testnet import TestnetExecution
     cfg = BinanceBtcFastAttackConfig.model_validate(raw)
-    client = Client(api_key=None, api_secret=None, testnet=(cfg.mode == "testnet"), requests_params={"timeout": 10})
-    LOG.info("started platform=binance strategy=btc_fast_attack mode=%s symbol=%s order_mode=PAPER_ONLY", cfg.mode, cfg.symbol)
+    executor = TestnetExecution.connect(setting_path.resolve().parent, settings) if cfg.execute_testnet else None
+    client = executor.client if executor else Client(api_key=None, api_secret=None, testnet=(cfg.mode == "testnet"), requests_params={"timeout": 10}, ping=False)
+    if cfg.mode == "testnet":
+        client.FUTURES_TESTNET_URL = "https://testnet.binancefuture.com/fapi"
+    LOG.info("started platform=binance strategy=btc_fast_attack mode=%s symbol=%s order_mode=%s", cfg.mode, cfg.symbol, "TESTNET" if executor else "SIGNAL_ONLY")
     last_bar = None
-    while True:
-        try:
-            # Discard each interval's current, unfinished candle before calculating indicators.
-            m5 = parse_klines(client.get_klines(symbol=cfg.symbol, interval="5m", limit=cfg.bars + 1))[:-1]
-            m15 = parse_klines(client.get_klines(symbol=cfg.symbol, interval="15m", limit=cfg.bars + 1))[:-1]
-            h1 = parse_klines(client.get_klines(symbol=cfg.symbol, interval="1h", limit=cfg.bars + 1))[:-1]
-            if not m5:
-                raise ValueError("Binance returned no closed M5 candles")
-            bar = m5[-1]["open_time"]
-            if bar != last_bar:
-                signal = evaluate_signal(m5, m15, h1, cfg)
-                LOG.info("bar=%s symbol=%s signal=%s details=%s", datetime.fromtimestamp(bar / 1000, tz=timezone.utc).isoformat(), cfg.symbol, signal["signal"], json.dumps(signal, ensure_ascii=False, sort_keys=True))
-                last_bar = bar
-        except Exception as exc:
-            LOG.warning("market_data_error type=%s message=%s", type(exc).__name__, exc)
-        time.sleep(cfg.poll_seconds)
+    try:
+        while True:
+            try:
+                now_ms = int(client.futures_time()["serverTime"]) if executor else int(time.time() * 1000)
+                if executor:
+                    executor.tick("btc_fast_attack", cfg, now_ms)
+                # Both signal and execution decisions use the same USD-M perpetual market.
+                fetch = client.futures_klines
+                m5 = parse_klines(fetch(symbol=cfg.symbol, interval="5m", limit=cfg.bars + 1))[:-1]
+                m15 = parse_klines(fetch(symbol=cfg.symbol, interval="15m", limit=cfg.bars + 1))[:-1]
+                h1 = parse_klines(fetch(symbol=cfg.symbol, interval="1h", limit=cfg.bars + 1))[:-1]
+                if not m5:
+                    raise ValueError("Binance returned no closed M5 candles")
+                bar = m5[-1]["open_time"]
+                if bar != last_bar:
+                    signal = evaluate_signal(m5, m15, h1, cfg)
+                    if signal["signal"] in ("BUY_SIGNAL", "SELL_SIGNAL"):
+                        signal = {**signal, "target_reference": signal["tp2_reference"],
+                                  "min_reward_risk": cfg.minimum_reward_risk,
+                                  "max_bars": cfg.max_hold_bars}
+                    LOG.info("bar=%s symbol=%s signal=%s action=%s details=%s", datetime.fromtimestamp(bar / 1000, tz=timezone.utc).isoformat(), cfg.symbol, signal["signal"], "TESTNET_CANDIDATE" if executor else "NO_ORDER", json.dumps(signal, ensure_ascii=False, sort_keys=True))
+                    last_bar = bar
+                if executor and signal["signal"] in ("BUY_SIGNAL", "SELL_SIGNAL"):
+                    executor.tick("btc_fast_attack", cfg, int(client.futures_time()["serverTime"]), bar=bar, signal=signal)
+            except Exception as exc:
+                LOG.warning("market_data_or_execution_error type=%s message=%s", type(exc).__name__, exc)
+            time.sleep(min(5, cfg.poll_seconds) if executor else cfg.poll_seconds)
+    finally:
+        client.close_connection()
 
 
 def main() -> None:

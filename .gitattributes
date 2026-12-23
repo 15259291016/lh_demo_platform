@@ -6,6 +6,9 @@
 /backend/perp03_exec_engine.py -text
 /backend/perp03_exec_cli.py -text
 /backend/tests/test_perp03_exec.py -text
+/backend/perp04_short_filter.py -text
+/backend/perp04_short_filter_research.py -text
+/backend/tests/test_perp04_short_filter.py -text
 /docs/BINANCE_BTC_PERPETUAL_RESEARCH_SPEC.md -text
 /docs/BN_PERP_01_HANDOFF_AND_OUTREACH.md -text
 /docs/perp_research/** -text

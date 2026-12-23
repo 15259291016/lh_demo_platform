@@ -1,0 +1,43 @@
+{
+  "task": "BN-PERP-04",
+  "generated_at_utc": "2026-12-17T02:20:00+00:00",
+  "targeted_tests": {
+    "command": "python -m unittest backend.tests.test_perp04_short_filter -v",
+    "total": 9,
+    "passed": 9,
+    "failed": 0
+  },
+  "full_suite": {
+    "command": "python -m unittest discover -s backend/tests -p \"test_*.py\"",
+    "total": 165,
+    "passed": 165,
+    "failed": 0,
+    "note": "故意模拟的异常 traceback 属测试用例预期，最终 OK"
+  },
+  "clean_rerun": {
+    "status": "PASS",
+    "files_compared": 8,
+    "all_byte_identical": true
+  },
+  "frozen_data_hash": "5/5 OK",
+  "reconciliation": {
+    "cost_identity_max_error": 0.0,
+    "cost_identity_pass": true,
+    "long_invariance_pass": true,
+    "path_reconciliation_pass": true
+  },
+  "boundary_cases": [
+    "closed-bar alignment",
+    "LONG invariance",
+    "insufficient history UNKNOWN",
+    "zero-ATR UNKNOWN",
+    "time-gap UNKNOWN",
+    "threshold boundary"
+  ],
+  "g0_baseline_check": {
+    "fast_attack_base_trades": 34,
+    "fast_attack_base_net": -3.8894006140856487,
+    "matches_spec": true
+  },
+  "stage_conclusion": "engineering + history diagnostic only; strategy benefit NOT claimed; R08 NOT_RUN"
+}
