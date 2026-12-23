@@ -7,9 +7,11 @@
         "v002",
         "v003",
         "v004",
-        "v005"
+        "v005",
+        "v006",
+        "v007"
       ],
-      "active": "v005"
+      "active": "v007"
     },
     "gold_box_hedge": {
       "versions": [
@@ -17,9 +19,11 @@
         "v002",
         "v003",
         "v004",
-        "v005"
+        "v005",
+        "v006",
+        "v007"
       ],
-      "active": "v005"
+      "active": "v007"
     },
     "gold_donchian": {
       "versions": [
@@ -27,9 +31,11 @@
         "v002",
         "v003",
         "v004",
-        "v005"
+        "v005",
+        "v006",
+        "v007"
       ],
-      "active": "v005"
+      "active": "v007"
     },
     "gold_score_gate": {
       "versions": [
@@ -37,9 +43,12 @@
         "v002",
         "v003",
         "v004",
-        "v005"
+        "v005",
+        "v006",
+        "v007",
+        "v008"
       ],
-      "active": "v005"
+      "active": "v008"
     },
     "gold_trade_guard": {
       "versions": [
@@ -47,9 +56,38 @@
         "v002",
         "v003",
         "v004",
-        "v005"
+        "v005",
+        "v006",
+        "v007"
       ],
-      "active": "v005"
+      "active": "v007"
+    },
+    "gold_trade_candle_confirm": {
+      "versions": [
+        "v001",
+        "v002"
+      ],
+      "active": "v002"
+    },
+    "gold_score_gate_candle_confirm": {
+      "versions": [
+        "v001",
+        "v002"
+      ],
+      "active": "v002"
+    },
+    "gold_trade_guard_candle_confirm": {
+      "versions": [
+        "v001",
+        "v002"
+      ],
+      "active": "v002"
+    },
+    "usoil_volrisk": {
+      "versions": [
+        "v001"
+      ],
+      "active": "v001"
     }
   }
 }

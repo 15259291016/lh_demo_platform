@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_score_gate",
+  "value": {
+    "enabled": true,
+    "label": "评分门槛实验",
+    "mode": "usd",
+    "section": "EXNESS_FUN",
+    "stop": 60.0,
+    "target": 400.0
+  }
+}

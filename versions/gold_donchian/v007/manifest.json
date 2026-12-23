@@ -1,0 +1,58 @@
+{
+  "version": "v007",
+  "strategy": "gold_donchian",
+  "label": "黄金唐奇安",
+  "created_at": "2026-12-17 14:57:32",
+  "note": "Require post-fill server hard SL/TP and retain Donchian exits",
+  "git_head": "0b666c9",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_donchian.py",
+      "path": "",
+      "snap": "00_gold_donchian.py",
+      "sha256": "65c0e12fa84b73bc"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_donchian",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "d6ceaff00680e72c"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_donchian",
+      "snap": "02_lot_size.section.json",
+      "sha256": "a5514c9899f080d2"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_donchian",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "1e8ea154515f9812"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_DONCHIAN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "7994bf81930c84c0"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/donchian.json",
+      "path": "",
+      "snap": "05_donchian.json",
+      "sha256": "bfb4fc786a25a60d"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "02980b56243861e5",
+    "strategies/common/lot_size.py": "9cd6d6fe81f68d0f",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

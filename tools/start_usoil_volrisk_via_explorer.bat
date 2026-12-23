@@ -12,7 +12,7 @@ if not exist "%PY%" set "PY=python"
 
 set PYTHONUNBUFFERED=1
 set PYTHONIOENCODING=utf-8
-set EXNESS_EXPECTED_LOGIN=277920373
+rem 账号不写死在这里：策略会从 setting.json 读取（该文件已被 .gitignore 排除）。
 set EXNESS_EXPECTED_SERVER=Exness-MT5Trial5
 set EXNESS_ACCOUNT_MODE=demo
 

@@ -3,6 +3,7 @@ import json
 import logging
 from datetime import datetime, timedelta
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -36,6 +37,7 @@ from strategy_registry_store import RegistrationError
 
 import daily_risk  # 单日止盈止损共享模块（路径由 exness_service 注入）
 import trade_sl_tp  # 单笔止损止盈共享模块
+import account_risk  # 账户级总亏损熔断（策略进程与后端共用）
 import lot_size  # 手数模式（自动 / 自定义）共享模块
 import donchian_config  # 严格唐奇安策略独立配置
 
@@ -66,6 +68,9 @@ async def trade_gate_error_handler(request: Request, exc: TradeGateError) -> JSO
 
 
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+import gold_trend_pullback_config_api
 bnb = BinanceService()
 event_contracts = EventContracts(ROOT_DIR)
 event_risk = EventRisk(event_contracts)
@@ -122,7 +127,8 @@ def _exness_locked() -> bool:
 async def exness_auth_guard(request: Request, call_next):
     path = request.url.path
     # Exness 数据与策略 API 都只属于 Exness 登录态，Binance 页面不能借用这些入口。
-    if path.startswith("/api/exness/") and path != "/api/exness/health" and _exness_locked():
+    offline_research = path.startswith("/api/exness/research/gold-trend-pullback/")
+    if path.startswith("/api/exness/") and path != "/api/exness/health" and not offline_research and _exness_locked():
         return JSONResponse(status_code=401, content={"detail": "Exness 未登录，拒绝访问（未连接 MT5）"})
     if (path == "/api/binance/strategies" or path.startswith("/api/binance/strategies/")
             or path.startswith("/api/binance/event-contracts")
@@ -850,10 +856,55 @@ def exness_strategies_status() -> dict:
 
 
 _STRATEGY_START_LOCK = threading.Lock()
+_MANUAL_STOP_PATH = os.path.join(ROOT_DIR, "runtime", "manual_stop_flags.json")
+_MANUAL_STOP_LOCK = threading.Lock()
+
+
+def _read_manual_stops() -> dict:
+    try:
+        data = json.loads(Path(_MANUAL_STOP_PATH).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _set_manual_stop(name: str, stopped: bool) -> None:
+    with _MANUAL_STOP_LOCK:
+        data = _read_manual_stops()
+        if stopped:
+            data[name] = datetime.now().astimezone().isoformat(timespec="seconds")
+        else:
+            data.pop(name, None)
+        Path(_MANUAL_STOP_PATH).parent.mkdir(parents=True, exist_ok=True)
+        tmp = _MANUAL_STOP_PATH + ".tmp"
+        Path(tmp).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, _MANUAL_STOP_PATH)
+
+
+def _positions_for_strategy(name: str) -> list[dict]:
+    """按策略 magic 取当前持仓；取不到 magic 时返回空（保守显示需人工核对）。"""
+    try:
+        mmap = stats_svc.magic_map()  # {magic: name}
+        magic = next((m for m, n in mmap.items() if n == name), None)
+        positions = exn.get_positions()
+    except Exception:
+        return []
+    if magic is None:
+        return []
+    return [p for p in positions if int(p.get("magic", 0)) == int(magic)]
 
 
 @app.post("/api/exness/strategies/{name}/start")
-def exness_strategy_start(name: str) -> dict:
+def exness_strategy_start(name: str, force: bool = Query(
+        False, description="手动停止后需显式 force=true 才允许重新启动")) -> dict:
+    # 手动停止闸门：停止后不会被任何自动拉起/轮询绕过，必须显式 force=true。
+    stopped_at = _read_manual_stops().get(name)
+    if stopped_at and not force:
+        raise TradeGateError(
+            "MANUALLY_STOPPED",
+            f"策略 {name} 于 {stopped_at} 被手动停止；确认要恢复请带 force=true 重新启动。",
+            423, "手动停止保护", "",
+        )
     # 用户故事：平台注册的策略必须填齐交易参数才能运行，防止裸跑。
     # 内置策略由项目内置配置保证，不经过注册表，直接放行。
     try:
@@ -868,6 +919,20 @@ def exness_strategy_start(name: str) -> dict:
         raise
     except Exception as e:
         logger.warning("启动前核对注册参数失败，保守放行: %s", e)
+
+    # magic 唯一性闸门：重复 magic 会导致成交归属混淆，注册/启动阶段拒绝。
+    try:
+        dups = strategy_identity.duplicate_magics(ROOT_DIR)
+        if dups:
+            detail = "；".join(f"magic {m} 被 {', '.join(names)} 共用"
+                              for m, names in sorted(dups.items()))
+            raise TradeGateError(
+                "DUPLICATE_MAGIC",
+                f"检测到重复 magic，拒绝启动策略：{detail}。请先修正各策略的 magic 配置。",
+                409, detail, "",
+            )
+    except TradeGateError:
+        raise
 
     # 契约 §1.4：启动前核对账户、服务器、账户模式（以 MT5 实际返回为准）。
     probe = mt5_health.check_start_gate(exn, AUTH_STATE)
@@ -885,6 +950,8 @@ def exness_strategy_start(name: str) -> dict:
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
+        # 显式启动（含 force）成功后清除手动停止标记，避免标记残留影响后续启停。
+        _set_manual_stop(name, False)
         return {"ok": True, **result}
     except Exception as e:
         _raise(e, 502, "策略启动失败")
@@ -892,10 +959,40 @@ def exness_strategy_start(name: str) -> dict:
 
 @app.post("/api/exness/strategies/{name}/stop")
 def exness_strategy_stop(name: str) -> dict:
+    # 先记录手动停止意图，再停进程：即使停止过程异常也不会被自动拉起。
+    _set_manual_stop(name, True)
     try:
-        return {"ok": True, **exness_strategy_mgr.stop(name)}
+        result = exness_strategy_mgr.stop(name)
     except Exception as e:
         _raise(e, 502, "策略停止失败")
+
+    # 停止后按 magic 查持仓：进程状态与持仓状态分开返回，不自动平仓。
+    positions = _positions_for_strategy(name)
+    unprotected = sum(1 for p in positions
+                      if not (float(p.get("sl") or 0) > 0 or float(p.get("tp") or 0) > 0))
+    payload = {
+        "ok": True,
+        **result,
+        "running": False,
+        "open_positions": len(positions),
+        "unprotected_positions": unprotected,
+        "requires_action": bool(positions),
+        "positions": [{
+            "ticket": p.get("ticket"), "symbol": p.get("symbol"),
+            "type": p.get("type"), "volume": p.get("volume"),
+            "sl": p.get("sl"), "tp": p.get("tp"),
+        } for p in positions],
+        "message": ("策略已停止，仍有持仓，请手动处理" if positions
+                    else "策略已停止，无遗留持仓"),
+    }
+    return payload
+
+
+@app.post("/api/exness/strategies/{name}/manual-stop/resume")
+def exness_strategy_resume(name: str) -> dict:
+    """清除手动停止标记（仅清除保护，不启动进程；启动仍需走 start 接口）。"""
+    _set_manual_stop(name, False)
+    return {"ok": True, "name": name, "cleared": True}
 
 
 @app.get("/api/exness/strategies/{name}/logs")
@@ -938,6 +1035,19 @@ def strategy_registry_list() -> dict:
         return strategy_registry_api.list_registered(ROOT_DIR)
     except Exception as e:
         _raise(e, 502, "读取策略注册列表失败")
+
+
+@app.get("/api/exness/research/gold-trend-pullback/config")
+def gold_trend_pullback_config_get() -> dict:
+    return {"ok": True, "config": gold_trend_pullback_config_api.get_config()}
+
+
+@app.put("/api/exness/research/gold-trend-pullback/config")
+def gold_trend_pullback_config_put(payload: dict = Body(...)) -> dict:
+    try:
+        return {"ok": True, "config": gold_trend_pullback_config_api.save_config(payload)}
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @app.post("/api/strategy-registry/validate")
@@ -1250,6 +1360,19 @@ def _refresh_daily_risk_snapshot(key: tuple, needs_pct: bool) -> None:
         with _DAILY_RISK_LOCK:
             if exn._active_cfg() is cfg and daily_risk.today_str() == key[0]:
                 _DAILY_RISK_SNAPSHOT = snapshot
+        # 账户级熔断自动评估：与单日快照同频，聚合全部策略盈亏。
+        # 独立取 principal（不依赖 needs_pct），避免 principal_pct 模式漏判。
+        try:
+            if account_risk.load_config().get("enabled"):
+                acct_principal = round(float(exn.get_principal()), 2)
+                account_risk.evaluate_and_lock(
+                    login=cfg.get("login"), server=cfg.get("server"),
+                    realized=sum(float(v) for v in realized.values()),
+                    floating=sum(float(v) for v in floating.values()),
+                    principal=acct_principal,
+                )
+        except Exception:
+            logger.exception("账户级熔断自动评估失败")
     except Exception:
         logger.exception("刷新单日风控行情快照失败")
     finally:
@@ -1414,6 +1537,94 @@ def risk_daily_resume(name: str = Query(..., description="策略名")) -> dict:
     return {"ok": True, "name": name, "cleared": cleared, "today": daily_risk.today_str()}
 
 
+# ── 账户级总亏损熔断 ────────────────────────────────────────────────────
+def _account_identity() -> tuple[str, str]:
+    info = exn.get_account_info()
+    return str(info["login"]), str(info["server"])
+
+
+def _account_aggregates() -> dict:
+    """聚合全账户盈亏：按 magic 汇总已实现/浮动 + 日初本金。"""
+    realized_by = exn.get_today_realized_by_magic()
+    floating_by = exn.get_floating_by_magic()
+    realized = round(sum(float(v) for v in realized_by.values()), 2)
+    floating = round(sum(float(v) for v in floating_by.values()), 2)
+    try:
+        principal = round(float(exn.get_principal()), 2)
+    except Exception:
+        principal = 0.0
+    # 连续亏损笔数：从 stats 汇总（取不到时保守记 0，不误触发）
+    consecutive = 0
+    try:
+        stats, _, _ = _daily_summary_snapshot(daily_risk.today_str())
+        if stats:
+            consecutive = int(stats.get("max_consecutive_losses", 0) or 0)
+    except Exception:
+        pass
+    return {"realized": realized, "floating": floating,
+            "principal": principal, "consecutive_losses": consecutive}
+
+
+@app.get("/api/exness/risk/account")
+def risk_account_get() -> dict:
+    """读取账户级熔断配置、当前锁状态与审计尾部。"""
+    try:
+        login, server = _account_identity()
+        view = account_risk.view(login, server)
+        view["aggregates"] = _account_aggregates()
+        return view
+    except Exception as e:
+        _raise(e, 502, "读取账户级熔断状态失败")
+
+
+@app.post("/api/exness/risk/account")
+def risk_account_save(payload: dict = Body(...)) -> dict:
+    """保存账户级熔断配置，并立即按当前聚合盈亏评估一次。"""
+    patch = payload.get("config", payload)
+    if not isinstance(patch, dict):
+        raise HTTPException(status_code=422, detail="config 必须是对象")
+    allowed = {"enabled", "mode", "daily_loss_limit", "max_floating_loss",
+               "max_consecutive_losses", "action", "close_positions", "manual_resume_required"}
+    cleaned = {k: v for k, v in patch.items() if k in allowed}
+    # 安全红线：不允许配置自动平仓
+    cleaned.pop("close_positions", None)
+    if "mode" in cleaned and str(cleaned["mode"]).lower().strip() not in account_risk.VALID_MODES:
+        raise HTTPException(status_code=422, detail="mode 仅支持 usd / principal_pct")
+    for k in ("daily_loss_limit", "max_floating_loss", "max_consecutive_losses"):
+        if k in cleaned:
+            try:
+                cleaned[k] = max(0.0, float(cleaned[k]))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{k} 必须是数字")
+    try:
+        cfg = account_risk.save_config(cleaned)
+        login, server = _account_identity()
+        agg = _account_aggregates()
+        result = account_risk.evaluate_and_lock(
+            login=login, server=server, realized=agg["realized"],
+            floating=agg["floating"], principal=agg["principal"],
+            consecutive_losses=agg["consecutive_losses"])
+        view = account_risk.view(login, server)
+        view["aggregates"] = agg
+        view["evaluation"] = result
+        return view
+    except HTTPException:
+        raise
+    except Exception as e:
+        _raise(e, 500, "保存账户级熔断配置失败")
+
+
+@app.post("/api/exness/risk/account/resume")
+def risk_account_resume(payload: dict = Body(default={})) -> dict:
+    """人工解除账户级熔断（写审计）。仅解除锁，不影响任何持仓。"""
+    try:
+        login, server = _account_identity()
+        note = str(payload.get("note", "")) if isinstance(payload, dict) else ""
+        return account_risk.manual_resume(login, server, note=note)
+    except Exception as e:
+        _raise(e, 500, "解除账户级熔断失败")
+
+
 # ── 单笔（逐笔）止损止盈 ────────────────────────────────────────────────
 def _build_trade_risk_view() -> dict:
     """各策略单笔止损止盈配置 + 当前每笔持仓的浮盈与触发线对照。"""
@@ -1500,6 +1711,62 @@ def risk_trade_get() -> dict:
         _raise(e, 502, "读取单笔止损止盈状态失败")
 
 
+@app.post("/api/exness/risk/trade/verify-server-protection")
+def risk_trade_verify_server_protection(name: str | None = Query(
+        None, description="只校验单策略；不传=校验全部启用服务端保护的策略")) -> dict:
+    """基于 MT5 实际持仓校验服务端 SL/TP 是否真的挂上（配置保存不等于保护成功）。
+
+    只读：不改单、不平仓。返回每笔持仓的保护状态与「是否应阻断新开仓」，
+    供前端展示与开仓闸门引用。启用保护但存在无保护持仓时 requires_action=true。
+    """
+    cfg = trade_sl_tp.load_config(force=True)
+    magic_by_name = {n: m for m, n in stats_svc.magic_map().items()}
+    rows: list[dict] = []
+    requires_action = False
+    try:
+        positions = exn.get_positions()
+    except Exception as e:
+        _raise(e, 502, "校验服务端保护失败：读取 MT5 持仓失败")
+
+    for sname, entry in cfg["strategies"].items():
+        if name and sname != name:
+            continue
+        enabled_srv = bool(entry.get("enabled")) and bool(entry.get("server_sl_tp"))
+        magic = magic_by_name.get(sname)
+        mine = [p for p in positions if magic is not None
+                and int(p.get("magic", 0)) == int(magic)]
+        pos_rows = []
+        for p in mine:
+            has_sl = float(p.get("sl") or 0) > 0
+            has_tp = float(p.get("tp") or 0) > 0
+            protected = has_sl or has_tp
+            if enabled_srv and not protected:
+                requires_action = True
+            pos_rows.append({
+                "ticket": p.get("ticket"),
+                "symbol": p.get("symbol"),
+                "magic": int(p.get("magic", 0)),
+                "sl": p.get("sl"),
+                "tp": p.get("tp"),
+                "server_protected": protected,
+            })
+        rows.append({
+            "name": sname,
+            "server_sl_tp_enabled": enabled_srv,
+            "position_count": len(mine),
+            "unprotected_count": sum(1 for p in pos_rows if not p["server_protected"]),
+            "positions": pos_rows,
+        })
+
+    return {
+        "ok": True,
+        "today": daily_risk.today_str(),
+        "requires_action": requires_action,
+        "strategies": rows,
+        "note": "只读校验，基于 MT5 positions_get 的 sl/tp 字段；不自动改单或平仓。",
+    }
+
+
 @app.post("/api/exness/risk/trade")
 def risk_trade_save(payload: dict = Body(...)) -> dict:
     """保存单笔止损止盈配置，策略下一轮自动读取。"""
@@ -1514,9 +1781,11 @@ def risk_trade_save(payload: dict = Body(...)) -> dict:
         item: dict = {}
         if "enabled" in patch:
             item["enabled"] = bool(patch["enabled"])
-        # 单笔止损止盈只做本地判定：勾「生效」即按浮盈浮亏金额平仓，
-        # 不向券商挂服务器单（该能力已从界面移除，配置强制关闭）。
-        item["server_sl_tp"] = False
+        # 服务端 SL/TP 开关：由界面明确传入；未传入时沿用现有配置值，
+        # 不再强制关闭。启用后下单会按金额阈值换算并挂到券商侧，
+        # 拒单/最小距离不足时由 trade_sl_tp.server_levels 拒绝挂单。
+        if "server_sl_tp" in patch:
+            item["server_sl_tp"] = bool(patch["server_sl_tp"])
         if "mode" in patch:
             mode = str(patch["mode"]).lower().strip()
             if mode not in trade_sl_tp.VALID_MODES:

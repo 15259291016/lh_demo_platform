@@ -1,0 +1,10 @@
+{
+  "enabled": false,
+  "mode": "principal_pct",
+  "daily_loss_limit": 2.0,
+  "max_floating_loss": 1.0,
+  "max_consecutive_losses": 5.0,
+  "action": "block_new_entries",
+  "close_positions": false,
+  "manual_resume_required": true
+}

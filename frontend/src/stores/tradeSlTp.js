@@ -10,7 +10,7 @@ export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
   const loading = ref(false)
   const saving = ref(false)
 
-  // 本地编辑态：{ name: { enabled, mode, stop, target } }
+  // 本地编辑态：{ name: { enabled, mode, stop, target, server_sl_tp } }
   const draft = ref({})
 
   function syncDraft() {
@@ -21,6 +21,7 @@ export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
         mode: s.mode || 'usd',
         stop: Number(s.stop ?? 0),
         target: Number(s.target ?? 0),
+        server_sl_tp: !!s.server_sl_tp,
       }
     }
     draft.value = next
@@ -85,6 +86,7 @@ export const useTradeSlTpStore = defineStore('tradeSlTp', () => {
         || d.mode !== (s.mode || 'usd')
         || Number(d.stop) !== Number(s.stop ?? 0)
         || Number(d.target) !== Number(s.target ?? 0)
+        || !!d.server_sl_tp !== !!s.server_sl_tp
     })
   })
 

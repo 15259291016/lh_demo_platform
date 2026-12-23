@@ -1,0 +1,213 @@
+{
+  "template_version": "1.0",
+  "spec_ref": "EXNESS_MT5_RECOVERY_SPEC.md §验收 1-6（第 57-62 行）",
+  "contract_ref": "EXNESS_MT5_RECOVERY_CONTRACT.md v1.0（冻结）",
+  "generated_at": "<UTC RFC3339，例 2026-12-10T03:44:09Z>",
+  "drill": {
+    "drill_id": "<DRILL-YYYYMMDD-NN>",
+    "window": {
+      "requested_at": "",
+      "approved_by": "",
+      "approved_at": "",
+      "start_local": "",
+      "end_local": ""
+    },
+    "operator": "",
+    "recorder": "",
+    "triggered_at": "",
+    "restored_at": "",
+    "account": {
+      "login_masked": "***0373",
+      "server": "Exness-MT5Trial5",
+      "trade_mode": "demo",
+      "note": "只允许脱敏掩码；禁止写入 login 密码 / MT5 path / API key"
+    },
+    "environment": "demo only",
+    "termination_condition": ""
+  },
+  "safety": {
+    "window_approved": false,
+    "demo_account_confirmed": false,
+    "no_terminal_closed_by_e4": true,
+    "no_process_killed_by_e4": true,
+    "no_order_placed_by_e4": true,
+    "daily_risk_state_untouched": true,
+    "screenshots_redacted": false
+  },
+  "baseline": {
+    "snapshot_path": "recovery_drill/evidence/baseline.json",
+    "captured_at": "",
+    "positions_count": null,
+    "position_tickets": [],
+    "deals_count": null,
+    "note": "断线前基线，用于验收 3/5 对比"
+  },
+  "api_fields_watched": {
+    "health": ["ok", "mode", "api", "mt5", "checked_at"],
+    "exness_health": ["ok", "platform", "mt5_available", "api", "mt5", "account", "account_login_masked", "server", "trade_mode", "checked_at", "reason", "code", "detail"],
+    "strategy_status": ["running", "pid", "script", "last_log_at", "last_signal_at", "stale", "connection", "recovery.state", "can_open", "heartbeat_at", "data_at", "data_age_seconds", "reason", "daily_lock", "boot_id", "boot_at", "positions_unprotected", "identity_unknown"],
+    "error_response": ["http_status", "detail", "code", "reason", "state"]
+  },
+  "acceptance": [
+    {
+      "id": 1,
+      "title": "MT5 关闭时 API 仍可用，看板显示终端离线，五策略停开仓，手动开仓返回明确原因",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_trade", "gold_trade_guard", "gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "expected": {
+        "api": "/api/health ok=true, api=ok；/api/exness/health mt5=offline, mt5_available=false, checked_at 新鲜",
+        "strategy": "五支 connection/recovery.state 非 ready，can_open=false",
+        "ui": "终端离线；新开仓按钮禁用并显示原因",
+        "manual_open": "闸门返回明确错误码；仅负责人用 dry_run=true 测试替身验证"
+      },
+      "actual": {"api": "", "strategy": "", "ui": "", "manual_open": ""},
+      "api_evidence": {"endpoint": "/api/health, /api/exness/health", "http_status": null, "response": {}, "checked_at": ""},
+      "strategy_heartbeat": [],
+      "daily_lock": {},
+      "mt5_side": {"positions_count": null, "deals_count": null, "new_deals_during_window": [], "duplicate_order_check": "", "notes": ""},
+      "screenshots": [],
+      "responsible": "",
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    },
+    {
+      "id": 2,
+      "title": "单个策略连续读不到关键数据时只标记该策略并展示最近成功时间；休市无新 K 线不算断线",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_trade", "gold_trade_guard", "gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "affected_strategy_id": "",
+      "expected": {
+        "api": "仅受影响策略 degraded/reconnecting/data_unavailable；data_at/last_data_at 与 data_age_seconds 展示最近成功时间，无有效读数为 null",
+        "strategy": "连续 3 次关键读取失败后 can_open=false；账户校验失败或执行链路断开立即阻止开仓",
+        "market_closed": "K 线非空但时间未推进不计故障，reason 非连接类"
+      },
+      "actual": {"api": "", "strategy": "", "market_closed": ""},
+      "api_evidence": {"endpoint": "/api/exness/strategies/status", "http_status": null, "response": {}, "checked_at": ""},
+      "strategy_heartbeat": [],
+      "daily_lock": {},
+      "mt5_side": {"positions_count": null, "deals_count": null, "new_deals_during_window": [], "duplicate_order_check": "", "notes": ""},
+      "screenshots": [],
+      "responsible": "",
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    },
+    {
+      "id": 3,
+      "title": "同模拟账户重连后已有持仓被原策略接管，单笔风控生效，断线期成交可核对且无重复下单",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_trade", "gold_trade_guard", "gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "expected": {
+        "api": "account_login_masked=***0373, server=Exness-MT5Trial5, trade_mode=demo；恢复顺序先持仓接管后开仓",
+        "strategy": "持仓按 account+symbol+magic 归属原策略；单笔风控继续生效；对账未完成保持 recovering",
+        "ui": "恢复中不误显示 ready"
+      },
+      "actual": {"api": "", "strategy": "", "ui": ""},
+      "api_evidence": {"endpoint": "/api/exness/health, /api/exness/strategies/status", "http_status": null, "response": {}, "checked_at": ""},
+      "strategy_heartbeat": [],
+      "daily_lock": {},
+      "mt5_side": {
+        "positions_count": null,
+        "deals_count": null,
+        "position_tickets": [],
+        "reconciled_deal_tickets": [],
+        "duplicate_order_check": "按 ticket 去重，无重复委托",
+        "notes": ""
+      },
+      "screenshots": [],
+      "responsible": "",
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    },
+    {
+      "id": 4,
+      "title": "账户不匹配或成交对账未完成时策略保持停开仓，界面显示原因",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_trade", "gold_trade_guard", "gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "expected": {
+        "api": "账户/服务器/模式不符：ACCOUNT_MISMATCH 409（ACCOUNT_UNVERIFIED 409 同类）；对账未完成：RECONCILE_PENDING 409",
+        "strategy": "can_open=false，状态 recovering/account_mismatch",
+        "ui": "显示 code/reason，不平仓、不静默失败、不自动改写配置"
+      },
+      "actual": {"api": "", "strategy": "", "ui": ""},
+      "api_evidence": {"endpoint": "POST /api/exness/trade（仅负责人 dry_run 测试替身）, /api/exness/strategies/status", "http_status": null, "response": {}, "checked_at": ""},
+      "strategy_heartbeat": [],
+      "daily_lock": {},
+      "mt5_side": {"positions_count": null, "deals_count": null, "new_deals_during_window": [], "duplicate_order_check": "", "notes": ""},
+      "screenshots": [],
+      "responsible": "",
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    },
+    {
+      "id": 5,
+      "title": "已锁定策略在断线、重连及策略进程重启后保留当日锁；无服务器端 SL/TP 的持仓离线时显示保护提示",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "expected": {
+        "api": "daily_lock.locked/kind/at 在断线前、断线中、重连后、进程重启后四处一致",
+        "strategy": "boot_id/pid 更新为新进程实例；旧进程状态未被误判",
+        "ui": "positions_unprotected>0 时显示“持仓无服务器端 SL/TP，策略侧保护可能无法执行”；当日锁与连接异常同时显示"
+      },
+      "actual": {"api": "", "strategy": "", "ui": ""},
+      "api_evidence": {"endpoint": "/api/exness/strategies/status", "http_status": null, "response": {}, "checked_at": ""},
+      "lock_checkpoints": {
+        "before_offline": "runtime/daily_risk_state.json 快照",
+        "during_offline": "",
+        "after_restore": "",
+        "after_process_restart": ""
+      },
+      "strategy_heartbeat": [],
+      "daily_lock": {
+        "gold_score_gate": {"date": "", "triggered": null, "kind": "", "reason": "", "at": ""},
+        "gold_box_hedge": {"date": "", "triggered": null, "kind": "", "reason": "", "at": ""},
+        "gold_donchian": {"date": "", "triggered": null, "kind": "", "reason": "", "at": ""}
+      },
+      "mt5_side": {"positions_count": null, "deals_count": null, "unprotected_tickets": [], "duplicate_order_check": "", "notes": ""},
+      "screenshots": [],
+      "responsible": "",
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    },
+    {
+      "id": 6,
+      "title": "对照故障注入时间、API 响应、策略心跳、风控锁与 MT5 成交历史留存证据；发布前负责人核对持仓与保护状态",
+      "result": "pending",
+      "triggered_at": "",
+      "strategy_ids": ["gold_trade", "gold_trade_guard", "gold_score_gate", "gold_box_hedge", "gold_donchian"],
+      "expected": {
+        "evidence": "6 条均含触发时间、策略 ID、预期/实际状态、API 响应、心跳、风控锁、成交历史与截图路径",
+        "release_gate": "负责人核对当前持仓与策略保护状态并安排切换窗口"
+      },
+      "actual": {"evidence": "", "release_gate": ""},
+      "api_evidence": {"endpoint": "evidence/<drill_id>/ 下 capture_evidence.py 输出", "http_status": null, "response": {}, "checked_at": ""},
+      "strategy_heartbeat": [],
+      "daily_lock": {},
+      "mt5_side": {"positions_count": null, "deals_count": null, "new_deals_during_window": [], "duplicate_order_check": "", "notes": ""},
+      "screenshots": [],
+      "responsible": "",
+      "release_check": {"reviewer": "", "reviewed_at": "", "positions_confirmed": false, "protection_confirmed": false, "window_confirmed": false},
+      "reproduction": "",
+      "retest": {"needed": false, "at": "", "result": ""}
+    }
+  ],
+  "failed_items": [
+    {"acceptance_id": null, "reproduction": "", "owner_team": "", "fix": "", "retest_at": "", "retest_result": ""}
+  ],
+  "rollback": {
+    "executed_at": "",
+    "executed_by": "",
+    "snapshot_path": "recovery_drill/evidence/rollback_snapshot.json",
+    "api_health_ok": null,
+    "mt5_connected": null,
+    "locks_preserved": null,
+    "no_duplicate_orders": null,
+    "strategies_heartbeat_ok": null,
+    "notes": ""
+  },
+  "sensitive_data_policy": "禁止 login 密码、MT5 path、API key；账号仅脱敏掩码；截图归档前须检查"
+}

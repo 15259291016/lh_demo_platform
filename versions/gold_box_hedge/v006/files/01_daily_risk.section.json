@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_box_hedge",
+  "value": {
+    "enabled": true,
+    "label": "箱体对冲",
+    "mode": "usd",
+    "section": "EXNESS_HEDGE_BOX",
+    "stop": 60.0,
+    "target": 100.0
+  }
+}

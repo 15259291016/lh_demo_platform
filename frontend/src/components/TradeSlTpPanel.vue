@@ -22,6 +22,7 @@
           <th>口径</th>
           <th>单笔止损</th>
           <th>单笔止盈</th>
+          <th title="开启后新订单按金额阈值换算 SL/TP 挂到 MT5 券商侧；进程断线/崩溃仍有保护">服务器保护</th>
           <th>当前持仓</th>
         </tr>
       </thead>
@@ -75,9 +76,17 @@
               </div>
               <div class="usd-tip">{{ convTip(s.name, 'target') }}</div>
             </td>
+            <td class="center">
+              <input
+                v-model="risk.draft[s.name].server_sl_tp"
+                type="checkbox"
+                :disabled="!risk.draft[s.name].enabled"
+                title="开启=新订单挂 MT5 服务端止损止盈；拒单或最小距离不足时策略拒绝开仓，不降级为无保护单"
+              />
+            </td>
           </template>
           <template v-else>
-            <td colspan="4" class="muted">—</td>
+            <td colspan="5" class="muted">—</td>
           </template>
 
           <td>
@@ -89,6 +98,9 @@
               <span class="pos-sep">/</span>
               <span class="mono muted">
                 止损 {{ p.stop_usd.toFixed(2) }} · 止盈 {{ p.target_usd.toFixed(2) }}
+              </span>
+              <span class="srv-badge" :class="p.server_protected ? 'on' : 'off'">
+                {{ p.server_protected ? '券商保护已挂' : '无券商保护' }}
               </span>
             </div>
           </td>
@@ -294,6 +306,20 @@ input:disabled {
 
 .pos-sep {
   color: #475569;
+}
+
+.srv-badge {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.srv-badge.on {
+  color: #4ade80;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+.srv-badge.off {
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.4);
 }
 
 .mono {

@@ -1,0 +1,8 @@
+{
+  "path": "strategies/gold_score_gate_candle_confirm",
+  "value": {
+    "fixed_lot": 0.01,
+    "label": "评分门槛·收盘确认副本",
+    "mode": "auto"
+  }
+}

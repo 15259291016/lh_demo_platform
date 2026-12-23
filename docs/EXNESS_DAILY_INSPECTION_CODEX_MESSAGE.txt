@@ -1,0 +1,27 @@
+Exness 真实 MT5 断线演练已取消，P0-01～P0-04 统一记为「已取消，未执行」；之前的替身回归保留为代码验证记录，不算真实终端验收。隔离副本的临时改动、测试配置和预置锁保持在隔离环境，不要清理，也不要重置 daily_risk_state.json。接下来转日常巡检，巡检由我负责；开发暂不为演练改代码。
+
+请先按下面三项已知问题回交「问题 / 影响 / 复现条件」，我们先排最重要的一项。未确认前只做只读排查，不要改代码、不重启策略、不平仓、不改配置、不动主环境 8000/5176、主终端和账户 277920373；未授权不 git commit/push。
+
+1）护栏策略被未确认委托卡死（建议先排这个）
+问题：gold_trade_guard 从 2026-12-10 20:41:31 起 connection=degraded，reason=执行链路异常，需重连核对：order_send 未确认 retcode=10019，pending_order=3110826863。日志里 reconnect_ok 了但仍 order_still_pending，之后每轮都「恢复闸门 阻止开仓 code=RECOVERING」，到今天 10:17 仍未恢复。
+影响：护栏策略完全不能开新仓。10019 通常是 MT5 资金/保证金不足（拒单），这个 pending 可能永远等不到成交；若其实已成交，归属和去重没闭环。fail-closed 生效是对的，但缺硬拒单后清除 pending 的出口。
+复现：GET /api/exness/strategies/status 看 gold_trade_guard.reason 和 pending_order；runtime/exness_strategy_status/gold_trade_guard.json L8-17；logs/exness/gold_trade_guard.log 第 1529、1552-1554 行及后续阻止开仓记录。触发条件是 order_send 未确认且 retcode=10019。
+附带：这个日志已经约 3.36 GB 还在长，需要轮转。
+
+2）健康看板行情品种错配
+问题：/api/exness/health 的 detail.market.symbol=EURUSDm（来自 setting.json 的 EXNESS.symbol），但五支策略实际交易 XAUUSDm。
+影响：XAUUSDm K 线挂掉时，看板「关键行情」徽标可能仍显示正常。按代码逻辑推断，未做注入实测。
+复现：GET /api/exness/health 看 detail.market.symbol，对照策略交易品种。
+
+3）两笔持仓无服务器端 SL/TP
+问题：3113303214（gold_trade，XAUUSDm SELL 0.01，浮盈 +114.29）和 3120798745（gold_score_gate，XAUUSDm SELL 0.04，浮亏 -26.50），sl=0、tp=0，对应策略 positions_unprotected=1。
+影响：跳空、断线或策略没运行时没有服务器端止损兜底，只靠策略内部 EMA8±ATR 保护。
+复现：GET /api/exness/positions 看 sl/tp 和看板「持仓保护」提示。
+
+回交格式：
+优先级建议 / 原因：
+问题 / 影响 / 复现条件：
+需要我确认的动作（如有）：
+风险与不做的影响：
+
+我倾向按 1→2→3 排。你确认先处理哪一项、以及是否允许只读深挖后，我再定具体动作。

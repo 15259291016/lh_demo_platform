@@ -332,10 +332,11 @@ export const useExnessStore = defineStore('exness', () => {
     if (healthPollTimer) { clearInterval(healthPollTimer); healthPollTimer = null }
   }
 
-  async function startStrategy(name) {
+  async function startStrategy(name, force = false) {
     strategyActionLoading.value = `start:${name}`
     try {
-      await api.post(`/strategies/${name}/start`)
+      await api.post(`/strategies/${name}/start`, null, { params: force ? { force: true } : {} })
+      delete strategyStopInfo.value[name]
       await loadStrategies()
     } catch (e) {
       strategiesError.value = e?.response?.data?.detail ?? e.message
@@ -344,10 +345,21 @@ export const useExnessStore = defineStore('exness', () => {
     }
   }
 
+  // 停止后按 magic 查到的持仓信息（进程停止 ≠ 持仓清空，独立展示）
+  const strategyStopInfo = ref({})
+
   async function stopStrategy(name) {
     strategyActionLoading.value = `stop:${name}`
     try {
-      await api.post(`/strategies/${name}/stop`)
+      const { data } = await api.post(`/strategies/${name}/stop`)
+      strategyStopInfo.value = {
+        ...strategyStopInfo.value,
+        [name]: {
+          open_positions: data?.open_positions ?? 0,
+          unprotected_positions: data?.unprotected_positions ?? 0,
+          requires_action: !!data?.requires_action,
+        },
+      }
       await loadStrategies()
     } catch (e) {
       strategiesError.value = e?.response?.data?.detail ?? e.message
@@ -446,6 +458,7 @@ export const useExnessStore = defineStore('exness', () => {
     tradeSymbol, tradeSide, tradeLot, tradeDryRun, tradeResult, tradeSubmitting,
     gridStatus, gridError, gridLoading,
     strategies, strategiesError, strategyActionLoading, strategyLogs, strategyRuntime,
+    strategyStopInfo,
     apiHealth, mt5Health,
     loadAccount, loadKlines, loadSignal, loadPositions, loadGridStatus,
     loadStrategies, startStrategy, stopStrategy, loadStrategyLogs,

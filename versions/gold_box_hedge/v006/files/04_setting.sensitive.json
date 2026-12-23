@@ -1,0 +1,25 @@
+{
+  "path": "EXNESS_HEDGE_BOX",
+  "value": {
+    "box_hist_bars": 400,
+    "box_scan_max": 80,
+    "box_scan_min": 20,
+    "box_scan_step": 5,
+    "box_touch_ratio": 0.15,
+    "box_width_pct_max": 0.35,
+    "dry_run": false,
+    "edge_trigger_ratio": 0.18,
+    "hedge_ratio": 1.0,
+    "loop_seconds": 1.0,
+    "lot": 0.01,
+    "magic": 20260409,
+    "max_box_drift_atr": 0.8,
+    "max_box_width_atr_mult": 6.0,
+    "max_ema_spread_atr_mult": 1.0,
+    "max_pairs_per_day": 10,
+    "min_box_score": 60,
+    "min_box_touches": 2,
+    "symbol": "XAUUSDm",
+    "timeframe": "M5"
+  }
+}

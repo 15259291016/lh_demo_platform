@@ -30,7 +30,20 @@ SETTING = ROOT / "setting.json"
 # BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 FLAGS = 0x01000000 | 0x00000008 | 0x00000200
 
-STRATS = ["gold_trade_guard", "gold_trade", "gold_box_hedge", "gold_donchian", "gold_score_gate"]
+# (策略名, 策略目录)。前 5 个是历史上固定的「五策略」；后 4 个是后加的：
+# 3 个 candle_confirm 独立副本 + USOIL 阶段记忆策略（不在 gold_trade 目录下）。
+# 历史上这里只列 5 个，导致重启后 3 个 candle_confirm 副本不再被拉起。
+STRATS = [
+    ("gold_trade_guard", "strategies/gold_trade"),
+    ("gold_trade", "strategies/gold_trade"),
+    ("gold_box_hedge", "strategies/gold_trade"),
+    ("gold_donchian", "strategies/gold_trade"),
+    ("gold_score_gate", "strategies/gold_trade"),
+    ("gold_trade_candle_confirm", "strategies/gold_trade"),
+    ("gold_score_gate_candle_confirm", "strategies/gold_trade"),
+    ("gold_trade_guard_candle_confirm", "strategies/gold_trade"),
+    ("usoil_volrisk", "strategies/exness/usoil_volrisk"),
+]
 
 
 def load_exness_ident():
@@ -43,6 +56,19 @@ def load_exness_ident():
         return "277920373", "Exness-MT5Trial5"
 
 
+def load_exness_mode():
+    """从 setting.json 读取账号模式（demo/real）；未配置时按 trade_mode 或服务器名推断。"""
+    try:
+        cfg = json.loads(SETTING.read_text(encoding="utf-8"))["EXNESS"]
+        mode = str(cfg.get("account_mode") or cfg.get("trade_mode") or "").strip().lower()
+        if mode:
+            return mode
+        server = str(cfg.get("server", "")).lower()
+        return "real" if "real" in server else "demo"
+    except Exception:
+        return "demo"
+
+
 def build_env():
     env = os.environ.copy()
     for k in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
@@ -53,7 +79,10 @@ def build_env():
         "PYTHONIOENCODING": "utf-8",
         "EXNESS_EXPECTED_LOGIN": login,
         "EXNESS_EXPECTED_SERVER": server,
-        "EXNESS_ACCOUNT_MODE": "demo",
+        # 账号模式按 setting.json 的 EXNESS 节实际配置读取，避免写死 real/demo
+        # 导致与 MT5 终端实际模式冲突（策略闸门会 hard-reject）。
+        "EXNESS_ACCOUNT_MODE": ("real" if str(load_exness_mode()).lower() in ("real", "live")
+                                else "demo"),
         # 当前 UTC 时间，避免写死时间戳过期
         "EXNESS_ACCOUNT_VERIFIED_AT": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     })
@@ -143,12 +172,13 @@ def main():
             except Exception as e:
                 print(f"[{label}] FAILED {e}", flush=True)
 
-    print("=== 4. five strategies ===", flush=True)
+    print("=== 4. strategies ===", flush=True)
     pids = {}
-    for s in STRATS:
-        script = ROOT / "strategies" / "gold_trade" / f"{s}.py"
+    for s, rel_dir in STRATS:
+        sdir = ROOT / rel_dir
+        script = sdir / f"{s}.py"
         pids[s] = spawn(s, [PY, "-u", str(script), "--setting", str(SETTING)],
-                        ROOT / "strategies" / "gold_trade",
+                        sdir,
                         log_dir / "exness" / f"{s}.log",
                         log_dir / "exness" / f"{s}.err", env)
 

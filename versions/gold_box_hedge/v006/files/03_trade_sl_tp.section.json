@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_box_hedge",
+  "value": {
+    "enabled": false,
+    "label": "箱体对冲",
+    "mode": "usd",
+    "server_sl_tp": false,
+    "stop": 20.0,
+    "target": 40.0
+  }
+}

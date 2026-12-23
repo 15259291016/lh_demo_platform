@@ -78,6 +78,16 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 60.0,
         "stop": 20.0,
     },
+    # USOIL 阶段记忆+振幅法：默认关闭单日风控，避免非策略因素提前出场改变已实测口径。
+    # 需要账户级保护时在前端「单日止盈止损」面板开启；触发后强平并锁当日。
+    "usoil_volrisk": {
+        "label": "USOIL 阶段记忆+振幅法",
+        "section": "",
+        "enabled": False,
+        "mode": "usd",
+        "target": 0.0,
+        "stop": 0.0,
+    },
 }
 
 VALID_MODES = ("usd", "principal_pct")
@@ -243,8 +253,37 @@ _CAPTURED_START_BALANCES: set[tuple] = set()
 _START_BALANCE_LOCK = threading.Lock()
 
 
+def _snapshot_value(entry) -> float | None:
+    """读取单个账户快照值，兼容旧格式（纯数字）与新格式（含 start_balance 的对象）。"""
+    if isinstance(entry, dict):
+        v = entry.get("start_balance")
+    else:
+        v = entry
+    try:
+        num = float(v)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
+def _write_account_snapshot(day: str, server: str, login: int,
+                            balance: float, source: str = "mt5.account_info.balance") -> None:
+    """原子写入单个账户快照，保留同一天其它账户的记录（多账户隔离）。"""
+    saved = _read_json(START_BALANCE_PATH) or {}
+    accounts = saved.get("accounts", {}) if saved.get("date") == day else {}
+    if not isinstance(accounts, dict):
+        accounts = {}
+    accounts[f"{server}:{login}"] = {
+        "start_balance": round(max(0.0, balance), 2),
+        "currency": "USD",
+        "source": source,
+        "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    _atomic_write(START_BALANCE_PATH, {"date": day, "accounts": accounts})
+
+
 def capture_start_balance(account) -> None:
-    """项目本次启动首次连接该账户时，保存当天的风控基准。"""
+    """项目本次启动首次连接该账户时，保存当天的风控基准（按 server:login 隔离）。"""
     day = today_str()
     key = (account.login, account.server)
     with _START_BALANCE_LOCK:
@@ -252,8 +291,20 @@ def capture_start_balance(account) -> None:
             return
         saved = _read_json(START_BALANCE_PATH) or {}
         accounts = saved.get("accounts", {}) if saved.get("date") == day else {}
-        accounts[f"{account.server}:{account.login}"] = round(max(0.0, account.balance), 2)
-        _atomic_write(START_BALANCE_PATH, {"date": day, "accounts": accounts})
+        account_key = f"{account.server}:{account.login}"
+        existing_entry = accounts.get(account_key) if isinstance(accounts, dict) else None
+        existing = _snapshot_value(existing_entry)
+        if existing is None:
+            # 已有记录且有效时不覆盖，避免重启把日初基准改成盘中余额
+            _write_account_snapshot(day, str(account.server), int(account.login),
+                                    float(account.balance), "mt5.account_info.balance")
+        elif not isinstance(existing_entry, dict) or not all(
+            existing_entry.get(field) for field in ("currency", "source", "captured_at")
+        ):
+            # 兼容旧版多账户快照，只补元数据，不改变已经捕获的日初本金。
+            _write_account_snapshot(day, str(account.server), int(account.login),
+                                    existing, str((existing_entry or {}).get(
+                                        "source", "mt5.account_info.balance")))
         _CAPTURED_START_BALANCES.add(key)
 
 
@@ -268,9 +319,11 @@ def day_opening_balance(mt5) -> float:
     key = (before.login, before.server, now.date())
     startup = _read_json(START_BALANCE_PATH) or {}
     if startup.get("date") == now.date().isoformat():
-        value = startup.get("accounts", {}).get(f"{before.server}:{before.login}")
-        if value is not None:
-            return float(value)
+        accts = startup.get("accounts", {})
+        if isinstance(accts, dict):
+            value = _snapshot_value(accts.get(f"{before.server}:{before.login}"))
+            if value is not None:
+                return value
     cached = _DAILY_BALANCE_CACHE
     if cached is not None and cached[0] == key:
         return cached[1]
@@ -288,6 +341,12 @@ def day_opening_balance(mt5) -> float:
                 for d in deals if d.type != mt5.DEAL_TYPE_CREDIT and start_ts <= d.time <= end_ts)
     value = round(max(0.0, before.balance - delta), 2)
     _DAILY_BALANCE_CACHE = (key, value)
+    _ensure_runtime()
+    # 保留同日其它账户快照，只覆盖当前账户；来源标记为反推。
+    _write_account_snapshot(now.date().isoformat(), str(before.server),
+                            int(before.login), value, "derived_from_deals")
+    with _START_BALANCE_LOCK:
+        _CAPTURED_START_BALANCES.add((before.login, before.server))
     return value
 
 

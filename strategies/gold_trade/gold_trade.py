@@ -59,7 +59,7 @@ import numpy as np
 # 单日止盈止损共享模块（与后端共用同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
-import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
+import trade_sl_tp  # Exness 服务器硬 SL/TP 配置  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
 import hot_config  # setting.json 交易参数热读取  # noqa: E402
 import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
@@ -116,7 +116,7 @@ class FunConfig:
     pos_mult_mid_usage: float = 1.0
     pos_mult_high_usage: float = 0.7
     # 单日止盈/止损不再放在这里：统一由 runtime/daily_risk.json（前端「单日止盈止损」面板）维护
-    # 日交易次数上限已移除：出场只由单日止盈止损 / 单笔止损止盈 / 反向信号控制
+    # 日交易次数上限已移除：出场由策略 SL/TP、单日风控与反向信号控制
     deviation: int = 30
     magic: int = 20260328
     loop_seconds: float = 10.0   # 持仓中/风控停机时的轮询间隔（秒）
@@ -1218,6 +1218,9 @@ def close_all_positions(cfg: FunConfig, reason: str = "manual-stop") -> float:
     total_profit = 0.0
     for pos in positions:
         p = close_position(cfg, pos, reason)
+        if p is None:
+            print(f"  [停止处理] ticket={pos.ticket} 平仓失败，保留持仓状态并继续重试")
+            continue
         total_profit += p
         STAT.record(p, cfg)
         _POSITION_STATE.pop(pos.ticket, None)
@@ -1231,10 +1234,7 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
                comment: str = "TF1") -> Optional[int]:
     """发送市价单，返回 ticket 或 None。
 
-    sl/tp 入参只作为手数换算的风险距离参考，不直接写入订单。
-    服务器端止损/止盈改由「单笔止盈止损」配置（runtime/trade_sl_tp.json）决定：
-    开启且 server_sl_tp=true 时，按下单成交价换算成价格距离挂到单子上，
-    这样策略进程断线/崩溃时券商侧仍有保护；关闭则不挂（由本地轮询判定）。
+    止损和止盈由本策略的 ATR 信号参数计算，成交后按实际成交价设置到服务器。
     """
     # E2 开仓闸门：连接/数据/对账/账户任一异常都阻止本轮新开仓（不影响平仓）
     if _RECOVERY is not None:
@@ -1248,16 +1248,22 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
     if sym_info is None:
         return None
 
+    hard_limits = trade_sl_tp.get_entry(STRATEGY_ID)
+    if not hard_limits.get("enabled") or not hard_limits.get("server_sl_tp"):
+        print("  [开仓拦截] 本策略服务器硬 SL/TP 未启用")
+        return None
+
     order_type = mt5.ORDER_TYPE_BUY if direction == 1 else mt5.ORDER_TYPE_SELL
     price      = mt5.symbol_info_tick(cfg.symbol)
     if price is None:
         return None
     exec_price = price.ask if direction == 1 else price.bid
-
-    # 单笔止损/止盈 → 服务器端价格
-    _sltp = trade_sl_tp.get_entry("gold_trade")
-    _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, direction, exec_price,
-                                                 float(lot), sym_info)
+    hard_sl, hard_tp = trade_sl_tp.server_levels(
+        hard_limits, direction, float(exec_price), float(lot), sym_info
+    )
+    if hard_sl <= 0 or hard_tp <= 0:
+        print("  [开仓拦截] 无法按当前平台参数计算有效的服务器硬 SL/TP")
+        return None
 
     request = {
         "action":    mt5.TRADE_ACTION_DEAL,
@@ -1265,8 +1271,6 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         "volume":    float(lot),
         "type":      order_type,
         "price":     exec_price,
-        "sl":        float(_srv_sl),
-        "tp":        float(_srv_tp),
         "deviation": cfg.deviation,
         "magic":     cfg.magic,
         "comment":   comment,
@@ -1274,8 +1278,7 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         "type_filling": mt5.ORDER_FILLING_IOC,
     }
 
-    _limit_txt = (f"止损={_srv_sl:.2f} 止盈={_srv_tp:.2f}" if (_srv_sl or _srv_tp)
-                  else "无服务器止损/止盈")
+    _limit_txt = f"策略止损={sl:.2f} 策略TP3={tp:.2f}（成交后设置）"
 
     if cfg.dry_run:
         dir_str = "BUY " if direction == 1 else "SELL"
@@ -1309,13 +1312,13 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
     return result.order
 
 
-def close_position(cfg: FunConfig, pos, comment: str = "close") -> float:
+def close_position(cfg: FunConfig, pos, comment: str = "close") -> Optional[float]:
     """平仓单个持仓，返回扣除费用后的净盈亏"""
     direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
     close_type = mt5.ORDER_TYPE_SELL if direction == 1 else mt5.ORDER_TYPE_BUY
     tick = mt5.symbol_info_tick(cfg.symbol)
     if tick is None:
-        return 0.0
+        return None
     price = tick.bid if direction == 1 else tick.ask
 
     if cfg.dry_run:
@@ -1341,7 +1344,7 @@ def close_position(cfg: FunConfig, pos, comment: str = "close") -> float:
     if result is None or result.retcode != mt5.TRADE_RETCODE_DONE:
         code = result.retcode if result else -1
         print(f"  [平仓失败] ticket={pos.ticket}  retcode={code}")
-        return 0.0
+        return None
     gross = float(pos.profit)
     fee = calc_trade_fee(cfg, pos.volume, 1.0)
     profit = round(gross - fee, 2)
@@ -1397,6 +1400,8 @@ def register_position(cfg: FunConfig, ticket: int, direction: int, entry: float,
         "direction": direction,
         "entry":     entry,
         "lot":       lot,
+        "initial_lot": lot,
+        "remaining_lot": lot,
         "peak_price": entry,
         "trail_sl":   sl,
         "atr":        atr,
@@ -1480,100 +1485,92 @@ def _set_retrace_cooldown(cfg: FunConfig, reason: str, bars: Optional[int] = Non
     print(f"  [冷却] {reason}，暂停开仓至 {STAT.cooldown_until.strftime('%H:%M:%S')}")
 
 
-def _ensure_server_levels(cfg: FunConfig, pos, entry: dict, sym_info) -> bool:
-    """给「开了单笔风控但服务器端没有止损位」的存量仓补挂一次 SL/TP。
+def _strategy_levels_for_position(cfg: FunConfig, pos) -> tuple[float, float] | None:
+    """取本策略信号计算的 SL/TP3，并按实际成交价重锚。"""
+    state = _POSITION_STATE.get(int(pos.ticket))
+    if not state:
+        return None
 
-    只处理 sl 与 tp 都为 0 的仓位（说明从未挂过），人工设过保护的不动；
-    每张票 30 秒最多尝试一次，避免券商拒单时刷日志。
-    返回是否真的补挂成功（调用方据此刷新持仓快照）。
-    """
+    actual_entry = float(pos.price_open)
+    signal_entry = float(state.get("entry") or actual_entry)
+    shift = actual_entry - signal_entry
+    if abs(shift) > 1e-9:
+        for key in ("sl", "trail_sl", "tp1_price", "tp2_price", "tp3_price", "mid_tp_price"):
+            if state.get(key) is not None:
+                state[key] = round(float(state[key]) + shift, 2)
+        state["entry"] = actual_entry
+        state["peak_price"] = actual_entry
+
+    sl = float(state.get("sl") or 0.0)
+    tp = float(state.get("tp3_price") or 0.0)
+    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+    if sl <= 0 or tp <= 0 or (actual_entry - sl) * direction <= 0 or (tp - actual_entry) * direction <= 0:
+        return None
+    return sl, tp
+
+
+def _ensure_server_levels(cfg: FunConfig, pos, sym_info) -> bool:
+    """Apply the independent hard server SL/TP configured for this strategy."""
     if cfg.dry_run or sym_info is None:
         return False
-    if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
+    hard_limits = trade_sl_tp.get_entry(STRATEGY_ID)
+    if not hard_limits.get("enabled") or not hard_limits.get("server_sl_tp"):
         return False
+
+    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+    hard_sl, hard_tp = trade_sl_tp.server_levels(
+        hard_limits, direction, float(pos.price_open),
+        float(_POSITION_STATE.get(int(pos.ticket), {}).get("initial_lot") or pos.volume),
+        sym_info,
+    )
+    sl = float(hard_sl or pos.sl or 0.0)
+    tp = float(hard_tp or pos.tp or 0.0)
+    if sl <= 0 and tp <= 0:
+        return False
+    point = float(getattr(sym_info, "point", 0.01) or 0.01)
+    tol = max(point * 2, 0.02)
+    cur_sl = float(pos.sl or 0.0)
+    cur_tp = float(pos.tp or 0.0)
+    if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
+        return False
+
     now = time.time()
     if now - float(_SLTP_PATCH.get(pos.ticket, 0.0)) < 30.0:
         return False
     _SLTP_PATCH[pos.ticket] = now
-
-    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
-    sl, tp = trade_sl_tp.server_levels(entry, direction, float(pos.price_open),
-                                       float(pos.volume), sym_info)
-    if not sl and not tp:
-        return False
     req = {
-        "action":   mt5.TRADE_ACTION_SLTP,
-        "symbol":   cfg.symbol,
+        "action": mt5.TRADE_ACTION_SLTP,
+        "symbol": cfg.symbol,
         "position": int(pos.ticket),
-        "sl":       float(sl),
-        "tp":       float(tp),
-        "magic":    cfg.magic,
+        "sl": sl,
+        "tp": tp,
+        "magic": cfg.magic,
     }
     res = mt5.order_send(req)
     if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-        code = getattr(res, "retcode", -1)
-        print(f"  [单笔风控] 补挂服务器止损失败 ticket={pos.ticket} retcode={code}")
+        print(f"  [服务器硬 SL/TP] 更新失败 ticket={pos.ticket} retcode={getattr(res, 'retcode', -1)}，策略算法保护继续生效")
         return False
-    print(f"  [单笔风控] 已为存量仓补挂止损 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+    print(f"  [服务器硬 SL/TP] ticket={pos.ticket} SL={sl:.2f} TP={tp:.2f}")
     return True
 
 
 def align_server_levels(cfg: FunConfig, pos_ticket: int) -> bool:
-    """成交后按「实际开仓价」重算并重挂 SL/TP。
-
-    下单时的 SL/TP 是按策略计算价（请求价）算的，一旦出现滑点，
-    实际盈亏金额就会偏离配置（例如要 -20 变成 -22.25）。
-    这里用 pos.price_open 重新换算一次，把金额口径对齐。
-    """
+    """成交后按本策略的 SL/TP3 设置服务器保护。"""
     if cfg.dry_run or not pos_ticket:
-        return False
-
-    entry = trade_sl_tp.get_entry("gold_trade")
-    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
         return False
 
     found = mt5.positions_get(ticket=int(pos_ticket))
     if not found:
         return False
     pos = found[0]
+    if pos.magic != cfg.magic or pos.symbol != cfg.symbol:
+        return False
 
+    _strategy_levels_for_position(cfg, pos)
     sym_info = get_symbol_info(cfg.symbol)
     if sym_info is None:
         return False
-
-    direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
-    sl, tp = trade_sl_tp.server_levels(
-        entry, direction, float(pos.price_open), float(pos.volume), sym_info
-    )
-    if not sl and not tp:
-        return False
-
-    cur_sl = float(pos.sl or 0.0)
-    cur_tp = float(pos.tp or 0.0)
-    point = float(getattr(sym_info, "point", 0.01) or 0.01)
-    tol = max(point * 2, 0.02)
-    if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
-        return False
-
-    req = {
-        "action": mt5.TRADE_ACTION_SLTP,
-        "symbol": cfg.symbol,
-        "position": int(pos_ticket),
-        "sl": float(sl),
-        "tp": float(tp),
-        "magic": cfg.magic,
-    }
-    res = mt5.order_send(req)
-    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-        print(f"  [单笔风控] 按成交价重挂失败 ticket={pos_ticket} retcode={getattr(res, 'retcode', -1)}")
-        return False
-
-    print(
-        f"  [单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
-        f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}"
-    )
-    _SLTP_PATCH[int(pos_ticket)] = time.time()
-    return True
+    return _ensure_server_levels(cfg, pos, sym_info)
 
 
 def manage_open_positions(cfg: FunConfig) -> None:
@@ -1631,9 +1628,7 @@ def manage_open_positions(cfg: FunConfig) -> None:
     tick = mt5.symbol_info_tick(cfg.symbol)
     current_price = ((tick.bid + tick.ask) / 2.0) if tick is not None else 0.0
 
-    # ── 双止损：策略止损价 + 单笔配置止损/止盈，谁先触发谁平 ──────
-    _sltp = trade_sl_tp.get_entry("gold_trade")
-    _sltp_on = bool(_sltp.get("enabled"))
+    # ── 本策略自己的 ATR 止损与 TP3，和平台单笔止盈止损配置解耦 ──
     _sym_now = get_symbol_info(cfg.symbol)
     _patched = False
     _closed_any = False
@@ -1641,8 +1636,9 @@ def manage_open_positions(cfg: FunConfig) -> None:
         # 刚发过平仓请求的票，等持仓列表刷新，别重复下单
         if time.time() - float(_CLOSING.get(pos.ticket, 0.0)) < 5.0:
             continue
-        # 存量仓没挂服务器止损（例如刚把 server_sl_tp 打开）→ 补挂一次
-        if _sltp_on and _ensure_server_levels(cfg, pos, _sltp, _sym_now):
+        # 策略 SL/TP3 按实际成交价重锚，服务器硬保护单独按平台金额配置设置
+        _strategy_levels_for_position(cfg, pos)
+        if _ensure_server_levels(cfg, pos, _sym_now):
             _patched = True
 
         direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
@@ -1658,39 +1654,26 @@ def manage_open_positions(cfg: FunConfig) -> None:
             and ((direction == 1 and _close_px <= _sl_price)
                  or (direction == -1 and _close_px >= _sl_price))
         )
-        _strategy_dist = abs(float(pos.price_open) - _sl_price) if _sl_price > 0 else 0.0
-
-        # 止损点 B：单策略配置的止损/止盈（金额口径）
-        _res = (trade_sl_tp.evaluate(_sltp, float(pos.profit), float(pos.volume), _sym_now)
-                if _sltp_on else {"status": "off", "reason": ""})
-        _cfg_stop_hit = _res["status"] == "stop"
-        _cfg_target_hit = _res["status"] == "target"
-
-        # 两个止损同时触发时，取离开仓价更近的那个（它先被触发）
-        if _strategy_hit and _cfg_stop_hit:
-            _cfg_dist = trade_sl_tp.price_distance(_sltp, float(pos.volume), _sym_now, "stop")
-            if _cfg_dist > 0 and _cfg_dist < _strategy_dist:
-                _strategy_hit = False
-            else:
-                _cfg_stop_hit = False
-
         if _strategy_hit:
             _kind = "策略止损"
             _reason = f"策略止损价 {_sl_price:.2f} 已触及（现价 {_close_px:.2f}）"
-        elif _cfg_stop_hit:
-            _kind, _reason = "单笔止损", _res["reason"]
-        elif _cfg_target_hit:
-            _kind, _reason = "单笔止盈", _res["reason"]
         else:
+            if _try_strategy_take_profit(
+                cfg, pos, _POSITION_STATE.get(int(pos.ticket), {}), _close_px, direction
+            ):
+                _closed_any = True
             continue
 
         print(f"  [{_kind}] ticket={pos.ticket} {_reason}")
         _CLOSING[pos.ticket] = time.time()
         _profit = close_position(cfg, pos, _kind)
+        if _profit is None:
+            print(f"  [平仓失败] ticket={pos.ticket} 保留策略状态并等待重试")
+            continue
         STAT.record(_profit, cfg)
         _POSITION_STATE.pop(pos.ticket, None)
         _closed_any = True
-        if _kind in ("策略止损", "单笔止损"):
+        if _kind == "策略止损":
             _set_retrace_cooldown(cfg, f"{_kind}触发", bars=cfg.close_cooldown_bars)
 
     if _closed_any:
@@ -1762,18 +1745,20 @@ def manage_open_positions(cfg: FunConfig) -> None:
         need_score = cfg.reverse_score_loss if float(pos.profit) < 0 else cfg.reverse_score_profit
         if score >= need_score:
             profit = close_position(cfg, pos, f"方向反转平仓 score={score}")
+            if profit is None:
+                continue
             STAT.record(profit, cfg)
             _set_retrace_cooldown(cfg, "触发方向反转平仓", bars=cfg.reverse_cooldown_bars)
             _POSITION_STATE.pop(pos.ticket, None)
 
 
-def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> float:
+def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> Optional[float]:
     """部分平仓（MT5需要发送减仓单），返回本次净盈亏估算值。"""
     direction = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
     close_type = mt5.ORDER_TYPE_SELL if direction == 1 else mt5.ORDER_TYPE_BUY
     tick = mt5.symbol_info_tick(cfg.symbol)
     if tick is None:
-        return 0.0
+        return None
     price = tick.bid if direction == 1 else tick.ask
 
     if cfg.dry_run:
@@ -1806,7 +1791,70 @@ def _partial_close(cfg: FunConfig, pos, volume: float, comment: str) -> float:
         net = round(gross - fee, 2)
         print(f"  [部分平仓] ticket={pos.ticket}  vol={volume}  毛利={gross:+.2f}  费用={fee:.2f}  净利={net:+.2f}  ({comment})")
         return net
-    return 0.0
+    return None
+
+
+def _try_strategy_take_profit(cfg: FunConfig, pos, state: dict,
+                              price: float, direction: int) -> bool:
+    """Execute this strategy's ATR TP1/TP2/TP3 levels independently of server limits."""
+    lot = float(state.get("lot") or 0.0)
+    remaining = float(state.get("remaining_lot", lot) or 0.0)
+    if lot <= 0 or remaining <= 0:
+        return False
+
+    sym = get_symbol_info(cfg.symbol)
+    step = float(getattr(sym, "volume_step", 0.01) or 0.01)
+    minimum = float(getattr(sym, "volume_min", step) or step)
+    if step <= 0:
+        step = 0.01
+    minimum = max(minimum, step)
+    stages = (("tp1_price", "tp1_hit", 0.40, "策略止盈1"),
+              ("tp2_price", "tp2_hit", 0.30, "策略止盈2"),
+              ("tp3_price", "tp3_reached", 1.00, "策略止盈3"))
+    stage_count = min(3, max(1, int(round(lot / step))))
+
+    for index, (price_key, hit_key, fraction, label) in enumerate(stages[:stage_count]):
+        if state.get(hit_key):
+            continue
+        target = float(state.get(price_key) or 0.0)
+        reached = target > 0 and ((price >= target) if direction == 1 else (price <= target))
+        if not reached:
+            continue
+
+        is_last = index == stage_count - 1
+        if is_last:
+            volume = remaining
+        else:
+            volume = round(round(lot * fraction / step) * step, 2)
+            volume = min(volume, round(remaining - minimum, 2))
+        if volume < minimum:
+            state[hit_key] = True
+            continue
+
+        if volume >= remaining - step * 0.5:
+            _CLOSING[pos.ticket] = time.time()
+            net = close_position(cfg, pos, label)
+            if net is None:
+                _CLOSING.pop(pos.ticket, None)
+                return False
+            if not cfg.dry_run:
+                remaining_positions = mt5.positions_get(ticket=int(pos.ticket))
+                if remaining_positions is None or remaining_positions:
+                    return False
+            STAT.record(net, cfg)
+            _POSITION_STATE.pop(pos.ticket, None)
+            print(f"  [{label}] ticket={pos.ticket} TP={target:.2f} 剩余全平 净利={net:+.2f}")
+            return True
+
+        net = _partial_close(cfg, pos, volume, label)
+        if net is None:
+            return False
+        STAT.record(net, cfg)
+        state[hit_key] = True
+        state["remaining_lot"] = round(remaining - volume, 2)
+        print(f"  [{label}] ticket={pos.ticket} TP={target:.2f} 平仓={volume:.2f}/{lot:.2f}手 剩余={state['remaining_lot']:.2f}手")
+        return True
+    return False
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -2085,9 +2133,10 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
         print("  手数模式=自动（净值 × 风险% × 复利 × 占用倍率）")
     print(f"  复利触发={cfg.momentum_win_streak}连胜  倍数={cfg.momentum_mult}x  上限={_momentum_cap(cfg):.2f}x（手数面板可调）  当前={STAT.current_mult:.1f}x（重启已恢复）")
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
-    _sl_entry = trade_sl_tp.get_entry("gold_trade")
-    print(f"  {trade_sl_tp.describe(_sl_entry)}")
-    print(f"  出场顺序：策略止损 / 单笔止损止盈（先触发先平）→ 单日止损止盈（强平全部）→ 反向信号")
+    _server_limits = trade_sl_tp.get_entry(STRATEGY_ID)
+    print(f"  服务器硬 SL/TP：{trade_sl_tp.describe(_server_limits)}")
+    print(f"  策略算法 SL/TP：ATR 止损={cfg.sl_atr_mult}×ATR，分级目标={cfg.tp1_atr_mult}/{cfg.tp2_atr_mult}/{cfg.tp3_atr_mult}×ATR")
+    print(f"  出场顺序：策略止损/策略 TP3 → 服务器硬 SL/TP → 单日止盈止损 → 反向信号")
 
     _dr = daily_risk.get_entry("gold_trade") or {}
     _dr_mode = str(_dr.get("mode", "usd")).lower().strip()
@@ -2233,7 +2282,7 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
             print(f"  ATR={atr:.2f}  手数={lot}  净值={equity:.2f}  "
                   f"连胜倍率={STAT.current_mult:.1f}x")
 
-            ticket = send_order(cfg, direction, lot, entry, sl, 0.0, "FUN")
+            ticket = send_order(cfg, direction, lot, entry, sl, tp3, "FUN")
             if ticket is not None:
                 pos_ticket = _resolve_position_ticket(cfg, ticket, direction, entry)
                 register_position(cfg, pos_ticket, direction, entry, lot,

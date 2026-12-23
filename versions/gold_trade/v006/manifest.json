@@ -1,0 +1,51 @@
+{
+  "version": "v006",
+  "strategy": "gold_trade",
+  "label": "黄金快攻",
+  "created_at": "2026-12-15 19:10:07",
+  "note": "修复单日风控余额基准：项目启动与每日00:00账户余额",
+  "git_head": "0b666c9",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_trade.py",
+      "path": "",
+      "snap": "00_gold_trade.py",
+      "sha256": "4c71c5481a768d94"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_trade",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "55ab01c96d829f6c"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_trade",
+      "snap": "02_lot_size.section.json",
+      "sha256": "a01a364ae596d9a9"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_trade",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "fc24889df3b9528b"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_FUN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "c3ca0c3c958012f4"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "04be4d7e3c85d84a",
+    "strategies/common/lot_size.py": "9cd6d6fe81f68d0f",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

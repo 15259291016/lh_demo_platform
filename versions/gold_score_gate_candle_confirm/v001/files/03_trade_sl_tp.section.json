@@ -1,0 +1,11 @@
+{
+  "path": "strategies/gold_score_gate_candle_confirm",
+  "value": {
+    "enabled": true,
+    "label": "评分门槛·收盘确认副本",
+    "mode": "usd",
+    "server_sl_tp": true,
+    "stop": 20.0,
+    "target": 40.0
+  }
+}

@@ -47,6 +47,7 @@ _RECOVERY: Optional[recovery.RecoveryMonitor] = None
 _CFG_HOLDER: dict = {}
 
 STRATEGY_NAME = "gold_donchian"
+_SLTP_PATCH: dict[int, float] = {}
 STATE_PATH = Path(__file__).resolve().parents[2] / "runtime" / "donchian_state.json"
 
 TIMEFRAME_MAP = {
@@ -375,10 +376,19 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
         return False
     price = float(tick.ask if side == 1 else tick.bid)
 
-    # 可选：单笔止损止盈挂到服务器（默认关闭，关闭时 sl/tp 都是 0）
+    # 服务器硬保护在成交后按实际持仓设置，开仓请求本身不携带 SL/TP。
     sym_info = mt5.symbol_info(cfg["symbol"])
+    if sym_info is None:
+        log("[开仓拦截] 无法读取品种合约信息，不能校验服务器硬 SL/TP")
+        return False
     _sltp = trade_sl_tp.get_entry(STRATEGY_NAME)
+    if not _sltp.get("enabled") or not _sltp.get("server_sl_tp"):
+        log("[开仓拦截] 唐奇安服务器硬 SL/TP 未启用")
+        return False
     _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, side, price, volume, sym_info)
+    if _srv_sl <= 0 or _srv_tp <= 0:
+        log("[开仓拦截] 当前平台参数无法生成有效的服务器硬 SL/TP")
+        return False
 
     if cfg["dry_run"]:
         virtual_state["position"] = {
@@ -403,9 +413,6 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
         "comment": reason[:27],
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
-        "sl": float(_srv_sl),
-        "tp": float(_srv_tp),
-        # 未启用单笔风控时 sl/tp 均为 0，仍是严格唐奇安，无提前出场
     }
     r = mt5.order_send(req)
     if r is None:
@@ -431,7 +438,7 @@ def open_position(cfg: dict, magic: int, side: int, virtual_state: dict, reason:
     log(f"[下单成功] {'BUY' if side == 1 else 'SELL'} ticket={int(r.order)} {volume}手 @ {price:.2f} ({reason})")
     # 成交后按实际开仓价重挂一次，消除滑点造成的金额偏差
     try:
-        align_server_levels(cfg, int(r.order))
+        align_server_levels(cfg, int(r.order), magic)
     except Exception as exc:
         log(f"[单笔风控] 成交后对齐失败 ticket={int(r.order)}: {exc}")
     return True
@@ -519,7 +526,7 @@ def enforce_one_position(cfg: dict, magic: int, side: int) -> bool:
 # ══════════════════════════════════════════════════════════════════════
 # 可选账户级风控：默认关闭，不改变唐奇安信号口径
 # ══════════════════════════════════════════════════════════════════════
-def align_server_levels(cfg: dict, pos_ticket: int) -> bool:
+def align_server_levels(cfg: dict, pos_ticket: int, magic: int) -> bool:
     """成交后按实际开仓价重算并重挂 SL/TP，消除滑点造成的金额偏差。"""
     if cfg["dry_run"] or not pos_ticket:
         return False
@@ -530,6 +537,8 @@ def align_server_levels(cfg: dict, pos_ticket: int) -> bool:
     if not found:
         return False
     pos = found[0]
+    if pos.symbol != cfg["symbol"] or int(pos.magic) != int(magic):
+        return False
     sym_info = mt5.symbol_info(cfg["symbol"])
     if sym_info is None:
         return False
@@ -545,6 +554,10 @@ def align_server_levels(cfg: dict, pos_ticket: int) -> bool:
     tol = max(point * 2, 0.02)
     if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
         return False
+    now = time.time()
+    if now - _SLTP_PATCH.get(int(pos.ticket), 0.0) < 30.0:
+        return False
+    _SLTP_PATCH[int(pos.ticket)] = now
     req = {
         "action": mt5.TRADE_ACTION_SLTP,
         "symbol": cfg["symbol"],
@@ -554,15 +567,15 @@ def align_server_levels(cfg: dict, pos_ticket: int) -> bool:
     }
     res = mt5.order_send(req)
     if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-        log(f"[单笔风控] 按成交价重挂失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}")
+        log(f"[服务器硬 SL/TP] 更新失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}，稍后重试")
         return False
-    log(f"[单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
+    log(f"[服务器硬 SL/TP] ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
         f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}")
     return True
 
 
 def ensure_server_levels(cfg: dict, magic: int) -> None:
-    """给「已启用单笔风控但服务器没挂 SL/TP」的存量仓补挂一次。"""
+    """按当前平台硬保护配置，为本策略持仓补挂或更新服务器 SL/TP。"""
     if cfg["dry_run"]:
         return
     entry = trade_sl_tp.get_entry(STRATEGY_NAME)
@@ -572,26 +585,7 @@ def ensure_server_levels(cfg: dict, magic: int) -> None:
     if sym_info is None:
         return
     for pos in get_positions(cfg, magic):
-        if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
-            continue
-        direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
-        sl, tp = trade_sl_tp.server_levels(
-            entry, direction, float(pos.price_open), float(pos.volume), sym_info
-        )
-        if not sl and not tp:
-            continue
-        req = {
-            "action": mt5.TRADE_ACTION_SLTP,
-            "symbol": cfg["symbol"],
-            "position": int(pos.ticket),
-            "sl": float(sl),
-            "tp": float(tp),
-        }
-        res = mt5.order_send(req)
-        if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-            log(f"[单笔风控] 存量仓补挂失败 ticket={pos.ticket} ret={getattr(res, 'retcode', -1)}")
-        else:
-            log(f"[单笔风控] 存量仓补挂 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+        align_server_levels(cfg, int(pos.ticket), magic)
 
 
 def single_trade_guard(cfg: dict, magic: int, virtual_state: dict) -> bool:

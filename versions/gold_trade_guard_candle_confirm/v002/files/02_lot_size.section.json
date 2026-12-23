@@ -1,0 +1,10 @@
+{
+  "path": "strategies/gold_trade_guard_candle_confirm",
+  "value": {
+    "fixed_lot": 0.03,
+    "label": "黄金快攻护栏·收盘确认副本",
+    "max_lot": 0.3,
+    "max_momentum_mult": 3.0,
+    "mode": "auto"
+  }
+}

@@ -56,3 +56,20 @@ runtime/setting.json.bak_*
 # ── 诊断脚本与项目数据（非产品代码）──
 wbcheck/
 .workbuddy/
+
+# ── 运行时状态与日志（持续增长或瞬时，不进版本库）──
+runtime/exness_strategy_status/
+runtime/*.err
+runtime/*.out
+runtime/*_scores.jsonl
+runtime/usoil_volrisk_log.csv
+runtime/manual_stop_flags.json
+
+# ── 验收证据 / 分析产物 / 备份快照（非产品代码）──
+acceptance_evidence/
+analysis/
+backup/
+pm-report.txt
+
+# ── 应急启动脚本（含账号等环境信息，不进版本库）──
+runtime/*.bat

@@ -61,6 +61,16 @@ STRATEGY_SPEC: dict[str, dict] = {
         "max_momentum_mult": 3.0,
         "max_lot": 0.3,
     },
+    # USOIL 阶段记忆+振幅法：手数由策略按「净值 × 风险% × 连胜倍率 / 止损距离」计算
+    # （用户原话「初始手数也要策略计算」）。fixed 模式仍可用，填了即忽略风险与倍率。
+    "usoil_volrisk": {
+        "label": "USOIL 阶段记忆+振幅法",
+        "mode": "auto",
+        "fixed_lot": 0.03,
+        "supports_auto": True,
+        "max_momentum_mult": 3.0,
+        "max_lot": 0.3,
+    },
 }
 
 _CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}

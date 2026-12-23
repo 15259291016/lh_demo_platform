@@ -602,6 +602,21 @@ class RecoveryMonitor:
         if self._immediate_block:
             return False, self._immediate_block[0], self._immediate_block[1]
 
+        # 账户级总亏损熔断：优先于策略级风控。策略进程只读后端写入的锁状态，
+        # 一旦账户锁生效，所有策略禁止新开仓（不影响平仓/监控/补保护）。
+        # 账户身份从后端启动时注入的环境变量读取（状态文件本身刻意不存明文账号）。
+        try:
+            import account_risk
+            _login = os.environ.get("EXNESS_EXPECTED_LOGIN", "")
+            _server = os.environ.get("EXNESS_EXPECTED_SERVER", "")
+            if _login and _server and account_risk.is_locked(_login, _server):
+                _lock = account_risk.get_lock(_login, _server) or {}
+                return False, "ACCOUNT_CIRCUIT_BREAKER", (
+                    f"账户级熔断锁定：{_lock.get('reason', '超过风险限额')}"
+                )
+        except Exception:
+            pass  # 熔断状态读取失败不阻断，由后端闸门兜底
+
         now = time.time()
         if now - self._heartbeat_at > self.stale_seconds:
             return False, "HEARTBEAT_EXPIRED", (

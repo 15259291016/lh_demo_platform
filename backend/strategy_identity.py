@@ -71,6 +71,18 @@ def _read_map(root_dir: str) -> dict[int, str]:
             pass
 
     # 平台注册的策略：magic 来自 runtime/strategy_registry.json
+    for rel, name in (("runtime/gold_trade_candle_confirm.json", "gold_trade_candle_confirm"),
+                      ("runtime/gold_score_gate_candle_confirm.json", "gold_score_gate_candle_confirm"),
+                      ("runtime/gold_trade_guard_candle_confirm_params.json", "gold_trade_guard_candle_confirm"),
+                      ("runtime/usoil_volrisk.json", "usoil_volrisk")):
+        try:
+            with open(os.path.join(root_dir, rel), "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if cfg.get("magic") is not None:
+                out[int(cfg["magic"])] = name
+        except Exception:
+            pass
+
     try:
         from strategy_registry_store import published_magic_map
         for magic, sid in published_magic_map(root_dir).items():
@@ -88,6 +100,51 @@ def _read_map(root_dir: str) -> dict[int, str]:
     return out
 
 
+def duplicate_magics(root_dir: str) -> dict[int, list[str]]:
+    """检测多策略共用同一 magic 的冲突（注册/启动阶段调用）。
+
+    与 ``magic_map`` 不同：这里保留所有来源，不覆盖，以便发现重复。
+    返回 {magic: [策略名, ...]}，只含出现 2 次以上的 magic。
+    """
+    pairs: list[tuple[int, str]] = []
+    try:
+        with open(os.path.join(root_dir, "setting.json"), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for section, name in SECTION_TO_STRATEGY.items():
+            cfg = data.get(section)
+            if isinstance(cfg, dict) and cfg.get("magic") is not None:
+                pairs.append((int(cfg["magic"]), name))
+    except Exception:
+        pass
+    for rel, name in (("runtime/gold_score_gate.json", "gold_score_gate"),
+                      ("runtime/gold_trade_guard_params.json", "gold_trade_guard"),
+                      ("runtime/donchian.json", "gold_donchian")):
+        try:
+            with open(os.path.join(root_dir, rel), "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if cfg.get("magic") is not None:
+                pairs.append((int(cfg["magic"]), name))
+        except Exception:
+            pass
+    for rel, name in (("runtime/gold_trade_candle_confirm.json", "gold_trade_candle_confirm"),
+                      ("runtime/gold_score_gate_candle_confirm.json", "gold_score_gate_candle_confirm"),
+                      ("runtime/gold_trade_guard_candle_confirm_params.json", "gold_trade_guard_candle_confirm"),
+                      ("runtime/usoil_volrisk.json", "usoil_volrisk")):
+        try:
+            with open(os.path.join(root_dir, rel), "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if cfg.get("magic") is not None:
+                pairs.append((int(cfg["magic"]), name))
+        except Exception:
+            pass
+    grouped: dict[int, list[str]] = {}
+    for magic, name in pairs:
+        grouped.setdefault(magic, [])
+        if name not in grouped[magic]:
+            grouped[magic].append(name)
+    return {m: names for m, names in grouped.items() if len(names) > 1}
+
+
 def magic_map(root_dir: str) -> dict[int, str]:
     """返回 magic -> 策略名映射，按 setting.json 的 mtime 缓存。"""
     global _cache, _cache_mtime
@@ -97,7 +154,7 @@ def magic_map(root_dir: str) -> dict[int, str]:
     except OSError:
         mtime = -1.0
     # 评分策略、护栏版的 magic 在独立配置里，改动也要让缓存失效
-    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json", "strategy_registry.json"):
+    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json", "gold_trade_candle_confirm.json", "gold_score_gate_candle_confirm.json", "gold_trade_guard_candle_confirm_params.json", "usoil_volrisk.json", "strategy_registry.json"):
         extra_path = os.path.join(root_dir, "runtime", extra)
         try:
             mtime += os.path.getmtime(extra_path)

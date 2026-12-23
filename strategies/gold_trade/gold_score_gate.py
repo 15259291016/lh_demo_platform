@@ -124,11 +124,11 @@ class FunConfig:
     # 单日止盈/止损不再放在这里：统一由 runtime/daily_risk.json（前端「单日止盈止损」面板）维护
     # 日交易次数上限已移除：出场只由单日止盈止损 / 单笔止损止盈 / 反向信号控制
     deviation: int = 30
-    magic: int = 20260328
+    magic: int = 20260411
     loop_seconds: float = 10.0   # 持仓中/风控停机时的轮询间隔（秒）
     fast_seconds: float = 0.5     # 寻找信号时的快速轮询间隔（秒）
     htf_cache_seconds: int = 60   # H1/M15方向缓存时间（秒），避免重复计算
-    min_entry_score: int = 0      # 入场最低评分门槛（0=关闭评分过滤，直接入场）
+    min_entry_score: int = 3      # 入场最低评分门槛（满分7分）
     signal_diag_interval_seconds: float = 15.0  # 无信号时诊断打印节流
     enable_adaptive_targets: bool = True
     min_expected_profit_usd_mult: float = 2.0   # 期望毛利至少为费用的倍数
@@ -1553,8 +1553,14 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
 
     # 单笔止损/止盈 → 服务器端价格
     _sltp = trade_sl_tp.get_entry("gold_score_gate")
+    if not _sltp.get("enabled") or not _sltp.get("server_sl_tp"):
+        print("  [开仓拦截] 本策略服务器硬 SL/TP 未启用")
+        return None
     _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, direction, exec_price,
                                                  float(lot), sym_info)
+    if _srv_sl <= 0 or _srv_tp <= 0:
+        print("  [开仓拦截] 无法按当前平台参数计算有效的服务器硬 SL/TP")
+        return None
 
     request = {
         "action":    mt5.TRADE_ACTION_DEAL,
@@ -1562,8 +1568,6 @@ def send_order(cfg: FunConfig, direction: int, lot: float,
         "volume":    float(lot),
         "type":      order_type,
         "price":     exec_price,
-        "sl":        float(_srv_sl),
-        "tp":        float(_srv_tp),
         "deviation": cfg.deviation,
         "magic":     cfg.magic,
         "comment":   comment,

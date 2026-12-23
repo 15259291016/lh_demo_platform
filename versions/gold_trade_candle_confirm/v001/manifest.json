@@ -1,0 +1,58 @@
+{
+  "version": "v001",
+  "strategy": "gold_trade_candle_confirm",
+  "label": "Gold Fast Attack Candle Confirm",
+  "created_at": "2026-12-17 14:54:18",
+  "note": "Initial managed snapshot for closed-candle confirmation strategy",
+  "git_head": "0b666c9",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_trade_candle_confirm.py",
+      "path": "",
+      "snap": "00_gold_trade_candle_confirm.py",
+      "sha256": "3f3f36c6a776de49"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_trade_candle_confirm",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "ed8d04a933114741"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_trade_candle_confirm",
+      "snap": "02_lot_size.section.json",
+      "sha256": "4c83fd507aa8fd8e"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_trade_candle_confirm",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "676fae609934957f"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_FUN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "c3ca0c3c958012f4"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_trade_candle_confirm.json",
+      "path": "",
+      "snap": "05_gold_trade_candle_confirm.json",
+      "sha256": "8abb7e7f7afdddc2"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "02980b56243861e5",
+    "strategies/common/lot_size.py": "9cd6d6fe81f68d0f",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

@@ -1,0 +1,43 @@
+【已取消 · 2026-12-11】真实 MT5 断线演练已取消，以下内容仅作归档，请勿执行。P0-01～P0-04 统一记为「已取消，未执行」；替身回归保留为代码验证记录；隔离环境保持现状，不清理。
+
+我们在做 Exness MT5 断线恢复真实实测。代码替身回归和隔离环境骨架已就绪，但真实演练仍 BLOCKED，需要你按下面要求推进。
+
+一、先核对 6 项前置，并把结果回给我：
+1) 独立 Exness 模拟账户：login / 密码 / server，确认 trade_mode=demo，且不能是当前主账户 277920373；
+2) 演练窗口：起止时间、谁操作隔离 MT5 终端、观察时长、终止条件、回退负责人；
+3) 隔离账户内一笔可归属测试策略的持仓：记录 symbol、magic、票据号；
+4) 一支测试策略演练前已置当日锁：记录策略名、触发时间、原因；
+5) P0-03 真实终端能否可控制造“委托回执未知”；如果不能，真实项标 BLOCKED，只引用替身回归，不能写 PASS；
+6) 谁填写凭据、怎么填写：只写本机 E:/code/python/lh_demo_drill/setting.drill.json，不进 git / 文档 / 对话 / 证据 / 截图。
+
+二、任何一项不满足，就保持 P0-01～P0-04 全部 BLOCKED；不要注入故障、不要下单、不要碰主环境。
+
+三、前置齐了以后执行：
+cd E:/code/python/lh_demo_drill
+Copy-Item setting.drill.template.json setting.drill.json
+# 手工填入独立账户 EXNESS.login/password/server
+powershell -File drill/start_drill.ps1 -WithMT5
+# 在隔离前端或 POST http://127.0.0.1:8001/api/auth/exness/login 建立会话
+# 确认 /api/exness/account、health、strategies/status 都是独立账户且五策略心跳正常
+PY=/d/Miniconda3/envs/lh-demo-0.1/python.exe
+$PY drill/p0_capture.py --phase baseline --drill-id DRILL-YYYYMMDD-NN
+# 运营手工断开隔离 MT5 后
+$PY drill/p0_capture.py --phase offline --drill-id DRILL-YYYYMMDD-NN
+# 运营恢复同一账户后
+$PY drill/p0_capture.py --phase reconnected --drill-id DRILL-YYYYMMDD-NN
+# 可选：重启五策略后
+$PY drill/p0_capture.py --phase post_restart --drill-id DRILL-YYYYMMDD-NN
+
+四、验收口径：P0-01 断线停开仓；P0-02 同账户重连并按 symbol+magic 接管原持仓；P0-03 空/无关成交继续拦截，按 order/order_id（不是 ticket）匹配才放行，重复读不重发；P0-04 断线前/重连后/重启后当日锁一致且锁定策略禁止开仓。每例单独给 PASS/FAIL/BLOCKED、实际结果、证据链接。
+
+五、红线：不动主环境 8000/5176、主终端 C:/Program Files/MetaTrader 5、主账户 277920373 和主 runtime；不重置 daily_risk_state.json；不把密码写进 git/文档/对话/证据/截图；未授权不 git commit/push；发现重复委托、账户不符或影响主环境立即停止并保留现场。
+
+六、清理：先恢复隔离终端，再运行 powershell -File drill/stop_drill.ps1，核对测试挂单/持仓/进程/配置最终状态。
+
+回交格式：
+实际运行提交 / 测试环境 / 时间窗口：
+模拟账号尾号 / 服务器 / MT5 版本：
+P0-01 ～ P0-04：用例编号 / PASS、FAIL 或 BLOCKED / 实际结果 / 证据链接
+失败或阻塞：复现步骤 / 影响 / 负责人 / 补测条件
+清理核对：测试挂单、持仓、进程及配置的最终状态
+验收结论 / 验收人 / 下一步：

@@ -1,22 +1,22 @@
 {
   "version": 1,
-  "updated_at": "2026-12-14 09:47:21",
+  "updated_at": "2026-12-21 11:33:12",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
       "enabled": true,
       "mode": "usd",
-      "stop": 50.0,
-      "target": 150.0,
-      "server_sl_tp": false
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
     },
     "gold_box_hedge": {
       "label": "箱体对冲",
-      "enabled": false,
+      "enabled": true,
       "mode": "usd",
       "stop": 20.0,
       "target": 40.0,
-      "server_sl_tp": false
+      "server_sl_tp": true
     },
     "gold_donchian": {
       "label": "唐奇安严格突破",
@@ -24,22 +24,54 @@
       "mode": "usd",
       "stop": 20.0,
       "target": 40.0,
-      "server_sl_tp": false
+      "server_sl_tp": true
     },
     "gold_score_gate": {
       "label": "评分门槛实验",
       "enabled": true,
       "mode": "usd",
-      "stop": 50.0,
-      "target": 100.0,
-      "server_sl_tp": false
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
     },
     "gold_trade_guard": {
       "label": "黄金快攻护栏版",
       "enabled": true,
       "mode": "usd",
-      "stop": 50.0,
-      "target": 150.0,
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
+    },
+    "gold_trade_candle_confirm": {
+      "label": "黄金快攻·收盘确认副本",
+      "enabled": true,
+      "mode": "usd",
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
+    },
+    "gold_score_gate_candle_confirm": {
+      "label": "评分门槛·收盘确认副本",
+      "enabled": true,
+      "mode": "usd",
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
+    },
+    "gold_trade_guard_candle_confirm": {
+      "label": "黄金快攻护栏·收盘确认副本",
+      "enabled": true,
+      "mode": "usd",
+      "stop": 20.0,
+      "target": 40.0,
+      "server_sl_tp": true
+    },
+    "usoil_volrisk": {
+      "label": "USOIL 阶段记忆+振幅法",
+      "enabled": false,
+      "mode": "usd",
+      "stop": 20.0,
+      "target": 40.0,
       "server_sl_tp": false
     }
   }

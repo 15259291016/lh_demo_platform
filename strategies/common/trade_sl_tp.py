@@ -82,6 +82,17 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 150.0,
         "server_sl_tp": False,
     },
+    # USOIL 阶段记忆+振幅法：策略自身用振幅法 SL/TP 挂在服务器上，
+    # 单笔风控默认关闭——避免引入策略外的出场改变已实测口径（101 天 1,465 笔）。
+    # 需要额外保护层时在前端「单笔止损止盈」面板开启即可，下一轮生效。
+    "usoil_volrisk": {
+        "label": "USOIL 阶段记忆+振幅法",
+        "enabled": False,
+        "mode": "usd",
+        "stop": 20.0,
+        "target": 40.0,
+        "server_sl_tp": False,
+    },
 }
 
 VALID_MODES = ("usd", "price")

@@ -118,6 +118,7 @@ class State:
 
 
 STAT = State()
+_SLTP_PATCH: dict[int, float] = {}
 
 
 def load_config(setting_path: Path):
@@ -492,6 +493,8 @@ def align_single_levels(cfg: BoxHedgeConfig, pos_ticket: int) -> bool:
     if not found:
         return False
     pos = found[0]
+    if pos.symbol != cfg.symbol or int(pos.magic) != cfg.magic:
+        return False
     sym_info = mt5.symbol_info(cfg.symbol)
     if sym_info is None:
         return False
@@ -507,6 +510,10 @@ def align_single_levels(cfg: BoxHedgeConfig, pos_ticket: int) -> bool:
     tol = max(point * 2, 0.02)
     if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
         return False
+    now = time.time()
+    if now - _SLTP_PATCH.get(int(pos.ticket), 0.0) < 30.0:
+        return False
+    _SLTP_PATCH[int(pos.ticket)] = now
     req = {
         "action": mt5.TRADE_ACTION_SLTP,
         "symbol": cfg.symbol,
@@ -516,44 +523,19 @@ def align_single_levels(cfg: BoxHedgeConfig, pos_ticket: int) -> bool:
     }
     res = mt5.order_send(req)
     if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-        print(f"  [单笔风控] 按成交价重挂失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}")
+        print(f"  [服务器硬 SL/TP] 更新失败 ticket={pos_ticket} ret={getattr(res, 'retcode', -1)}，稍后重试")
         return False
-    print(f"  [单笔风控] 按成交价重挂 ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
+    print(f"  [服务器硬 SL/TP] ticket={pos_ticket} 开仓={float(pos.price_open):.2f} "
           f"止损 {cur_sl:.2f}→{sl:.2f}  止盈 {cur_tp:.2f}→{tp:.2f}")
     return True
 
 
 def ensure_single_levels(cfg: BoxHedgeConfig, positions) -> None:
-    """给「已启用单笔风控但服务器没挂 SL/TP」的存量仓补挂一次。"""
+    """为本策略持仓按当前配置补挂或更新服务器硬 SL/TP。"""
     if cfg.dry_run:
         return
-    entry = trade_sl_tp.get_entry("gold_box_hedge")
-    if not bool(entry.get("enabled")) or not bool(entry.get("server_sl_tp")):
-        return
-    sym_info = mt5.symbol_info(cfg.symbol)
-    if sym_info is None:
-        return
     for pos in positions:
-        if float(pos.sl or 0) > 0 or float(pos.tp or 0) > 0:
-            continue
-        direction = 1 if int(pos.type) == mt5.POSITION_TYPE_BUY else -1
-        sl, tp = trade_sl_tp.server_levels(
-            entry, direction, float(pos.price_open), float(pos.volume), sym_info
-        )
-        if not sl and not tp:
-            continue
-        req = {
-            "action": mt5.TRADE_ACTION_SLTP,
-            "symbol": cfg.symbol,
-            "position": int(pos.ticket),
-            "sl": float(sl),
-            "tp": float(tp),
-        }
-        res = mt5.order_send(req)
-        if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
-            print(f"  [单笔风控] 存量仓补挂失败 ticket={pos.ticket} ret={getattr(res, 'retcode', -1)}")
-        else:
-            print(f"  [单笔风控] 存量仓补挂 ticket={pos.ticket} sl={sl:.2f} tp={tp:.2f}")
+        align_single_levels(cfg, int(pos.ticket))
 
 
 def single_trade_guard(cfg: BoxHedgeConfig, positions) -> set:
@@ -610,10 +592,19 @@ def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str
         print(f"  [DRY模拟] {'买入' if direction==1 else '卖出'} 手数={norm_volume} 价格={price:.2f} ({comment})")
         return t
 
-    # 可选：单笔止损止盈挂到服务器（默认关闭时 sl/tp 都是 0，箱体出场逻辑不变）
+    # 服务器硬保护在成交后按实际持仓设置，开仓请求本身不携带 SL/TP。
     sym_info = mt5.symbol_info(cfg.symbol)
+    if sym_info is None:
+        print("  [开仓拦截] 无法读取品种合约信息，不能校验服务器硬 SL/TP")
+        return None
     _sltp = trade_sl_tp.get_entry("gold_box_hedge")
+    if not _sltp.get("enabled") or not _sltp.get("server_sl_tp"):
+        print("  [开仓拦截] 箱体对冲服务器硬 SL/TP 未启用")
+        return None
     _srv_sl, _srv_tp = trade_sl_tp.server_levels(_sltp, direction, price, norm_volume, sym_info)
+    if _srv_sl <= 0 or _srv_tp <= 0:
+        print("  [开仓拦截] 当前平台参数无法生成有效的服务器硬 SL/TP")
+        return None
 
     req = {
         "action": mt5.TRADE_ACTION_DEAL,
@@ -626,8 +617,6 @@ def send_market(cfg: BoxHedgeConfig, direction: int, volume: float, comment: str
         "comment": comment,
         "type_time": mt5.ORDER_TIME_GTC,
         "type_filling": mt5.ORDER_FILLING_IOC,
-        "sl": float(_srv_sl),
-        "tp": float(_srv_tp),
     }
     r = mt5.order_send(req)
     if r is None:
@@ -938,6 +927,8 @@ def daily_guard(cfg: BoxHedgeConfig) -> dict:
     entry = daily_risk.get_entry("gold_box_hedge") or {}
     principal = daily_risk.strategy_day_balance(mt5) if entry.get("mode") == "principal_pct" else 0.0
     res = daily_risk.evaluate("gold_box_hedge", realized=realized, floating=floating, principal=principal)
+    if res["status"] == "balance_unavailable":
+        return res
     if res["status"] not in ("target", "stop"):
         return res
 

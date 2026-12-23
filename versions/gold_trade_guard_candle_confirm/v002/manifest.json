@@ -1,0 +1,65 @@
+{
+  "version": "v002",
+  "strategy": "gold_trade_guard_candle_confirm",
+  "label": "Gold Trade Guard Candle Confirm",
+  "created_at": "2026-12-17 15:00:36",
+  "note": "Apply server hard protection after fill",
+  "git_head": "0b666c9",
+  "files": [
+    {
+      "kind": "code",
+      "file": "strategies/gold_trade/gold_trade_guard_candle_confirm.py",
+      "path": "",
+      "snap": "00_gold_trade_guard_candle_confirm.py",
+      "sha256": "a67638d694128709"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/daily_risk.json",
+      "path": "strategies/gold_trade_guard_candle_confirm",
+      "snap": "01_daily_risk.section.json",
+      "sha256": "324fd1fba0036ae8"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/lot_size.json",
+      "path": "strategies/gold_trade_guard_candle_confirm",
+      "snap": "02_lot_size.section.json",
+      "sha256": "283e3fccba03d146"
+    },
+    {
+      "kind": "section",
+      "file": "runtime/trade_sl_tp.json",
+      "path": "strategies/gold_trade_guard_candle_confirm",
+      "snap": "03_trade_sl_tp.section.json",
+      "sha256": "b0f89cf5e14d6c5e"
+    },
+    {
+      "kind": "sensitive",
+      "file": "setting.json",
+      "path": "EXNESS_FUN",
+      "snap": "04_setting.sensitive.json",
+      "sha256": "c3ca0c3c958012f4"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_trade_guard_candle_confirm_params.json",
+      "path": "",
+      "snap": "05_gold_trade_guard_candle_confirm_params.json",
+      "sha256": "98df6af242e36d18"
+    },
+    {
+      "kind": "whole",
+      "file": "runtime/gold_trade_guard_candle_confirm_v2.json",
+      "path": "",
+      "snap": "06_gold_trade_guard_candle_confirm_v2.json",
+      "sha256": "75bc7f117bc1d3b2"
+    }
+  ],
+  "shared_modules": {
+    "strategies/common/daily_risk.py": "02980b56243861e5",
+    "strategies/common/lot_size.py": "9cd6d6fe81f68d0f",
+    "strategies/common/trade_sl_tp.py": "65173370988a6d78",
+    "strategies/common/donchian_config.py": "b569b93e4aa1f91b"
+  }
+}

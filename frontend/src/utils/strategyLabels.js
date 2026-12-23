@@ -8,6 +8,7 @@ export const STRATEGY_LABELS = reactive({
   gold_donchian: '唐奇安严格突破',
   gold_score_gate: '评分门槛实验',
   gold_trade_guard: '黄金快攻护栏版',
+  usoil_volrisk: 'USOIL 阶段记忆+振幅法',
   causal_law: '因果律',
   grid: '顺势网格',
   btc_trade: 'BTC主策略',

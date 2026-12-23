@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-09 15:00:00",
+  "enabled": true,
+  "spike": {
+    "enabled": true,
+    "lookback_m1": 3,
+    "min_points": 15.0,
+    "atr_mult": 3.0,
+    "cooldown_minutes": 15
+  },
+  "high_vol": {
+    "enabled": true,
+    "block_ranges": [
+      [
+        21,
+        25,
+        22,
+        0
+      ],
+      [
+        2,
+        0,
+        2,
+        30
+      ]
+    ],
+    "atr_ratio_threshold": 1.5,
+    "atr_lookback": 30
+  }
+}

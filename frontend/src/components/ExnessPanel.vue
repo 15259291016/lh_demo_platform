@@ -13,7 +13,12 @@
         <tbody>
           <tr v-for="(s, name) in nonBtcStrategies" :key="name">
             <td>{{ strategyLabel(name) }}<span class="name-sub">{{ name }}</span></td>
-            <td :class="s.running ? 'up' : 'down'">{{ s.running ? '运行中' : '已停止' }}</td>
+            <td :class="s.running ? 'up' : 'down'">
+              {{ s.running ? '运行中' : '已停止' }}
+              <div v-if="!s.running && strategyStopInfo(name)?.requires_action" class="protect-warn">
+                仍有 {{ strategyStopInfo(name).open_positions }} 笔持仓未处理
+              </div>
+            </td>
             <td>{{ s.pid || '-' }}</td>
             <td class="conn-cell">
               <div class="conn-line">
@@ -103,6 +108,9 @@
       </div>
     </section>
 
+    <!-- ══ 账户级总亏损熔断（最高优先级） ══ -->
+    <AccountRiskPanel v-if="section === 'risk'" />
+
     <!-- ══ 单日止盈止损 ══ -->
     <DailyRiskPanel v-if="section === 'risk'" />
 
@@ -114,6 +122,7 @@
 
     <!-- ══ 策略注册与版本管理 ══ -->
     <StrategyRegistryPanel v-if="section === 'strategy'" />
+    <GoldTrendPullbackConfig v-if="section === 'strategy'" />
 
     <!-- ══ 严格唐奇安策略配置 ══ -->
     <DonchianPanel v-if="section === 'strategy'" />
@@ -551,9 +560,11 @@ import { useExnessStore } from '../stores/exness'
 import StrategyStats from './StrategyStats.vue'
 import DailyRiskPanel from './DailyRiskPanel.vue'
 import TradeSlTpPanel from './TradeSlTpPanel.vue'
+import AccountRiskPanel from './AccountRiskPanel.vue'
 import LotModePanel from './LotModePanel.vue'
 import DonchianPanel from './DonchianPanel.vue'
 import StrategyRegistryPanel from './StrategyRegistryPanel.vue'
+import GoldTrendPullbackConfig from './GoldTrendPullbackConfig.vue'
 import OverviewSummary from './OverviewSummary.vue'
 import ConnectionStatusBadge from './ConnectionStatusBadge.vue'
 import { failText, showToast } from '../utils/toast'
@@ -571,6 +582,7 @@ const nonBtcStrategies = computed(() => exness.strategies || {})
 // ── E3：连接 / 数据 / 当日锁 / 持仓保护 ──────────────────────────────
 const STALE_SECONDS = 15
 const runtimeOf = (name) => exness.strategyRuntime?.[name] || {}
+const strategyStopInfo = (name) => exness.strategyStopInfo?.[name] || null
 
 function isDataStale(r) {
   return r.data_age_seconds == null || Number(r.data_age_seconds) > STALE_SECONDS

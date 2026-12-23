@@ -46,6 +46,8 @@ class StrategyRegistryTests(unittest.TestCase):
         self.assertEqual(set(exness.process_definitions()), {
             "gold_trade", "gold_box_hedge", "gold_donchian",
             "gold_score_gate", "gold_trade_guard",
+            "gold_trade_candle_confirm", "gold_score_gate_candle_confirm",
+            "gold_trade_guard_candle_confirm", "usoil_volrisk",
         })
         self.assertTrue(all(x["qualified_id"].startswith("exness.") for x in exness.catalog()))
         manager = StrategyProcessManager(PROJECT_ROOT, "exness", exness.process_definitions())
