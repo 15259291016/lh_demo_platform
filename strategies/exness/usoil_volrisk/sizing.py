@@ -34,6 +34,9 @@ MOMENTUM_PATH = _ROOT / "runtime" / "usoil_volrisk_momentum.json"
 ENTRY_IN, ENTRY_OUT, ENTRY_INOUT, ENTRY_OUT_BY = 0, 1, 2, 3
 _CLOSING_ENTRIES = (ENTRY_OUT, ENTRY_INOUT, ENTRY_OUT_BY)
 
+# MT5 DEAL_REASON 枚举：SL 触发（动态止损的保本/跟踪 SL 也走这里）
+_DEAL_REASON_SL = 4
+
 
 @dataclass
 class MomentumState:
@@ -111,8 +114,15 @@ class MomentumState:
     # ── 对账：按持仓号聚合已平仓回合，水位线之后的新回合逐笔 record ──
     def scan_deals(self, deals: Iterable[Any], *, magic: int, symbol: str,
                    now_ts: int, win_streak_trigger: int = 2, mult_step: float = 1.5,
-                   cap: float = 3.0) -> list[tuple[int, float]]:
-        """返回本次处理的 [(持仓号, 回合净盈亏)]，按持仓号升序。"""
+                   cap: float = 3.0, is_trailing_exit: Optional[Any] = None,
+                   skipped: Optional[list] = None) -> list[tuple[int, float]]:
+        """返回本次处理的 [(持仓号, 回合净盈亏)]，按持仓号升序。
+
+        回合若由服务器 SL 平掉且盈利（保本/跟踪 SL 离场，无论 SL 是策略自带
+        逻辑还是统一兜底模块推上去的），**不算胜、不进连胜、也不改倍数**，只
+        推进水位线，并把 (pid, net) 追加到 skipped 供调用方打印；亏损照常按连亏
+        处理。is_trailing_exit 参数保留仅为向后兼容，判定不再依赖它。
+        """
         if self.since <= 0:
             self.since = now_ts - 30 * 86400
 
@@ -128,19 +138,32 @@ class MomentumState:
             net = (float(getattr(d, "profit", 0.0) or 0.0)
                    + float(getattr(d, "commission", 0.0) or 0.0)
                    + float(getattr(d, "swap", 0.0) or 0.0))
-            row = rounds.setdefault(pid, {"net": 0.0, "closed": False, "last": 0})
+            row = rounds.setdefault(pid, {"net": 0.0, "closed": False, "last": 0,
+                                          "sl_exit": False})
             row["net"] += net
             ts = int(getattr(d, "time", 0) or 0)
             if ts > row["last"]:
                 row["last"] = ts
             if int(getattr(d, "entry", -1)) in _CLOSING_ENTRIES:
                 row["closed"] = True
+                if int(getattr(d, "reason", -1)) == _DEAL_REASON_SL:
+                    row["sl_exit"] = True
 
         processed: list[tuple[int, float]] = []
         newest = 0
         for pid in sorted(rounds):
             row = rounds[pid]
             if not row["closed"] or pid <= self.last_position_id:
+                continue
+            if row["net"] > 0.01 and row.get("sl_exit"):
+                # 保本/跟踪 SL 离场的盈利：不算胜、不进连胜、不改倍数。
+                # 只看「是否由服务器 SL 平掉且盈利」——SL 被盈利击穿说明它一定
+                # 被保本或跟踪上移过，无论出自策略自带逻辑还是统一兜底模块。
+                self.last_position_id = pid
+                if skipped is not None:
+                    skipped.append((pid, row["net"]))
+                if row["last"] > newest:
+                    newest = row["last"]
                 continue
             self.record(row["net"], win_streak_trigger=win_streak_trigger,
                         mult_step=mult_step, cap=cap)
@@ -149,10 +172,11 @@ class MomentumState:
             if row["last"] > newest:
                 newest = row["last"]
 
+
         # 窗口前移，留 1 天余量给可能仍在途的持仓，避免窗口无限增长
         if newest > 0 and newest - 86400 > self.since:
             self.since = newest - 86400
-        if processed:
+        if processed or skipped:
             self.save()
         return processed
 

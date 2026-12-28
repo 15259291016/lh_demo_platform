@@ -1,0 +1,19 @@
+{
+  "status": "BLOCKED",
+  "rest_perpetual": {
+    "endpoint": "https://fapi.binance.com/fapi/v1/exchangeInfo",
+    "observed": "HTTP 502 Tunnel connection failed / TCP timeout",
+    "probe_date": "2026-12-14"
+  },
+  "ws_perpetual": {
+    "endpoint": "wss://fstream.binance.com/ws/btcusdt@depth20@100ms",
+    "observed": "WebSocketProxyException connection timed out",
+    "probe_date": "2026-12-14"
+  },
+  "spot_stream_excluded": {
+    "endpoint": "wss://data-stream.binance.vision/ws/btcusdt@depth20@100ms",
+    "observed": "connectable but returns SPOT BTCUSDT (~47xxx), not USD-M perpetual; /fws/ returns 404",
+    "included_in_perpetual_matching": false
+  },
+  "consequence": "A01 reconnect/snapshot logic accepted via isolated synthetic sample only; real perpetual REST/WS integration pending network access. R08 NOT_RUN."
+}

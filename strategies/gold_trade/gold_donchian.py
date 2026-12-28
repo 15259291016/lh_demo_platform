@@ -38,6 +38,7 @@ import daily_risk  # noqa: E402
 import donchian_config  # noqa: E402
 import lot_size  # noqa: E402
 import trade_sl_tp  # noqa: E402
+import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
 import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
 
 # ── E2 恢复监控（惰性初始化） ────────────────────────────────────────
@@ -550,6 +551,9 @@ def align_server_levels(cfg: dict, pos_ticket: int, magic: int) -> bool:
         return False
     cur_sl = float(pos.sl or 0.0)
     cur_tp = float(pos.tp or 0.0)
+    # 动态止损（trailing_stop）已把 SL 推到更有利位置时，绝不能顶回固定距离
+    if cur_sl > 0 and sl > 0 and (cur_sl - sl) * direction > 0:
+        sl = cur_sl
     point = float(getattr(sym_info, "point", 0.01) or 0.01)
     tol = max(point * 2, 0.02)
     if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
@@ -706,6 +710,7 @@ def run(magic: int) -> None:
     log("  安全：默认模拟，不追溯启动前的历史信号；真实下单需停止策略后二次确认")
     _sltp_entry = trade_sl_tp.get_entry(STRATEGY_NAME)
     log(f"  可选风控：{trade_sl_tp.describe(_sltp_entry)}（未启用则出场只由唐奇安信号决定）")
+    log(f"  {trailing_stop.describe(trailing_stop.get_entry('gold_donchian'))}")
     log("#" * 64)
 
     while True:
@@ -721,6 +726,8 @@ def run(magic: int) -> None:
             last_bar_key = ""  # 启动/改参数后的第一根只观察，不补历史单
 
         # 单笔止损止盈巡检（每轮，不受新K线限制；未启用时零开销）
+        # ── 动态止损：浮盈达标后保本，再跟随价格移动（只收紧不放宽）──
+        trailing_stop.manage("gold_donchian", cfg["symbol"], magic)
         if single_trade_guard(cfg, magic, virtual_state):
             # 刚被单笔风控平掉：本轮不开新仓，等下一根收盘K线的唐奇安信号决定
             time.sleep(max(0.2, float(cfg["loop_seconds"])))

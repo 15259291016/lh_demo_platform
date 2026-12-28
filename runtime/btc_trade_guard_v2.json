@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-21 10:30:00",
+  "enabled": true,
+  "spike": {
+    "enabled": true,
+    "lookback_m1": 3,
+    "min_points": 450.0,
+    "atr_mult": 3.0,
+    "cooldown_minutes": 15
+  },
+  "high_vol": {
+    "enabled": true,
+    "block_ranges": [
+      [21, 0, 23, 0]
+    ],
+    "atr_ratio_threshold": 1.5,
+    "atr_lookback": 30
+  },
+  "_note": "BTC护栏阈值按 BTCUSDm 3000 根 M1 实测标定(2026-12-21)：M1 振幅中位≈34、p90≈73、p99≈183.5、p99.9≈452、max≈1185，>300 点仅占 0.33%。故插针阈值取 450 点（黄金母本 15 点是按黄金 p99≈5.6 定的，照搬会误伤几乎所有 BTC 行情）。时段禁入 21:00-23:00：21 时 p99≈403/max≈853、22 时 p99≈231/max≈1185 为全天候最高，其余时段 p99 多在 80-300。"
+}

@@ -88,6 +88,16 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "target": 0.0,
         "stop": 0.0,
     },
+    # BTC 快攻护栏版：新策略上线先关闭单日风控，观察信号与护栏表现；
+    # 需要时在前端「单日止盈止损」面板启用。BTC 波动远大于黄金，阈值须按实测再定。
+    "btc_trade_guard": {
+        "label": "BTC快攻护栏版",
+        "section": "btc_trade_guard_params",
+        "enabled": False,
+        "mode": "principal_pct",
+        "target": 60.0,
+        "stop": 20.0,
+    },
 }
 
 VALID_MODES = ("usd", "principal_pct")

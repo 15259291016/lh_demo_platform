@@ -66,6 +66,7 @@ import daily_risk  # noqa: E402
 import lot_size  # noqa: E402
 import recovery  # noqa: E402
 import trade_sl_tp  # noqa: E402
+import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
 import usoil_volrisk_config as rc  # noqa: E402
 
 import features as F  # noqa: E402
@@ -1112,14 +1113,19 @@ def run_once(cfg: dict, magic: int, virtual_state: dict, armed: Armed,
             deals = mt5.history_deals_get(
                 datetime.fromtimestamp(momentum.since or now_ts - 30 * 86400),
                 datetime.fromtimestamp(now_ts + 60)) or []
+            trail_skipped: list = []
             done = momentum.scan_deals(
                 deals, magic=magic, symbol=symbol, now_ts=now_ts,
                 win_streak_trigger=int(cfg["momentum_win_streak"]),
                 mult_step=float(cfg["momentum_mult"]),
-                cap=float(cfg["max_momentum_mult"]))
+                cap=float(cfg["max_momentum_mult"]),
+                skipped=trail_skipped)
             for pid, net in done:
                 log(f"[连胜翻倍] 回合 {pid} {net:+.2f}  连胜={momentum.win_streak} "
                     f"连亏={momentum.loss_streak} 倍数={momentum.current_mult:.2f}x")
+            for pid, net in trail_skipped:
+                log(f"[连胜翻倍] 回合 {pid} {net:+.2f}  保本/跟踪SL离场，不计胜 "
+                    f"（连胜={momentum.win_streak} 倍数={momentum.current_mult:.2f}x 不变）")
         except Exception as exc:
             log(f"[连胜翻倍] 对账失败: {exc}")
 
@@ -1306,6 +1312,7 @@ def run(magic: int) -> None:
         f"风险={cfg['risk_equity_pct']}% 连胜翻倍={cfg['momentum_on']} "
         f"当前倍数={momentum.current_mult:.2f}x")
     log(f"  单笔风控: {trade_sl_tp.describe(trade_sl_tp.get_entry(STRATEGY_NAME))}")
+    log(f"  {trailing_stop.describe(trailing_stop.get_entry('usoil_volrisk'))}")
     log("  安全：只用已收盘K线；启动首根K线只作基准，不追溯历史信号")
     if int(cfg["signal_mode"]) == 2:
         log("  [警告] 阶段记忆模式是用户原始设想的原样实现。")
@@ -1330,6 +1337,8 @@ def run(magic: int) -> None:
 
         # 共享风控：单笔 + 单日
         check_trade_sl_tp(cfg, magic, virtual_state)
+        # ── 动态止损：浮盈达标后保本，再跟随价格移动（只收紧不放宽）──
+        trailing_stop.manage("usoil_volrisk", cfg["symbol"], magic)
         can_open, why = check_daily_risk(cfg, magic, virtual_state)
 
         # 武装中的入场要逐轮检查：价格可能在本根 K 线内才碰到参考极值

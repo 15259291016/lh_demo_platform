@@ -711,6 +711,10 @@ async def exness_tick_ws(
 
     last_bar_time: int | None = None
     loop_count = 0
+    # MT5 持续失败时的日志限频与退避：原实现每 0.2s 重试并写一条 warning，
+    # 长时间不可用会把 stderr 刷到数十 GB（2026-12-26 曾达 37 GB 并写满磁盘）。
+    last_warn_at = 0.0
+    consecutive_errors = 0
 
     try:
         while True:
@@ -748,14 +752,23 @@ async def exness_tick_ws(
                     "has_position": has_position,
                     "account_brief": account_brief,
                 })
+                # 推送成功即清零退避计数，恢复正常 0.1s 高频推送
+                consecutive_errors = 0
 
             except WebSocketDisconnect:
                 logger.info("WS /ws/exness/tick 客户端主动断开")
                 break
             except RuntimeError as e:
                 # MT5 短暂调用失败时不断线，避免前端价格停更
-                logger.warning("WS /ws/exness/tick 运行时错误，继续重试: %s", e)
-                await asyncio.sleep(0.2)
+                consecutive_errors += 1
+                now = time.monotonic()
+                if now - last_warn_at >= 30.0 or consecutive_errors == 1:
+                    logger.warning(
+                        "WS /ws/exness/tick 运行时错误，继续重试（连续 %d 次，30s 内限频）: %s",
+                        consecutive_errors, e)
+                    last_warn_at = now
+                # 退避逐步拉长：0.5s → 1s → 2s，上限 5s，避免空转刷日志
+                await asyncio.sleep(min(0.5 * (2 ** min(consecutive_errors - 1, 3)), 5.0))
                 continue
             except Exception as e:
                 logger.warning("WS Exness tick 推送失败: %s", e)

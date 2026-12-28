@@ -44,6 +44,9 @@ GOLD_STRATEGY_IDS = (
     "gold_box_hedge", "gold_donchian",
 )
 
+# Exness 侧全部策略 ID（含 BTC 新策略）；GOLD_STRATEGY_IDS 保留给只看黄金的旧逻辑。
+EXNESS_STRATEGY_IDS = GOLD_STRATEGY_IDS + ("btc_trade_guard",)
+
 _TERMINAL_NAMES = {"terminal.exe", "terminal64.exe"}
 _probe_lock = threading.Lock()
 _probe_cache: dict[str, Any] = {"result": None, "at": 0.0}

@@ -12,10 +12,11 @@
 
 两种口径（mode）：
 
-* ``usd``   阈值就是账户货币金额，例如「这一笔最多亏 20 USD」
+* ``usd``   阈值就是**账户货币**金额，例如「这一笔最多亏 20」
             → 手数越大，对应的价格距离越窄，自动适配
+            → 注意：数值随账户币种变化，换币种账户后需重新标定
 * ``price`` 阈值是价格距离，例如「亏 2.50 美元价差就走」
-            → 与手数无关，同一品种所有仓位统一触发线
+            → 与手数无关，与账户币种无关，同一品种所有仓位统一触发线
 
 除了本地轮询判定，还可以让策略下单时把止损/止盈挂到服务器
 （``server_sl_tp``），这样进程崩溃/断线时券商侧仍有保护。
@@ -91,6 +92,17 @@ DEFAULT_STRATEGIES: dict[str, dict] = {
         "mode": "usd",
         "stop": 20.0,
         "target": 40.0,
+        "server_sl_tp": False,
+    },
+    # BTC 快攻护栏版：默认关闭单笔风控，先验证信号与护栏效果，避免提前出场干扰观察。
+    # 口径说明：mode=usd 表示「账户货币金额」（MT5 的 profit 按账户币种返回），
+    # 换币种账户后数值需重新标定；改用 price 口径则与币种无关。
+    "btc_trade_guard": {
+        "label": "BTC快攻护栏版",
+        "enabled": False,
+        "mode": "usd",
+        "stop": 0.0,
+        "target": 0.0,
         "server_sl_tp": False,
     },
 }
@@ -250,8 +262,12 @@ def price_distance(entry: dict, volume: float, sym_info, kind: str) -> float:
 # ══════════════════════════════════════════════════════════════════════
 # 判定
 # ══════════════════════════════════════════════════════════════════════
-def evaluate(entry: dict, profit_usd: float, volume: float, sym_info) -> dict[str, Any]:
+def evaluate(entry: dict, profit_usd: float, volume: float, sym_info,
+             currency: str = "") -> dict[str, Any]:
     """判定单笔持仓是否触发止损/止盈。
+
+    profit_usd 是 MT5 给的持仓浮盈，单位为**账户货币**（不是固定 USD）。
+    currency 仅用于日志展示，留空时用 account 实际币种或省略。
 
     返回 dict：
       status   ok / stop / target / off
@@ -260,6 +276,7 @@ def evaluate(entry: dict, profit_usd: float, volume: float, sym_info) -> dict[st
     """
     enabled = bool(entry.get("enabled"))
     stop_usd, target_usd = _limits_usd(entry, volume, sym_info) if enabled else (0.0, 0.0)
+    cur = f" {currency}" if currency else ""
     out = {
         "status": "ok",
         "reason": "",
@@ -273,10 +290,10 @@ def evaluate(entry: dict, profit_usd: float, volume: float, sym_info) -> dict[st
 
     if stop_usd > 0 and profit_usd <= -stop_usd:
         out["status"] = "stop"
-        out["reason"] = f"单笔浮亏 {profit_usd:+.2f} 触及止损 -{stop_usd:.2f} USD"
+        out["reason"] = f"单笔浮亏 {profit_usd:+.2f} 触及止损 -{stop_usd:.2f}{cur}"
     elif target_usd > 0 and profit_usd >= target_usd:
         out["status"] = "target"
-        out["reason"] = f"单笔浮盈 {profit_usd:+.2f} 触及止盈 +{target_usd:.2f} USD"
+        out["reason"] = f"单笔浮盈 {profit_usd:+.2f} 触及止盈 +{target_usd:.2f}{cur}"
     return out
 
 
@@ -314,14 +331,14 @@ def server_levels(entry: dict, direction: int, price_open: float, volume: float,
     return sl, tp
 
 
-def describe(entry: dict) -> str:
-    """一行摘要，用于启动横幅/日志。"""
+def describe(entry: dict, currency: str = "") -> str:
+    """一行摘要，用于启动横幅/日志。currency 为账户货币，留空则不显示单位。"""
     if not bool(entry.get("enabled")):
         return "单笔止损/止盈=未启用"
     mode = str(entry.get("mode", "usd")).lower().strip()
     stop = float(entry.get("stop") or 0.0)
     target = float(entry.get("target") or 0.0)
-    unit = "价差" if mode == "price" else "USD"
+    unit = "价差" if mode == "price" else (currency or "账户货币")
     stop_txt = f"-{stop:g}{unit}" if stop > 0 else "不限"
     target_txt = f"+{target:g}{unit}" if target > 0 else "不限"
     srv = "挂服务器单" if bool(entry.get("server_sl_tp")) else "仅本地判定"

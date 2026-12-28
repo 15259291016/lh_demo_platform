@@ -71,6 +71,21 @@ STRATEGY_SPEC: dict[str, dict] = {
         "max_momentum_mult": 3.0,
         "max_lot": 0.3,
     },
+    # BTC 快攻护栏版：参考黄金护栏版，品种 BTCUSDm。
+    # 点值与黄金差 100 倍（1手=1 BTC，价变1.00=1 USD），同风险额下手数约为黄金的 4.5 倍。
+    # 单笔上限按 **CNY 账户**实测标定（净值 2063.75 CNY、点值 6.615 CNY、ATR≈127）：
+    #   理论手数（risk 2% × 1.5x boost）≈ 0.092，放宽到 0.15 时风险达净值 3.0%，超出 2% 目标；
+    #   收紧到 0.06 时风险约 40 CNY ≈ 净值 1.96%，落在目标内。
+    # 当前为 USD 账户 278143292（点值 0.01），0.06 手的风险占比远低于 2%，偏保守。
+    # 换账户或净值变化较大时需重新标定（手数面板可热调，无需重启）。
+    "btc_trade_guard": {
+        "label": "BTC快攻护栏版",
+        "mode": "auto",
+        "fixed_lot": 0.05,
+        "supports_auto": True,
+        "max_momentum_mult": 3.0,
+        "max_lot": 0.06,
+    },
 }
 
 _CACHE: dict[str, Any] = {"mtime": 0.0, "ts": 0.0, "data": None}

@@ -60,6 +60,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import trade_sl_tp  # Exness 服务器硬 SL/TP 配置  # noqa: E402
+import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
 import hot_config  # setting.json 交易参数热读取  # noqa: E402
 import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
@@ -1357,6 +1358,11 @@ def modify_sl(cfg: FunConfig, pos, new_sl: float) -> bool:
     if cfg.dry_run:
         print(f"  [DRY] 修改SL ticket={pos.ticket}  new_sl={new_sl:.2f}")
         return True
+    # 服务器端已有更有利的止损（动态止损 trailing_stop / 人工设置）时，绝不放宽
+    _dir = 1 if pos.type == mt5.ORDER_TYPE_BUY else -1
+    _cur_sl = float(pos.sl or 0.0)
+    if _cur_sl > 0 and (_cur_sl - float(new_sl)) * _dir > 0:
+        return False
     request = {
         "action":   mt5.TRADE_ACTION_SLTP,
         "symbol":   cfg.symbol,
@@ -1531,6 +1537,9 @@ def _ensure_server_levels(cfg: FunConfig, pos, sym_info) -> bool:
     tol = max(point * 2, 0.02)
     cur_sl = float(pos.sl or 0.0)
     cur_tp = float(pos.tp or 0.0)
+    # 动态止损（trailing_stop）已把 SL 推到更有利位置时，绝不能顶回固定距离
+    if cur_sl > 0 and sl > 0 and (cur_sl - sl) * direction > 0:
+        sl = cur_sl
     if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
         return False
 
@@ -1922,10 +1931,15 @@ def get_strategy_rounds(cfg: FunConfig, days_back: int = 10, deals_out=None) -> 
         open_ts  = min(int(r.time) for r in ins) if ins else min(int(r.time) for r in rows)
         close_ts = max(int(r.time) for r in outs) if outs else None
 
+        # 出场是否由服务器 SL 触发（动态止损的保本/跟踪 SL 也走这里）
+        _sl_reason = int(getattr(mt5, "DEAL_REASON_SL", 4))
+        sl_exit = any(int(getattr(r, "reason", -1)) == _sl_reason for r in outs)
+
         rounds.append({
             "position_id": pid,
             "net": round(sum(_deal_net(r) for r in rows), 2) if closed else 0.0,
             "closed": closed,
+            "sl_exit": sl_exit,
             "open_date": date.fromtimestamp(open_ts),
             "close_date": date.fromtimestamp(close_ts) if close_ts else None,
             "close_ts": close_ts or 0,
@@ -1984,7 +1998,15 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
 
     today_closed = [r for r in rounds if r["closed"] and r["close_date"] == today]
     today_net = round(sum(r["net"] for r in today_closed), 2)
-    wins   = sum(1 for r in today_closed if r["net"] > 0.01)
+    # 保本/跟踪 SL 触发的盈利离场不算策略的胜：
+    # 不计入今日胜数、不进连胜、也不打断已有连胜（盈亏金额仍计入日风控）。
+    # 判定只看「是否由服务器 SL 平掉且盈利」——SL 能被盈利击穿，说明它一定被
+    # 保本或跟踪上移过，无论出自策略自带逻辑（TP1 保本 / EMA 跟踪）还是统一
+    # 兜底模块 trailing_stop，一律按「不是策略自己止盈的胜」处理。
+    def _is_trail_win(r) -> bool:
+        return r["net"] > 0.01 and bool(r.get("sl_exit"))
+
+    wins   = sum(1 for r in today_closed if r["net"] > 0.01 and not _is_trail_win(r))
     losses = sum(1 for r in today_closed if r["net"] < -0.01)
     opened = sum(1 for r in rounds if r["open_date"] == today)
 
@@ -1999,6 +2021,8 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
     win_streak = loss_streak = 0
     for r in reversed([x for x in rounds if x["closed"]]):
         if r["net"] > 0.01:
+            if _is_trail_win(r):
+                continue          # 动态止损离场的盈利：不算胜、不进连胜、也不打断
             if loss_streak:
                 break
             win_streak += 1
@@ -2135,6 +2159,7 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
     print(f"  手数放大倍数={cfg.lot_boost_mult}x")
     _server_limits = trade_sl_tp.get_entry(STRATEGY_ID)
     print(f"  服务器硬 SL/TP：{trade_sl_tp.describe(_server_limits)}")
+    print(f"  {trailing_stop.describe(trailing_stop.get_entry('gold_trade'))}")
     print(f"  策略算法 SL/TP：ATR 止损={cfg.sl_atr_mult}×ATR，分级目标={cfg.tp1_atr_mult}/{cfg.tp2_atr_mult}/{cfg.tp3_atr_mult}×ATR")
     print(f"  出场顺序：策略止损/策略 TP3 → 服务器硬 SL/TP → 单日止盈止损 → 反向信号")
 
@@ -2197,6 +2222,8 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
 
             # ── 管理已有持仓（分批止盈/保本）──────────────────────
             manage_open_positions(cfg)
+            # ── 动态止损：浮盈达标后保本，再跟随价格移动（只收紧不放宽）──
+            trailing_stop.manage("gold_trade", cfg.symbol, cfg.magic)
 
             # ── 每日风控 ──────────────────────────────────────────
             can_trade, reason = daily_risk_check(cfg)
@@ -2297,6 +2324,9 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
                 continue
             else:
                 print(f"  [下单异常] 信号有效但下单返回None，跳过本轮")
+                # 下单失败必须退避：信号持续成立时（如周末休市 retcode 10018），
+                # 不 sleep 会全速自旋刷日志，同 gold_score_gate 的 52 GB 事故。
+                time.sleep(cfg.loop_seconds)
 
             # ── 每50轮打印一次统计 ───────────────────────────────
             if STAT.cycle_count % 50 == 0:

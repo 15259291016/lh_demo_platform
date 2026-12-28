@@ -20,6 +20,7 @@ def build_exness_registry(project_root: str | Path) -> StrategyRegistry:
         StrategySpec("gold_score_gate_candle_confirm", "exness", "Gold Score Gate Candle Confirm", "Independent score gate copy with closed breakout candle confirmation", "mt5", root / "strategies/gold_trade/gold_score_gate_candle_confirm.py", root / "strategies/gold_trade", None),
         StrategySpec("gold_trade_guard_candle_confirm", "exness", "Gold Trade Guard Candle Confirm", "Independent guard copy with closed breakout candle confirmation", "mt5", root / "strategies/gold_trade/gold_trade_guard_candle_confirm.py", root / "strategies/gold_trade", None),
         StrategySpec("usoil_volrisk", "exness", "USOIL 阶段记忆+振幅法", "多周期阶段记忆投票入场 + 振幅法止盈止损 + 入场极值过滤；模型只做波动率门控，不预测方向(magic 20261218)", "mt5", root / "strategies/exness/usoil_volrisk/usoil_volrisk.py", root / "strategies/exness/usoil_volrisk", None),
+        StrategySpec("btc_trade_guard", "exness", "BTC快攻护栏版", "BTC 快攻 + 开仓前避峰/插针/高波动护栏，参数按 BTCUSDm 实测标定(magic 20260413)", "mt5", root / "strategies/btc_trade/btc_trade_guard.py", root / "strategies/btc_trade", None),
     ]
     return StrategyRegistry("exness", root, specs)
 

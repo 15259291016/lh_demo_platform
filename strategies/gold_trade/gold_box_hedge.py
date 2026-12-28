@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
 import lot_size  # 手数模式（按策略独立配置）  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈（按策略独立配置）  # noqa: E402
+import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
 import hot_config  # setting.json 交易参数热读取  # noqa: E402
 import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
 
@@ -506,6 +507,9 @@ def align_single_levels(cfg: BoxHedgeConfig, pos_ticket: int) -> bool:
         return False
     cur_sl = float(pos.sl or 0.0)
     cur_tp = float(pos.tp or 0.0)
+    # 动态止损（trailing_stop）已把 SL 推到更有利位置时，绝不能顶回固定距离
+    if cur_sl > 0 and sl > 0 and (cur_sl - sl) * direction > 0:
+        sl = cur_sl
     point = float(getattr(sym_info, "point", 0.01) or 0.01)
     tol = max(point * 2, 0.02)
     if abs(cur_sl - sl) <= tol and abs(cur_tp - tp) <= tol:
@@ -958,6 +962,7 @@ def run(cfg: BoxHedgeConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
     print(f"  手数={_lot_txt}（前端「手数设置」可改，热生效）")
     _sltp_entry = trade_sl_tp.get_entry("gold_box_hedge")
     print(f"  可选风控：{trade_sl_tp.describe(_sltp_entry)}（未启用则出场只由箱体逻辑决定）")
+    print(f"  {trailing_stop.describe(trailing_stop.get_entry('gold_box_hedge'))}")
     print("#" * 64)
     recover_pair(cfg)
     try:
@@ -976,6 +981,8 @@ def run(cfg: BoxHedgeConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
             cfg = cfg_reloader.refresh(cfg)
 
         # 单日止盈止损：已触发则当日不再开仓
+        # ── 动态止损：浮盈达标后保本，再跟随价格移动（只收紧不放宽）──
+        trailing_stop.manage("gold_box_hedge", cfg.symbol, cfg.magic)
         lock = daily_risk.get_lock("gold_box_hedge")
         if lock:
             print(f"[风控] 今日已触发单日{'止盈' if lock.get('kind') == 'target' else '止损'}，停止开仓：{lock.get('reason', '')}")

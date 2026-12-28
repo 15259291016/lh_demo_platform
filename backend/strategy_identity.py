@@ -70,6 +70,17 @@ def _read_map(root_dir: str) -> dict[int, str]:
         except Exception:
             pass
 
+    # BTC 快攻护栏版：magic 同样在独立参数配置里（默认 20260413）
+    btc_guard_cfg_path = os.path.join(root_dir, "runtime", "btc_trade_guard_params.json")
+    if os.path.exists(btc_guard_cfg_path):
+        try:
+            with open(btc_guard_cfg_path, "r", encoding="utf-8") as f:
+                bcfg = json.load(f)
+            if bcfg.get("magic") is not None:
+                out[int(bcfg["magic"])] = "btc_trade_guard"
+        except Exception:
+            pass
+
     # 平台注册的策略：magic 来自 runtime/strategy_registry.json
     for rel, name in (("runtime/gold_trade_candle_confirm.json", "gold_trade_candle_confirm"),
                       ("runtime/gold_score_gate_candle_confirm.json", "gold_score_gate_candle_confirm"),
@@ -154,7 +165,10 @@ def magic_map(root_dir: str) -> dict[int, str]:
     except OSError:
         mtime = -1.0
     # 评分策略、护栏版的 magic 在独立配置里，改动也要让缓存失效
-    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json", "gold_trade_candle_confirm.json", "gold_score_gate_candle_confirm.json", "gold_trade_guard_candle_confirm_params.json", "usoil_volrisk.json", "strategy_registry.json"):
+    for extra in ("gold_score_gate.json", "gold_trade_guard_params.json",
+                  "gold_trade_candle_confirm.json", "gold_score_gate_candle_confirm.json",
+                  "gold_trade_guard_candle_confirm_params.json", "usoil_volrisk.json",
+                  "btc_trade_guard_params.json", "strategy_registry.json"):
         extra_path = os.path.join(root_dir, "runtime", extra)
         try:
             mtime += os.path.getmtime(extra_path)

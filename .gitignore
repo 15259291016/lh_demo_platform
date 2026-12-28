@@ -1,5 +1,9 @@
 # ── 敏感配置（含账号/密码/API密钥，禁止提交）──
 setting.json
+# setting.json 的所有备份同样含明文凭据，必须一并忽略
+setting.json.bak_*
+setting.json.bak
+*.bak_before_*
 
 # ── Python ──
 __pycache__/
@@ -73,3 +77,15 @@ pm-report.txt
 
 # ── 应急启动脚本（含账号等环境信息，不进版本库）──
 runtime/*.bat
+
+# ── 本地备份快照（非产品代码，不进版本库）──
+*.bak
+*.bak_*
+.backup_*/
+.merge_backup_*/
+docs/perp_research/*_tmp/
+
+# ── 瞬时运行状态（实时 ticket 号 / 持仓跟踪 / 动态止损挂单，随每笔交易变化）──
+# 注：*_momentum.json 历史上已被跟踪，故保留跟踪以免破坏既有约定。
+runtime/*_positions.json
+runtime/trailing_stop_tickets_*.json
