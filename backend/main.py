@@ -1566,12 +1566,16 @@ def _account_aggregates() -> dict:
         principal = round(float(exn.get_principal()), 2)
     except Exception:
         principal = 0.0
-    # 连续亏损笔数：从 stats 汇总（取不到时保守记 0，不误触发）
+    # 连续亏损笔数：今日逐笔平仓从最新往回数连续亏损（2026-12-31 修复：
+    # 原从 daily_risk 汇总快照取 max_consecutive_losses，语义是「历史最大
+    # 连亏」且不含服务器止损平仓，当天连亏 2 笔仍显示 0，连亏熔断防线失效）
     consecutive = 0
     try:
-        stats, _, _ = _daily_summary_snapshot(daily_risk.today_str())
-        if stats:
-            consecutive = int(stats.get("max_consecutive_losses", 0) or 0)
+        for pnl in reversed(exn.get_today_closed_profits()):
+            if pnl < 0:
+                consecutive += 1
+            else:
+                break
     except Exception:
         pass
     return {"realized": realized, "floating": floating,

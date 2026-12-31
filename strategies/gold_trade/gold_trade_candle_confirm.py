@@ -75,8 +75,24 @@ from candle_confirm_profit_protection import (
 STRATEGY_ID = "gold_trade_candle_confirm"
 _ENTRY_CONFIG_PATH = Path(__file__).resolve().parents[2] / "runtime" / "gold_trade_candle_confirm.json"
 _ROOT = Path(__file__).resolve().parents[2]
+_SCORES_PATH = _ROOT / "runtime" / "gold_trade_candle_confirm_scores.jsonl"
 _RECOVERY: Optional[recovery.RecoveryMonitor] = None
 _CFG_HOLDER: dict = {}  # 热更新后钩子始终读到最新 cfg
+
+
+def append_score_record(record: dict) -> None:
+    """把一条决策记录追加到 JSONL（2026-12-31 新增）。
+
+    本策略无入场评分，score 记 None，htf/mid 为开仓时的方向缓存快照；
+    归因时与 MT5 deals 按 ticket 关联平仓结果。
+    """
+    try:
+        _SCORES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        row = {"ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), **record}
+        with _SCORES_PATH.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception as exc:
+        print(f"  [警告] 决策流水写入失败: {exc}")
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -886,17 +902,24 @@ def get_htf_bias(cfg: FunConfig) -> int:
     f6 = ema_fast[-6]
     last_close = closes[-2]
 
-    # 强多：EMA20在EMA50上方 + EMA20斜率向上
+    # 2026-12-31 修复：价格位置优先于EMA排列（与 gold_score_gate 同步）。
+    # 旧逻辑EMA排列先判，急涨急跌穿越EMA50后仍按滞后的排列给方向；
+    # 180天H1回测：新旧判定不一致的170个分歧点上旧方向未来4根跟随率
+    # 仅41.8%，价格位置口径58.2%（±0.25*ATR缓冲带内才沿用EMA排列）。
+    atr_arr = calc_atr(rates, cfg.atr_period)
+    buf = float(atr_arr[-2]) * 0.25
+    if not np.isfinite(buf) or buf <= 0:
+        buf = 0.0
+    # 价格显著在EMA50上方（多头主导，否决滞后的EMA排列）
+    if last_close > s2 + buf:
+        return 1
+    # 价格显著在EMA50下方（空头主导）
+    if last_close < s2 - buf:
+        return -1
+    # 缓冲带内：强多/强空EMA排列
     if f2 > s2 and f2 > f6:
         return 1
-    # 强空：EMA20在EMA50下方 + EMA20斜率向下
     if f2 < s2 and f2 < f6:
-        return -1
-    # 价格在EMA50上方（多头主导）
-    if last_close > s2:
-        return 1
-    # 价格在EMA50下方（空头主导）
-    if last_close < s2:
         return -1
     # 极端模糊区间：以EMA20为最后判断
     if last_close >= f2:
@@ -2345,6 +2368,15 @@ def run_loop(cfg: FunConfig, cfg_reloader: "hot_config.StrategyConfigReloader | 
                                   tp1, tp2, tp3, sl, atr)
                 # 有滑点时，按实际成交价把 SL/TP 重挂一次，保证金额口径 = 配置值
                 align_server_levels(cfg, pos_ticket)
+                # 决策流水：开仓快照（score=None 无评分体系；htf/mid 为当时缓存）
+                append_score_record({
+                    "event": "open", "ticket": int(pos_ticket),
+                    "score": None,
+                    "direction": int(direction),
+                    "entry": round(float(entry), 2),
+                    "lot": float(lot),
+                    "htf": int(_htf_bias), "mid": int(_mid_trend),
+                })
                 STAT.today_trades += 1
                 print(f"  [开仓记录] 今日已交易={STAT.today_trades}笔")
                 # 下单成功后等待MT5确认，然后continue让has_position在下轮拦截重复开单

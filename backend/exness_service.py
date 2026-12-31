@@ -1152,6 +1152,27 @@ class ExnessService:
         deals = self.get_deal_history(start, now + timedelta(minutes=5))
         return self.realized_by_magic(deals)
 
+    def get_today_closed_profits(self) -> list[float]:
+        """本交易日逐笔平仓净盈亏（出场分腿，含费用，按时间升序；07:00 起算）。
+
+        2026-12-31 新增：供账户级熔断统计当前连续亏损笔数。
+        原实现从 daily_risk 汇总快照取 max_consecutive_losses，语义是
+        「历史最大连亏」且不含服务器止损平仓，导致当天连亏 2 笔时
+        aggregates.consecutive_losses 仍为 0，连亏熔断防线失效。
+        """
+        now = datetime.now()
+        start = trading_day.day_start(now)
+        deals = self.get_deal_history(start, now + timedelta(minutes=5))
+        rows: list[tuple[int, float]] = []
+        for d in deals:
+            if d["entry"] not in (1, 3):
+                continue
+            net = (float(d["profit"]) + float(d["commission"])
+                   + float(d["swap"]) + float(d["fee"]))
+            rows.append((int(d["time"]), net))
+        rows.sort(key=lambda x: x[0])
+        return [p for _, p in rows]
+
     def get_floating_by_magic(self) -> dict[int, float]:
         """各 magic 当前浮动盈亏。"""
         out: dict[int, float] = {}
