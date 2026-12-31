@@ -16,6 +16,7 @@ from strategy_identity import strategy_of
 # 单日止盈止损共享模块（与策略进程读同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "strategies" / "common"))
 import daily_risk  # noqa: E402
+import trading_day  # noqa: E402  交易日边界（每日 07:00 切日）
 
 logger = logging.getLogger(__name__)
 
@@ -1145,9 +1146,9 @@ class ExnessService:
         return out
 
     def get_today_realized_by_magic(self) -> dict[int, float]:
-        """今日各 magic 的已实现盈亏（仅出场分腿）。"""
+        """本交易日各 magic 的已实现盈亏（仅出场分腿；交易日自每日 07:00 起算）。"""
         now = datetime.now()
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = trading_day.day_start(now)
         deals = self.get_deal_history(start, now + timedelta(minutes=5))
         return self.realized_by_magic(deals)
 

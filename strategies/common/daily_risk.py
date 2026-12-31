@@ -10,7 +10,7 @@
 2. 判定口径：当日「已实现盈亏 + 当前浮动盈亏」。
    已实现按 MT5 成交历史（出场分腿）统计，浮动取该策略当前持仓的 profit 之和。
 3. 触发后由策略自行市价强平，并写入 ``runtime/daily_risk_state.json``
-   做当日锁定；次日 0 点依据日期自动失效。
+   做当日锁定；下一交易日 07:00 依据交易日标签自动失效。
 4. 本模块不做任何下单动作，只负责「配置 + 判定 + 状态记录」，
    平仓由各策略用自己的下单通道完成（保证下单参数与策略一致）。
 """
@@ -21,8 +21,10 @@ import json
 import os
 import tempfile
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Iterable
+
+import trading_day  # 交易日边界（每日 07:00 切日）
 
 # ── 路径 ────────────────────────────────────────────────────────────────
 # 本文件位于 <root>/strategies/common/daily_risk.py
@@ -107,7 +109,8 @@ VALID_MODES = ("usd", "principal_pct")
 # 通用工具
 # ══════════════════════════════════════════════════════════════════════
 def today_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    """当前交易日标签（每日 07:00 切日，见 trading_day）。"""
+    return trading_day.day_str()
 
 
 def _now_str() -> str:
@@ -319,16 +322,17 @@ def capture_start_balance(account) -> None:
 
 
 def day_opening_balance(mt5) -> float:
-    """用当前余额减去今天的账面变动，还原当日零点余额。"""
+    """用当前余额减去本交易日的账面变动，还原本交易日开盘（07:00）时的余额。"""
     global _DAILY_BALANCE_CACHE
     now = datetime.now()
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = trading_day.day_start(now)
+    day_label = trading_day.day_str(now)
     before = mt5.account_info()
     if before is None:
         raise RuntimeError("读取账户余额失败")
-    key = (before.login, before.server, now.date())
+    key = (before.login, before.server, day_label)
     startup = _read_json(START_BALANCE_PATH) or {}
-    if startup.get("date") == now.date().isoformat():
+    if startup.get("date") == day_label:
         accts = startup.get("accounts", {})
         if isinstance(accts, dict):
             value = _snapshot_value(accts.get(f"{before.server}:{before.login}"))
@@ -339,12 +343,13 @@ def day_opening_balance(mt5) -> float:
         return cached[1]
 
     start_ts = int(start.timestamp())
-    end_ts = int(now.replace(hour=23, minute=59, second=59).timestamp())
+    # 略向前取 5 分钟，避免刚成交尚未落库的分腿被漏掉；余额一致性由下方守卫保证。
+    end_ts = int((now + timedelta(minutes=5)).timestamp())
     deals = mt5.history_deals_get(start_ts, end_ts)
     after = mt5.account_info()
     if (deals is None or after is None or
             (after.login, after.server, after.balance) != (before.login, before.server, before.balance)
-            or datetime.now().date() != now.date()):
+            or trading_day.day_str() != day_label):
         raise RuntimeError("读取期间账户或余额发生变化，或当日成交不可用")
     # 信用额度单独记在 account.credit，不属于 account.balance。
     delta = sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0)
@@ -352,8 +357,8 @@ def day_opening_balance(mt5) -> float:
     value = round(max(0.0, before.balance - delta), 2)
     _DAILY_BALANCE_CACHE = (key, value)
     _ensure_runtime()
-    # 保留同日其它账户快照，只覆盖当前账户；来源标记为反推。
-    _write_account_snapshot(now.date().isoformat(), str(before.server),
+    # 保留同交易日其它账户快照，只覆盖当前账户；来源标记为反推。
+    _write_account_snapshot(day_label, str(before.server),
                             int(before.login), value, "derived_from_deals")
     with _START_BALANCE_LOCK:
         _CAPTURED_START_BALANCES.add((before.login, before.server))

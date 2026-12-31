@@ -1,40 +1,46 @@
 {
   "version": 2,
-  "updated_at": "2026-12-21 11:33:12",
+  "updated_at": "2026-12-30 09:35:49",
   "strategies": {
     "gold_trade": {
-      "mode": "auto",
-      "fixed_lot": 0.03,
+      "mode": "fixed",
+      "fixed_lot": 0.01,
       "max_momentum_mult": 3.0,
       "max_lot": 0.3
     },
     "gold_box_hedge": {
       "mode": "fixed",
-      "fixed_lot": 0.03
+      "fixed_lot": 0.01
     },
     "gold_donchian": {
       "mode": "fixed",
-      "fixed_lot": 0.03
+      "fixed_lot": 0.01
     },
     "gold_score_gate": {
-      "mode": "auto",
+      "mode": "fixed",
       "fixed_lot": 0.01
     },
     "gold_trade_guard": {
-      "mode": "auto",
-      "fixed_lot": 0.03,
+      "mode": "fixed",
+      "fixed_lot": 0.01,
       "max_momentum_mult": 3.0,
       "max_lot": 0.3
     },
     "usoil_volrisk": {
-      "mode": "auto",
-      "fixed_lot": 0.03,
+      "mode": "fixed",
+      "fixed_lot": 0.01,
       "max_momentum_mult": 3.0,
       "max_lot": 0.3
     },
+    "btc_trade_guard": {
+      "mode": "fixed",
+      "fixed_lot": 0.01,
+      "max_momentum_mult": 3.0,
+      "max_lot": 0.06
+    },
     "gold_trade_candle_confirm": {
       "mode": "fixed",
-      "fixed_lot": 0.03
+      "fixed_lot": 0.01
     },
     "gold_score_gate_candle_confirm": {
       "mode": "fixed",
@@ -42,7 +48,7 @@
     },
     "gold_trade_guard_candle_confirm": {
       "mode": "fixed",
-      "fixed_lot": 0.03
+      "fixed_lot": 0.01
     }
   }
 }

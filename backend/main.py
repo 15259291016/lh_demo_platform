@@ -1955,6 +1955,123 @@ def lot_save(payload: dict = Body(...)) -> dict:
         _raise(e, 500, "保存手数设置失败")
 
 
+# ══════════════════════════════════════════════════════════════════════════
+# 账户级熔断守护线程（独立于前端轮询，固定周期自动评估）
+# ══════════════════════════════════════════════════════════════════════════
+# 背景：evaluate_and_lock 此前只在「前端轮询单日风控快照」和「手动保存配置」时
+# 被调用，前端面板不打开就没人评估，锁永远不会写入 —— 熔断形同虚设。
+# 这里由后端自带一个 daemon 线程固定周期评估，保证与前端是否打开无关。
+ACCOUNT_RISK_WATCHDOG_DEFAULT_INTERVAL = 30.0
+_ACCOUNT_RISK_WATCHDOG_STOP = threading.Event()
+_ACCOUNT_RISK_WATCHDOG_THREAD: threading.Thread | None = None
+_ACCOUNT_RISK_EVAL_LOCK = threading.Lock()
+
+
+def _account_risk_watchdog_interval() -> float:
+    """评估周期（秒），可用环境变量 ACCOUNT_RISK_WATCHDOG_INTERVAL 覆盖。"""
+    try:
+        v = float(os.getenv("ACCOUNT_RISK_WATCHDOG_INTERVAL", "") or
+                  ACCOUNT_RISK_WATCHDOG_DEFAULT_INTERVAL)
+    except (TypeError, ValueError):
+        v = ACCOUNT_RISK_WATCHDOG_DEFAULT_INTERVAL
+    return max(5.0, v)
+
+
+def _account_risk_eval_once() -> dict | None:
+    """评估一次账户级熔断。
+
+    未启用 / 未建立 MT5 会话 / 已有评估在跑时返回 None（不产生副作用）。
+    绝不主动 initialize()，避免在没有会话时把 MT5 终端拉起来。
+    """
+    try:
+        if not account_risk.load_config().get("enabled"):
+            return None
+    except Exception:
+        logger.exception("读取账户熔断配置失败")
+        return None
+
+    try:
+        probe = exn.probe_connection()  # 只读探测，不修改连接状态
+    except Exception:
+        return None
+    acct = probe.get("account") if isinstance(probe, dict) else None
+    if not probe.get("initialized") or not acct:
+        # 后端默认不自动登录（避免只选 Binance 时把 MT5 拉起来）。
+        # 但只要有 Exness 策略进程在跑，就必须建立会话，否则熔断读不到盈亏。
+        try:
+            status = exness_strategy_mgr.list_status(persist=False, cache_discovery=True)
+            any_running = any(bool(v.get("running")) for v in (status or {}).values())
+        except Exception:
+            any_running = False
+        if not any_running:
+            return None
+        try:
+            info = exn.get_account_info()  # 内部 _ensure_connected，仅在有策略运行时才连
+        except Exception as e:
+            logger.debug("账户熔断守护：建立 MT5 会话失败: %s", e)
+            return None
+        acct = {"login": info.get("login"), "server": info.get("server")}
+        if not acct.get("login"):
+            return None
+
+    # 不并发评估：另一轮（守护线程/请求触发）还在跑就跳过本轮
+    if not _ACCOUNT_RISK_EVAL_LOCK.acquire(blocking=False):
+        return None
+    try:
+        agg = _account_aggregates()
+        result = account_risk.evaluate_and_lock(
+            login=str(acct.get("login")), server=str(acct.get("server")),
+            realized=agg["realized"], floating=agg["floating"],
+            principal=agg["principal"],
+            consecutive_losses=agg["consecutive_losses"],
+        )
+        if result.get("triggered"):
+            lock = result.get("lock") or {}
+            logger.warning(
+                "账户级熔断已触发: reason=%s realized=%s floating=%s account=%s",
+                lock.get("reason"), lock.get("realized"), lock.get("floating"),
+                lock.get("account_key"),
+            )
+        return result
+    except Exception:
+        logger.exception("账户级熔断守护评估失败")
+        return None
+    finally:
+        _ACCOUNT_RISK_EVAL_LOCK.release()
+
+
+def _account_risk_watchdog_loop() -> None:
+    interval = _account_risk_watchdog_interval()
+    logger.info("账户级熔断守护线程已启动，评估周期 %.0fs", interval)
+    while True:
+        try:
+            _account_risk_eval_once()
+        except Exception:
+            logger.exception("账户级熔断守护线程异常")
+        if _ACCOUNT_RISK_WATCHDOG_STOP.wait(interval):
+            break
+    logger.info("账户级熔断守护线程已停止")
+
+
+def start_account_risk_watchdog() -> None:
+    global _ACCOUNT_RISK_WATCHDOG_THREAD
+    if _ACCOUNT_RISK_WATCHDOG_THREAD is not None and _ACCOUNT_RISK_WATCHDOG_THREAD.is_alive():
+        return
+    _ACCOUNT_RISK_WATCHDOG_STOP.clear()
+    _ACCOUNT_RISK_WATCHDOG_THREAD = threading.Thread(
+        target=_account_risk_watchdog_loop,
+        name="account-risk-watchdog", daemon=True,
+    )
+    _ACCOUNT_RISK_WATCHDOG_THREAD.start()
+
+
+def stop_account_risk_watchdog() -> None:
+    _ACCOUNT_RISK_WATCHDOG_STOP.set()
+    t = _ACCOUNT_RISK_WATCHDOG_THREAD
+    if t is not None and t.is_alive():
+        t.join(timeout=5)
+
+
 @app.on_event("startup")
 def on_startup() -> None:
     """启动时的初始化。
@@ -1970,6 +2087,13 @@ def on_startup() -> None:
         )
     except Exception as e:
         logger.warning("同步平台注册策略失败: %s", e)
+
+    # 账户级熔断守护线程：必须在这里启动，不能放到下面的 auto_login 早退之后，
+    # 否则 auto_login 关闭时（默认）熔断又会退化成「只有前端打开才评估」。
+    try:
+        start_account_risk_watchdog()
+    except Exception as e:
+        logger.warning("启动账户级熔断守护线程失败: %s", e)
 
     event_contracts.start_settlement_worker()
     # 隔离验收可显式关闭外部行情采样；生产默认开启。
@@ -1995,6 +2119,10 @@ def on_startup() -> None:
 
 @app.on_event("shutdown")
 def on_shutdown() -> None:
+    try:
+        stop_account_risk_watchdog()
+    except Exception as e:
+        logger.warning("停止账户级熔断守护线程失败: %s", e)
     event_contracts.stop_settlement_worker()
     # 尽量优雅停止子策略
     for manager in (exness_strategy_mgr, binance_strategy_mgr):

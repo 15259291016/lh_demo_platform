@@ -59,11 +59,13 @@ import numpy as np
 # 单日止盈止损共享模块（与后端共用同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
+import trading_day  # 交易日边界（每日 07:00 切日，与风控同口径）  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
 import lot_size  # 手数模式（自动计算 / 用户自定义）  # noqa: E402
 import hot_config  # setting.json 交易参数热读取  # noqa: E402
 import recovery  # Exness MT5 断线检测与恢复（E2，五策略共用）  # noqa: E402
+import xau_regime  # 行情状态路由：只在验证过的走势里开仓  # noqa: E402
 from candle_confirm_entry import confirms_breakout
 from candle_confirm_profit_protection import (
     ProfitProtection, ProfitStopTracker, advance_live_stop, read_variant_config,
@@ -276,7 +278,7 @@ class TradeStat:
     cooldown_until: Optional[datetime] = None
 
     def check_new_day(self) -> None:
-        today = date.today()
+        today = trading_day.day_start().date()
         if today != self.today_date:
             self.today_date = today
             self.today_profit = 0.0
@@ -1120,6 +1122,18 @@ def get_m5_signal(cfg: FunConfig) -> Optional[tuple]:
         print(f"  [过滤] 成本门槛未通过  期望毛利TP1={expected_gross_tp1:.2f} < 费用阈值={need_profit:.2f}")
         return None
 
+    # ── 行情状态路由（只拦新开仓，不动已有持仓）──────────────────────
+    # 规则 F（2026-12-30）：只在「强趋势」且「只做空」时开仓。
+    # 相比原规则（强趋势 或 波动压缩，不限方向）：vol=compressed n=63 净 -12.60
+    # 期望 -0.200；做多 side=+1 净 -63.60。收紧后全期净收益 +424.40 -> +502.40，
+    # 最大回撤 -104.40 -> -88.80。标签口径见 strategies/common/xau_regime.py。
+    _route_ok, _route_why, _route_lab = xau_regime.allow(
+        STRATEGY_ID, fast, slow, atr_arr, side=direction)
+    if not _route_ok:
+        print(f"  [路由] {_route_why}")
+        return None
+    print(f"  [路由] 放行 {_route_why}")
+
     print(f"  [通过] 方向={'BUY' if direction==1 else 'SELL'}  手数={lot}  "
           f"占用率={usage*100:.1f}%  仓位倍率={pos_mult:.2f}x  "
           f"SL={sl:.2f}  TP1={tp1:.2f}  TP2={tp2:.2f}  TP3={tp3:.2f}")
@@ -1954,6 +1968,7 @@ def get_strategy_rounds(cfg: FunConfig, days_back: int = 10, deals_out=None) -> 
             "sl_exit": sl_exit,
             "open_date": date.fromtimestamp(open_ts),
             "close_date": date.fromtimestamp(close_ts) if close_ts else None,
+            "open_ts": open_ts,
             "close_ts": close_ts or 0,
         })
 
@@ -2006,9 +2021,10 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
         return idle
 
     _DAY_SYNC["ts"] = now_ts
-    today = date.today()
+    # 本交易日起点（每日 07:00）；按时间戳过滤，跨零点不丢、跨 07:00 才切日。
+    day_start_ts = trading_day.day_start_ts()
 
-    today_closed = [r for r in rounds if r["closed"] and r["close_date"] == today]
+    today_closed = [r for r in rounds if r["closed"] and r["close_ts"] >= day_start_ts]
     today_net = round(sum(r["net"] for r in today_closed), 2)
     # 保本/跟踪 SL 触发的盈利离场不算策略的胜：
     # 不计入今日胜数、不进连胜、也不打断已有连胜（盈亏金额仍计入日风控）。
@@ -2020,7 +2036,7 @@ def sync_today_from_history(cfg: FunConfig, force: bool = False) -> dict:
 
     wins   = sum(1 for r in today_closed if r["net"] > 0.01 and not _is_trail_win(r))
     losses = sum(1 for r in today_closed if r["net"] < -0.01)
-    opened = sum(1 for r in rounds if r["open_date"] == today)
+    opened = sum(1 for r in rounds if r["open_ts"] >= day_start_ts)
 
     prev_net = STAT.today_profit
     STAT.today_profit = today_net

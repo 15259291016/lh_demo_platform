@@ -607,8 +607,8 @@ class RecoveryMonitor:
         # 账户身份从后端启动时注入的环境变量读取（状态文件本身刻意不存明文账号）。
         try:
             import account_risk
-            _login = os.environ.get("EXNESS_EXPECTED_LOGIN", "")
-            _server = os.environ.get("EXNESS_EXPECTED_SERVER", "")
+            _login = os.environ.get("EXNESS_EXPECTED_LOGIN", "") or self.expected_login
+            _server = os.environ.get("EXNESS_EXPECTED_SERVER", "") or self.expected_server
             if _login and _server and account_risk.is_locked(_login, _server):
                 _lock = account_risk.get_lock(_login, _server) or {}
                 return False, "ACCOUNT_CIRCUIT_BREAKER", (
@@ -964,10 +964,13 @@ class RecoveryMonitor:
             return None
         try:
             now = datetime.now()
-            rows = mt5.history_deals_get(
-                now.replace(hour=0, minute=0, second=0, microsecond=0),
-                now,
-            )
+            # 与风控同口径：取本交易日（每日 07:00 起）成交，跨零点不丢分腿。
+            try:
+                import trading_day
+                start = trading_day.day_start(now)
+            except Exception:
+                start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            rows = mt5.history_deals_get(start, now)
             if rows is None:
                 return None
             self._note_deals_read(rows)

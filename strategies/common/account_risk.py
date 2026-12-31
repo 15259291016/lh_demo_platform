@@ -25,6 +25,8 @@ import threading
 from datetime import datetime
 from typing import Any
 
+import trading_day  # 交易日边界（每日 07:00 切日）
+
 # 本文件位于 <root>/strategies/common/account_risk.py
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUNTIME_DIR = os.path.join(_ROOT, "runtime")
@@ -47,7 +49,8 @@ _LOCK = threading.Lock()
 
 # ── 通用工具 ────────────────────────────────────────────────────────────
 def today_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    """当前交易日标签（每日 07:00 切日，见 trading_day）。"""
+    return trading_day.day_str()
 
 
 def _now_str() -> str:

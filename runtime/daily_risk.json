@@ -1,78 +1,86 @@
 {
   "version": 1,
-  "updated_at": "2026-12-21 11:33:12",
+  "updated_at": "2026-12-30 11:19:58",
   "strategies": {
     "gold_trade": {
       "label": "黄金快攻",
       "section": "EXNESS_FUN",
       "enabled": true,
-      "mode": "principal_pct",
-      "target": 40.0,
-      "stop": 20.0
+      "mode": "usd",
+      "target": 16.0,
+      "stop": 8.0
     },
     "gold_box_hedge": {
       "label": "箱体对冲",
       "section": "EXNESS_HEDGE_BOX",
       "enabled": true,
       "mode": "usd",
-      "target": 50.0,
-      "stop": 20.0
+      "target": 16.0,
+      "stop": 8.0
     },
     "gold_donchian": {
       "label": "唐奇安严格突破",
       "section": "EXNESS_DONCHIAN",
       "enabled": true,
       "mode": "usd",
-      "target": 20.0,
-      "stop": 10.0
+      "target": 16.0,
+      "stop": 8.0
     },
     "gold_score_gate": {
       "label": "评分门槛实验",
       "section": "EXNESS_FUN",
       "enabled": true,
       "mode": "usd",
-      "target": 80.0,
-      "stop": 40.0
+      "target": 24.0,
+      "stop": 12.0
     },
     "gold_trade_guard": {
       "label": "黄金快攻护栏版",
       "section": "gold_trade_guard_params",
       "enabled": true,
-      "mode": "principal_pct",
-      "target": 40.0,
-      "stop": 20.0
+      "mode": "usd",
+      "target": 16.0,
+      "stop": 8.0
     },
     "usoil_volrisk": {
       "label": "USOIL 阶段记忆+振幅法",
       "section": "",
-      "enabled": false,
+      "enabled": true,
       "mode": "usd",
-      "target": 0.0,
-      "stop": 0.0
+      "target": 16.0,
+      "stop": 8.0
+    },
+    "btc_trade_guard": {
+      "label": "BTC快攻护栏版",
+      "section": "btc_trade_guard_params",
+      "enabled": true,
+      "mode": "usd",
+      "target": 16.0,
+      "stop": 8.0
     },
     "gold_trade_candle_confirm": {
       "label": "黄金快攻·收盘确认副本",
       "section": "EXNESS_FUN",
       "enabled": true,
-      "mode": "principal_pct",
-      "target": 40.0,
-      "stop": 20.0
+      "mode": "usd",
+      "target": 24.0,
+      "stop": 12.0
     },
     "gold_score_gate_candle_confirm": {
       "label": "评分门槛·收盘确认副本",
       "section": "EXNESS_FUN",
       "enabled": true,
       "mode": "usd",
-      "target": 80.0,
-      "stop": 40.0
+      "target": 16.0,
+      "stop": 8.0
     },
     "gold_trade_guard_candle_confirm": {
       "label": "黄金快攻护栏·收盘确认副本",
       "section": "gold_trade_guard_params",
       "enabled": true,
-      "mode": "principal_pct",
-      "target": 40.0,
-      "stop": 20.0
+      "mode": "usd",
+      "target": 16.0,
+      "stop": 8.0
     }
   }
 }

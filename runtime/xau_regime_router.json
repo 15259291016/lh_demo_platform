@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "enabled": true,
+  "strong_threshold": 1.0,
+  "compressed_threshold": 0.8,
+  "expanded_threshold": 1.3,
+  "slope_bars": 5,
+  "vol_lookback": 20,
+  "min_bars": 60,
+  "rules": {
+    "gold_score_gate": {
+      "any_of": [
+        { "direc": ["down"], "side": [-1] }
+      ]
+    },
+    "gold_trade_candle_confirm": {
+      "any_of": [
+        { "trend": ["strong"], "side": [-1] }
+      ]
+    }
+  }
+}
