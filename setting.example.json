@@ -28,6 +28,10 @@
     "Secret_Key": "YOUR_MAINNET_SECRET_KEY"
   },
 
+  "GLOBAL_TP_SL": {
+    "enabled": true
+  },
+
   "EXNESS": {
     "login": 123456789,
     "password": "your_mt5_password",

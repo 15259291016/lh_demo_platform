@@ -15,6 +15,9 @@
     <p v-if="risk.error" class="error-tip">{{ risk.error }}</p>
     <p v-else-if="risk.loading && !risk.view" class="empty-tip">加载中…</p>
     <p v-else-if="savedTip" class="saved-tip">{{ savedTip }}</p>
+    <p v-if="risk.view?.global_tp_sl_enabled === false" class="error-tip">
+      全局调试开关已关闭（setting.json → GLOBAL_TP_SL.enabled = false）：单日止盈止损整体失效，下列参数暂不参与判定、也不会再锁定策略；改回 true 并重启策略后恢复（仅启动时读取，不热加载）。
+    </p>
     <p v-if="risk.view?.data_ready === false" class="hint">配置已加载，盈亏和运行状态暂不可用，正在等待后台数据。</p>
     <p v-else-if="risk.view?.data_stale" class="hint">当前显示上次成功读取的数据，后台正在更新。</p>
 
@@ -151,6 +154,7 @@ function thresholdText(name, key) {
 }
 
 function badgeText(s) {
+  if (s.status === 'global_disabled') return '全局关闭(调试)'
   if (s.locked) return s.locked_kind === 'target' ? '已止盈锁定' : '已止损锁定'
   if (s.status === 'target') return '触发止盈'
   if (s.status === 'stop') return '触发止损'
@@ -160,6 +164,7 @@ function badgeText(s) {
 }
 
 function badgeClass(s) {
+  if (s.status === 'global_disabled') return 'badge-off'
   if (s.locked || s.status === 'target' || s.status === 'stop') return 'badge-stop'
   if (s.status === 'balance_unavailable') return 'badge-off'
   if (!s.enabled) return 'badge-off'

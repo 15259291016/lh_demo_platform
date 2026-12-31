@@ -70,6 +70,16 @@ async def trade_gate_error_handler(request: Request, exc: TradeGateError) -> JSO
 ROOT_DIR = os.path.dirname(os.path.dirname(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
+
+# 全局止盈止损调试开关（setting.json → GLOBAL_TP_SL.enabled）：只在后端进程启动时
+# 读一次，不做热加载；与策略进程用同一份 StrategyBase 单例口径，保证面板与执行一致。
+try:
+    import strategy_base as _strategy_base
+    _strategy_base.StrategyBase.load(os.path.join(ROOT_DIR, "setting.json"))
+    logger.info(_strategy_base.StrategyBase.describe())
+except Exception as exc:  # 读取失败不影响启动，StrategyBase 默认按启用处理
+    logger.warning("全局止盈止损开关加载失败，按默认启用处理: %s", exc)
+
 import gold_trend_pullback_config_api
 bnb = BinanceService()
 event_contracts = EventContracts(ROOT_DIR)
@@ -1487,6 +1497,9 @@ def _build_daily_risk_view(include_summary: bool = False) -> dict:
         "data_ready": snapshot is not None,
         "data_stale": stale,
         "refreshing": refreshing,
+        # 全局止盈止损调试开关（setting.json → GLOBAL_TP_SL.enabled，启动时读取一次）。
+        # false 时单日止盈止损失效，前端据此提示“全局关闭（调试）”。
+        "global_tp_sl_enabled": daily_risk.global_tp_sl_enabled(),
     }
     if include_summary:
         result["closed_trades"] = stats["totals"]["closed"] if stats else None

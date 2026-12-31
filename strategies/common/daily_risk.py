@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable
 
 import trading_day  # 交易日边界（每日 07:00 切日）
+import strategy_base  # 策略基类：全局止盈止损开关（setting.json GLOBAL_TP_SL，启动时读取一次）
 
 # ── 路径 ────────────────────────────────────────────────────────────────
 # 本文件位于 <root>/strategies/common/daily_risk.py
@@ -402,6 +403,24 @@ def principal_from_deals(deals: Iterable[dict], current_balance: float) -> float
 # ══════════════════════════════════════════════════════════════════════
 # 判定
 # ══════════════════════════════════════════════════════════════════════
+GLOBAL_DISABLED_STATUS = "global_disabled"
+GLOBAL_DISABLED_REASON = "全局止盈止损已关闭（调试，setting.json → GLOBAL_TP_SL.enabled=false）"
+
+
+def global_tp_sl_enabled() -> bool:
+    """全局止盈止损开关（StrategyBase 启动时从 setting.json 读入，仅启动时生效）。
+
+    兜底：若某个进程没有显式调用 ``StrategyBase.load()``（例如尚未接线的策略脚本），
+    首次使用时读一次默认 ``setting.json``，之后不再重读 —— 仍然是
+    「每个进程只读一次、不热加载」，不会因为漏接而让开关失效。
+    显式 ``load(setting_path)`` 之后调用会覆盖这个兜底值。
+    """
+    base = strategy_base.StrategyBase
+    if not base.is_loaded():
+        base.load()
+    return base.tp_sl_enabled()
+
+
 def evaluate(
     name: str,
     realized: float = 0.0,
@@ -410,12 +429,34 @@ def evaluate(
 ) -> dict:
     """计算某策略当日状态。纯函数，不访问 MT5。
 
-    status: disabled / ok / target / stop
+    status: disabled / global_disabled / ok / target / stop
     """
     entry = get_entry(name) or _normalize_entry(name, None, DEFAULT_STRATEGIES.get(name))
     target_usd = resolve_amount(entry, principal, "target")
     stop_usd = resolve_amount(entry, principal, "stop")
     total = round(_num(realized) + _num(floating), 2)
+
+    # 全局调试开关：enabled=false 时单日止盈止损一律不判定、不锁、不显示锁。
+    if not global_tp_sl_enabled():
+        return {
+            "name": name,
+            "label": entry.get("label", name),
+            "section": entry.get("section", ""),
+            "enabled": bool(entry.get("enabled", False)),
+            "mode": entry.get("mode", "usd"),
+            "target": _num(entry.get("target", 0.0)),
+            "stop": _num(entry.get("stop", 0.0)),
+            "target_usd": target_usd,
+            "stop_usd": stop_usd,
+            "realized": round(_num(realized), 2),
+            "floating": round(_num(floating), 2),
+            "total": total,
+            "status": GLOBAL_DISABLED_STATUS,
+            "reason": GLOBAL_DISABLED_REASON,
+            "locked": False,
+            "locked_at": "",
+            "locked_kind": "",
+        }
 
     status = "ok"
     reason = ""
@@ -466,7 +507,13 @@ def load_state() -> dict:
 
 
 def get_lock(name: str) -> dict | None:
-    """返回今日生效的锁定记录；跨日自动失效。"""
+    """返回今日生效的锁定记录；跨日自动失效。
+
+    全局止盈止损关闭（调试）时忽略已有锁定：返回 None，不再拦开仓。
+    状态文件里的记录不删除，重新启用后当日原锁定仍然有效。
+    """
+    if not global_tp_sl_enabled():
+        return None
     row = load_state().get(name)
     if not isinstance(row, dict):
         return None
@@ -478,6 +525,14 @@ def get_lock(name: str) -> dict | None:
 
 
 def mark_triggered(name: str, kind: str, reason: str, realized: float, floating: float) -> dict:
+    if not global_tp_sl_enabled():
+        # 全局调试关闭：不写当日锁（策略调用方理论上不会走到这里，兜底防止误写）
+        return {
+            "date": today_str(), "triggered": False, "kind": "",
+            "reason": GLOBAL_DISABLED_REASON,
+            "realized": round(_num(realized), 2), "floating": round(_num(floating), 2),
+            "total": round(_num(realized) + _num(floating), 2), "at": _now_str(),
+        }
     state = load_state()
     row = {
         "date": today_str(),

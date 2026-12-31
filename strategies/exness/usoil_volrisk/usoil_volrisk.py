@@ -63,6 +63,7 @@ sys.path.insert(0, str(_STRATEGY_DIR))
 import MetaTrader5 as mt5  # noqa: E402
 
 import daily_risk  # noqa: E402
+import strategy_base  # noqa: E402  基类：全局止盈止损开关（启动时读 setting.json，不热加载）
 import lot_size  # noqa: E402
 import recovery  # noqa: E402
 import trade_sl_tp  # noqa: E402
@@ -1708,6 +1709,10 @@ def main() -> None:
     setting_path = Path(args.setting)
     if not setting_path.exists():
         setting_path = _ROOT / "setting.json"
+
+    # 基类：全局止盈止损开关只在进程启动时读一次 setting.json（不热加载）
+    strategy_base.StrategyBase.load(setting_path)
+    log(f"[全局止盈止损] {strategy_base.StrategyBase.describe()}")
 
     global _MODEL
     cfg = rc.load_config(force=True)

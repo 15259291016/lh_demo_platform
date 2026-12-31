@@ -65,6 +65,7 @@ import numpy as np
 # 单日止盈止损共享模块（与后端共用同一份配置）
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
 import daily_risk  # noqa: E402
+import strategy_base  # noqa: E402  基类：全局止盈止损开关（启动时读 setting.json，不热加载）
 import trading_day  # 交易日边界（每日 07:00 切日，与风控同口径）  # noqa: E402
 import trade_sl_tp  # 单笔止损止盈共享模块（与后端共用同一份配置）  # noqa: E402
 import trailing_stop  # 动态止损（保本 + 移动跟踪，只收紧不放宽）  # noqa: E402
@@ -2974,6 +2975,10 @@ def main() -> None:
     args = parser.parse_args()
 
     setting_path = resolve_setting_path(args.setting)
+
+    # 基类：全局止盈止损开关只在进程启动时读一次 setting.json（不热加载）
+    strategy_base.StrategyBase.load(setting_path)
+    print(f"[全局止盈止损] {strategy_base.StrategyBase.describe()}")
 
     login, password, server, mt5_path, cfg = load_config(setting_path)
     cfg_reloader = hot_config.StrategyConfigReloader(
