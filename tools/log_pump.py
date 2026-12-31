@@ -90,6 +90,11 @@ class RotatingWriter:
 
     def write(self, data: bytes) -> None:
         self.f.write(data)
+        # 必须每块 flush：open(...,"ab") 是带 8KB 缓冲的 BufferedWriter，不 flush 时
+        # 小日志（如策略处于日风控锁定期只偶尔打印一行）会一直滞留内存，磁盘上日志
+        # 文件长期 0 字节 → 看板按 mtime 判定 stale=True（实测 2026-12-31 重启后
+        # 4 个主策略日志 0 字节被判卡住；短时间测试因进程退出才 flush 掩盖了问题）。
+        self.f.flush()
         self.size += len(data)
         if self.size >= self.max_bytes:
             self._rotate()
