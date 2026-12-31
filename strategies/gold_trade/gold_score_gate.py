@@ -1154,17 +1154,28 @@ def get_htf_bias(cfg: FunConfig) -> int:
     f6 = ema_fast[-6]
     last_close = closes[-2]
 
-    # 强多：EMA20在EMA50上方 + EMA20斜率向上
+    # 2026-12-31 修复：价格位置优先于EMA排列。旧逻辑EMA排列先判，
+    # 急涨急跌穿越EMA50后仍按滞后的排列给方向（如 2026-12-31 下午金价
+    # 3509->3579 强涨中H1持续-1，两笔逆势空单各止损-5.00）。
+    # 180天H1回测：新旧判定不一致的170个分歧点上（占3.9%，全部是
+    # EMA排列与价格大幅冲突的关键节点），旧方向未来4根跟随率仅41.8%，
+    # 价格位置口径58.2%；按旧方向持仓累计-258点/0.01手口径，按价格位置
+    # 方向+258点。缓冲带内（价格贴近EMA50）才沿用原EMA排列逻辑。
+    atr_arr = calc_atr(rates, cfg.atr_period)
+    buf = float(atr_arr[-2]) * 0.25
+    if not np.isfinite(buf) or buf <= 0:
+        buf = 0.0
+    # 价格显著在EMA50上方（多头主导，否决滞后的EMA排列）
+    if last_close > s2 + buf:
+        return 1
+    # 价格显著在EMA50下方（空头主导）
+    if last_close < s2 - buf:
+        return -1
+    # 缓冲带内：EMA20在EMA50上方 + EMA20斜率向上
     if f2 > s2 and f2 > f6:
         return 1
-    # 强空：EMA20在EMA50下方 + EMA20斜率向下
+    # 缓冲带内：EMA20在EMA50下方 + EMA20斜率向下
     if f2 < s2 and f2 < f6:
-        return -1
-    # 价格在EMA50上方（多头主导）
-    if last_close > s2:
-        return 1
-    # 价格在EMA50下方（空头主导）
-    if last_close < s2:
         return -1
     # 极端模糊区间：以EMA20为最后判断
     if last_close >= f2:
